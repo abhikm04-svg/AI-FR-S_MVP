@@ -1,10 +1,10 @@
 """FastAPI app factory. Wires up the DB pool, LangGraph checkpointer, and
-LLM client at startup; compiles the graph once and reuses it across
-requests (plan.md Section 4).
+LLM client at startup; compiles the graph once and reuses it across requests.
 """
 from __future__ import annotations
 
 import asyncio
+import logging
 import sys
 from contextlib import asynccontextmanager
 
@@ -22,50 +22,79 @@ from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from backend.agents.graph import build_graph
 from backend.api.routes import health, sessions
 from backend.core.config import get_settings
+from backend.core.log_setup import configure_logging
+from backend.db.apply_migrations import apply_migrations
 from backend.db.connection import create_pool
+from backend.ingestion.scheduler import ingestion_loop
+from backend.repository import sessions as sessions_repo
 
-LLM_MODEL = "gemini-2.5-flash"
+log = logging.getLogger(__name__)
 
-# AgentState holds Pydantic models (UserPrefs, AssetRef, AssetMetrics)
-# directly -- explicitly allow them through the checkpointer's msgpack
-# serializer so a future LangGraph version doesn't start blocking them (see
-# the "Deserializing unregistered type" deprecation warning).
+# AgentState holds Pydantic models directly -- explicitly allow them through
+# the checkpointer's msgpack serializer so a future LangGraph version doesn't
+# start blocking them (see the "Deserializing unregistered type" deprecation
+# warning).
 _ALLOWED_MSGPACK_MODULES = [
-    ("backend.data.models", "UserPrefs"),
-    ("backend.data.models", "AssetRef"),
-    ("backend.data.models", "AssetMetrics"),
+    ("backend.data.models", name)
+    for name in (
+        "UserPrefs",
+        "AssetRef",
+        "AssetMetrics",
+        "GoalAssessment",
+        "PortfolioPosition",
+        "PortfolioStats",
+        "RelativeStats",
+        "CurvePoint",
+        "YearReturn",
+        "GoalOutcome",
+        "RuleResult",
+        "ScreenValidation",
+        "OutOfSampleResult",
+        "BacktestSummary",
+    )
 ]
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
-    pool = await create_pool(settings.supabase_db_url)
+    await apply_migrations(settings.database_url)
+    pool = await create_pool(settings.database_url)
     app.state.background_tasks = set()
 
+    interrupted = await sessions_repo.fail_interrupted_sessions(pool)
+    if interrupted:
+        log.warning("marked %d session(s) interrupted by a restart as failed", interrupted)
+
     serde = JsonPlusSerializer(allowed_msgpack_modules=_ALLOWED_MSGPACK_MODULES)
-    async with AsyncPostgresSaver.from_conn_string(settings.supabase_db_url, serde=serde) as saver:
+    async with AsyncPostgresSaver.from_conn_string(settings.database_url, serde=serde) as saver:
         await saver.setup()
 
-        llm = ChatGoogleGenerativeAI(model=LLM_MODEL, google_api_key=settings.gemini_api_key)
+        llm = ChatGoogleGenerativeAI(model=settings.gemini_model, google_api_key=settings.gemini_api_key)
         graph = build_graph(pool, llm).compile(checkpointer=saver)
 
         app.state.pool = pool
         app.state.graph = graph
 
-        yield
+        ingestion_task = asyncio.create_task(ingestion_loop(pool))
+        try:
+            yield
+        finally:
+            ingestion_task.cancel()
+            await asyncio.gather(ingestion_task, return_exceptions=True)
 
     await pool.close()
 
 
 def create_app() -> FastAPI:
+    configure_logging()
     settings = get_settings()
     app = FastAPI(title="FinAgents India API", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type", "X-User-Id"],
     )
     app.include_router(health.router)
     app.include_router(sessions.router, prefix="/api")

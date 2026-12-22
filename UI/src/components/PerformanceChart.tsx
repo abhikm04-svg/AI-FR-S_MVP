@@ -15,6 +15,8 @@ import { categoricalColors, chartInk } from "../lib/theme";
 interface PerformanceChartProps {
   series: Record<string, PricePoint[]>;
   names?: Record<string, string>;
+  title?: string;
+  description?: string;
 }
 
 interface ChartRow {
@@ -49,7 +51,12 @@ export function buildChartRows(series: Record<string, PricePoint[]>): ChartRow[]
   });
 }
 
-export function PerformanceChart({ series, names = {} }: PerformanceChartProps) {
+export function PerformanceChart({
+  series,
+  names = {},
+  title = "Comparative Performance (Normalized)",
+  description = "Growth of ₹100 invested at the start of the period.",
+}: PerformanceChartProps) {
   // App is dark-only (Glacier theme, no light variant) -- hardcode dark chart
   // colors rather than following the OS-level prefers-color-scheme, which
   // would otherwise mismatch the app's fixed-dark chrome on a light-mode OS.
@@ -65,11 +72,9 @@ export function PerformanceChart({ series, names = {} }: PerformanceChartProps) 
 
   return (
     <div className="bg-surface-container-low rounded-xl shadow-sm border border-outline-variant/40 p-6 flex flex-col">
-      <h3 className="font-headline font-semibold text-on-surface mb-1">
-        Comparative Performance (Normalized)
-      </h3>
+      <h3 className="font-headline font-semibold text-on-surface mb-1">{title}</h3>
       <p style={{ color: ink.secondary, fontSize: "0.9em" }} className="mb-4">
-        Growth of ₹100 invested at the start of the period.
+        {description}
       </p>
       <ResponsiveContainer width="100%" height={360}>
         <LineChart data={rows} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>

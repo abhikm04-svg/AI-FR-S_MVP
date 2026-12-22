@@ -31,10 +31,37 @@ async def create_session(pool: asyncpg.Pool, user_id: str, user_prefs: UserPrefs
     return dict(row)
 
 
-async def get_session(pool: asyncpg.Pool, session_id: uuid.UUID) -> Optional[dict]:
+async def get_session(pool: asyncpg.Pool, session_id: uuid.UUID, user_id: str) -> Optional[dict]:
+    """Scoped to the owner: another user's session id reads as 'not found'."""
     async with pool.acquire() as conn:
-        row = await conn.fetchrow("SELECT * FROM analysis_sessions WHERE id = $1", session_id)
+        row = await conn.fetchrow(
+            "SELECT * FROM analysis_sessions WHERE id = $1 AND user_id = $2", session_id, user_id
+        )
     return dict(row) if row else None
+
+
+async def claim_run(pool: asyncpg.Pool, session_id: uuid.UUID, user_id: str) -> Optional[dict]:
+    """Atomically moves a pending session to running. Returns None when it isn't
+    the caller's or isn't pending, so a double-click can't start two runs."""
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            """
+            UPDATE analysis_sessions
+            SET status = 'running', error_message = NULL, updated_at = now()
+            WHERE id = $1 AND user_id = $2 AND status = 'pending'
+            RETURNING *
+            """,
+            session_id,
+            user_id,
+        )
+    return dict(row) if row else None
+
+
+async def count_running(pool: asyncpg.Pool, user_id: str) -> int:
+    async with pool.acquire() as conn:
+        return await conn.fetchval(
+            "SELECT count(*) FROM analysis_sessions WHERE user_id = $1 AND status = 'running'", user_id
+        )
 
 
 async def list_sessions(pool: asyncpg.Pool, user_id: str) -> list[dict]:
@@ -45,6 +72,22 @@ async def list_sessions(pool: asyncpg.Pool, user_id: str) -> list[dict]:
             user_id,
         )
     return [dict(r) for r in rows]
+
+
+async def fail_interrupted_sessions(pool: asyncpg.Pool) -> int:
+    """Sessions still 'running' at startup belonged to a process that died
+    mid-run; without this they would show as running forever."""
+    async with pool.acquire() as conn:
+        result = await conn.execute(
+            """
+            UPDATE analysis_sessions
+            SET status = 'failed',
+                error_message = 'Run was interrupted by a server restart. Please start a new analysis.',
+                updated_at = now()
+            WHERE status = 'running'
+            """
+        )
+    return int(result.split()[-1])
 
 
 async def update_status(

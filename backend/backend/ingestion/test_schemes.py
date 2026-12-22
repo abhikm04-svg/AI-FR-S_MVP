@@ -1,4 +1,7 @@
-from backend.ingestion.schemes import filter_direct_growth
+import pytest
+
+from backend.data.mftool_client import SchemeCatalogError
+from backend.ingestion.schemes import filter_direct_growth, sync_schemes
 
 
 def test_filter_direct_growth_keeps_only_matching_schemes():
@@ -19,3 +22,12 @@ def test_filter_direct_growth_preserves_names():
 
 def test_filter_direct_growth_empty_input():
     assert filter_direct_growth({}) == []
+
+
+async def test_a_catalog_without_direct_growth_schemes_is_an_error():
+    class Changed:
+        def get_scheme_codes(self):
+            return {"1": "ABC Fund Regular IDCW"}
+
+    with pytest.raises(SchemeCatalogError, match="feed format"):
+        await sync_schemes(None, Changed())

@@ -1,11 +1,11 @@
-import type { CardState } from "../lib/agentStates";
+import type { AgentStep, CardState } from "../lib/agentStates";
 
 interface AgentProgressCardProps {
   icon: string;
   name: string;
   role: string;
   description: string;
-  variant: "researcher" | "analyst" | "reporter";
+  variant: AgentStep;
   state: CardState;
 }
 
@@ -13,25 +13,28 @@ const STATE_LABEL: Record<CardState, string> = {
   pending: "Waiting…",
   active: "Working…",
   done: "Done",
-  error: "No matches found",
+  error: "Stopped here",
 };
 
-const VARIANT_BORDER: Record<AgentProgressCardProps["variant"], string> = {
+const VARIANT_BORDER: Record<AgentStep, string> = {
   researcher: "border-l-primary",
   analyst: "border-l-secondary",
+  backtester: "border-l-quaternary",
   reporter: "border-l-tertiary",
 };
 
-const VARIANT_SEAL: Record<AgentProgressCardProps["variant"], string> = {
+const VARIANT_SEAL: Record<AgentStep, string> = {
   researcher: "var(--color-primary)",
   analyst: "var(--color-secondary)",
+  backtester: "var(--color-quaternary)",
   reporter: "var(--color-tertiary)",
 };
 
-const VARIANT_ORDINAL: Record<AgentProgressCardProps["variant"], string> = {
+const VARIANT_ORDINAL: Record<AgentStep, string> = {
   researcher: "I",
   analyst: "II",
-  reporter: "III",
+  backtester: "III",
+  reporter: "IV",
 };
 
 const ICON_COLOR_CLASS: Record<CardState, string> = {

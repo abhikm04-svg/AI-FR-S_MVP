@@ -6,6 +6,7 @@ describe("deriveCardStates", () => {
     expect(deriveCardStates(null, "pending")).toEqual({
       researcher: "pending",
       analyst: "pending",
+      backtester: "pending",
       reporter: "pending",
     });
   });
@@ -14,6 +15,7 @@ describe("deriveCardStates", () => {
     expect(deriveCardStates(null, "running")).toEqual({
       researcher: "active",
       analyst: "pending",
+      backtester: "pending",
       reporter: "pending",
     });
   });
@@ -22,30 +24,49 @@ describe("deriveCardStates", () => {
     expect(deriveCardStates("analyzing", "running")).toEqual({
       researcher: "done",
       analyst: "active",
+      backtester: "pending",
       reporter: "pending",
     });
   });
 
-  it("reporter active once analyst completes", () => {
+  it("backtester active once the analyst has picked its shortlist", () => {
+    expect(deriveCardStates("backtesting", "running")).toEqual({
+      researcher: "done",
+      analyst: "done",
+      backtester: "active",
+      reporter: "pending",
+    });
+  });
+
+  it("reporter active once the backtest completes", () => {
     expect(deriveCardStates("reporting", "running")).toEqual({
       researcher: "done",
       analyst: "done",
+      backtester: "done",
       reporter: "active",
     });
   });
 
   it("all done when the run finishes successfully", () => {
-    expect(deriveCardStates("done", "completed")).toEqual({
-      researcher: "done",
-      analyst: "done",
-      reporter: "done",
-    });
+    const done = { researcher: "done", analyst: "done", backtester: "done", reporter: "done" };
+    expect(deriveCardStates("done", "completed")).toEqual(done);
+    expect(deriveCardStates(null, "completed")).toEqual(done);
   });
 
-  it("analyst shows error when no assets matched the risk profile", () => {
-    expect(deriveCardStates("error", "failed")).toEqual({
-      researcher: "done",
-      analyst: "error",
+  it.each([
+    ["researcher", { researcher: "error", analyst: "pending", backtester: "pending", reporter: "pending" }],
+    ["analyst", { researcher: "done", analyst: "error", backtester: "pending", reporter: "pending" }],
+    ["backtester", { researcher: "done", analyst: "done", backtester: "error", reporter: "pending" }],
+    ["reporter", { researcher: "done", analyst: "done", backtester: "done", reporter: "error" }],
+  ])("flags the %s card when that is where the run failed", (failedStep, expected) => {
+    expect(deriveCardStates(null, "failed", failedStep)).toEqual(expected);
+  });
+
+  it("flags nothing when a failed run's step is unknown", () => {
+    expect(deriveCardStates(null, "failed", null)).toEqual({
+      researcher: "pending",
+      analyst: "pending",
+      backtester: "pending",
       reporter: "pending",
     });
   });

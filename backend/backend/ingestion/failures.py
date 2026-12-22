@@ -1,5 +1,5 @@
-"""ingestion_runs bookkeeping -- replaces ingest_data.py's print()-only
-failure handling, which is invisible outside a GitHub Actions log tail.
+"""ingestion_runs bookkeeping -- failures are recorded in Postgres, not just
+printed to a log that nobody tails.
 """
 from __future__ import annotations
 
@@ -9,18 +9,63 @@ from typing import Optional
 
 import asyncpg
 
+# A 'running' row older than this is a crashed process, not a live run.
+STALE_RUN_HOURS = 6
+# Don't re-attempt ingestion more often than this, even if every attempt fails.
+MIN_RETRY_HOURS = 6
+MAX_DATA_AGE_HOURS = 24
+
+
+class IngestionAlreadyRunning(RuntimeError):
+    pass
+
 
 async def start_run(pool: asyncpg.Pool, total_schemes: Optional[int] = None) -> int:
     async with pool.acquire() as conn:
-        row = await conn.fetchrow(
+        await conn.execute(
             """
-            INSERT INTO ingestion_runs (started_at, status, total_schemes)
-            VALUES (now(), 'running', $1)
-            RETURNING id
+            UPDATE ingestion_runs
+            SET status = 'failed', finished_at = now(),
+                failed_codes = failed_codes || '[{"error": "run abandoned (process crashed)"}]'::jsonb
+            WHERE status = 'running' AND started_at < now() - make_interval(hours => $1)
             """,
-            total_schemes,
+            STALE_RUN_HOURS,
         )
+        try:
+            row = await conn.fetchrow(
+                """
+                INSERT INTO ingestion_runs (started_at, status, total_schemes)
+                VALUES (now(), 'running', $1)
+                RETURNING id
+                """,
+                total_schemes,
+            )
+        except asyncpg.UniqueViolationError as exc:
+            raise IngestionAlreadyRunning("Another ingestion run is already in progress") from exc
     return row["id"]
+
+
+async def needs_ingestion(pool: asyncpg.Pool) -> bool:
+    """True when no completed run that fetched (nearly) the whole catalog exists
+    within MAX_DATA_AGE_HOURS -- so neither a `--limit` test run nor a mostly
+    failed one makes the data look fresh -- and nothing has been attempted
+    within MIN_RETRY_HOURS."""
+    async with pool.acquire() as conn:
+        return await conn.fetchval(
+            """
+            SELECT NOT EXISTS (
+                SELECT 1 FROM ingestion_runs
+                WHERE (status = 'completed'
+                       AND started_at > now() - make_interval(hours => $1)
+                       AND total_schemes > 0
+                       AND total_schemes >= 0.9 * (SELECT count(*) FROM mf_schemes)
+                       AND succeeded >= 0.9 * total_schemes)
+                   OR (started_at > now() - make_interval(hours => $2))
+            )
+            """,
+            MAX_DATA_AGE_HOURS,
+            MIN_RETRY_HOURS,
+        )
 
 
 def build_failed_codes(errors: list[tuple[str, str]]) -> list[dict]:

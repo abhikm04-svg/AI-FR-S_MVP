@@ -34,4 +34,33 @@ describe("MetricsTable", () => {
     expect(screen.getByText("12.30%")).toBeInTheDocument();
     expect(screen.getByText("18.20")).toBeInTheDocument();
   });
+
+  it("shows a dash for backtest columns a pre-backtest session never computed", () => {
+    render(<MetricsTable metrics={[METRIC]} />);
+    // CAGR, Max DD, Sortino, Alpha and Goal Fit are all missing.
+    expect(screen.getAllByText("—")).toHaveLength(5);
+  });
+
+  it("shows the history-based metrics and goal fit when the backtest ran", () => {
+    render(
+      <MetricsTable
+        metrics={[
+          { ...METRIC, cagr_pct: 14.25, max_drawdown_pct: -21.4, sortino_ratio: 1.55, alpha_pct: 2.3, goal_score: 81.6 },
+        ]}
+      />,
+    );
+    expect(screen.getByText("14.3%")).toBeInTheDocument();
+    expect(screen.getByText("-21.4%")).toBeInTheDocument();
+    expect(screen.getByText("1.55")).toBeInTheDocument();
+    expect(screen.getByText("+2.3%")).toBeInTheDocument();
+    expect(screen.getByText("82")).toBeInTheDocument();
+  });
+});
+
+describe("MetricsTable scores and trends", () => {
+  it("rounds a goal score and marks a falling trend", () => {
+    render(<MetricsTable metrics={[{ ...METRIC, goal_score: 87.6, trend: "Bearish" }]} />);
+    expect(screen.getByText("88")).toBeInTheDocument();
+    expect(screen.getByText("trending_down")).toBeInTheDocument();
+  });
 });

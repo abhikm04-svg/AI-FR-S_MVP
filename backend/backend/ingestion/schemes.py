@@ -11,7 +11,7 @@ import asyncio
 
 import asyncpg
 
-from backend.data.mftool_client import RobustMftool
+from backend.data.mftool_client import RobustMftool, SchemeCatalogError
 
 CHUNK_SIZE = 500
 
@@ -31,6 +31,11 @@ async def sync_schemes(pool: asyncpg.Pool, mf: RobustMftool) -> int:
     mf_schemes. Returns the number of schemes upserted."""
     all_codes = await asyncio.to_thread(mf.get_scheme_codes)
     filtered = filter_direct_growth(all_codes)
+    if not filtered:
+        raise SchemeCatalogError(
+            f"AMFI catalog had {len(all_codes)} schemes but none were Direct+Growth "
+            "-- the feed format may have changed"
+        )
 
     async with pool.acquire() as conn:
         for i in range(0, len(filtered), CHUNK_SIZE):

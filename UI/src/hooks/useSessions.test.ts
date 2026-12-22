@@ -2,13 +2,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createSession, listSessions, startRun } from "../lib/apiClient";
-import { useCreateSession, useSessionList } from "./useSessions";
+import { createSession, getPriceHistory, getSession, listSessions, startRun } from "../lib/apiClient";
+import { useCreateSession, usePriceHistory, useSessionDetail, useSessionList } from "./useSessions";
 
 vi.mock("../lib/apiClient", () => ({
   listSessions: vi.fn(),
   createSession: vi.fn(),
   startRun: vi.fn(),
+  getSession: vi.fn(),
+  getPriceHistory: vi.fn(),
   getUserId: () => "test-user",
 }));
 
@@ -43,12 +45,31 @@ describe("useCreateSession", () => {
       instruments: ["Stocks"],
       risk: "Moderate",
       target_return: "12",
-      horizon: "Long Term (5+ yrs)",
-      goal: "Wealth Creation",
+      goal_type: "wealth_creation",
+      horizon_years: 10,
     });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(createSession).toHaveBeenCalledTimes(1);
     expect(startRun).toHaveBeenCalledWith("s1");
+  });
+});
+
+describe.each([
+  ["useSessionDetail", useSessionDetail, getSession],
+  ["usePriceHistory", usePriceHistory, getPriceHistory],
+] as const)("%s", (_, hook, call) => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("loads the given session", async () => {
+    vi.mocked(call).mockResolvedValue({} as never);
+    const { result } = renderHook(() => hook("s1"), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(call).toHaveBeenCalledWith("s1");
+  });
+
+  it("waits until there is a session to load", () => {
+    renderHook(() => hook(undefined), { wrapper: createWrapper() });
+    expect(call).not.toHaveBeenCalled();
   });
 });

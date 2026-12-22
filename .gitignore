@@ -20,3 +20,5 @@ UI/dist/
 
 # OS
 .DS_Store
+.coverage
+coverage/

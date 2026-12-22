@@ -52,11 +52,25 @@ describe("AgentProgressCard", () => {
         icon="👩‍💻"
         name="Aryabhata"
         role="Financial Analyst"
-        description="Runs mathematical models & backtests."
+        description="Screens the market against your goal."
         variant="analyst"
         state="error"
       />,
     );
-    expect(screen.getByText("No matches found")).toBeInTheDocument();
+    expect(screen.getByText("Stopped here")).toBeInTheDocument();
+  });
+
+  it("numbers the backtester as the third of four steps", () => {
+    render(
+      <AgentProgressCard
+        icon="query_stats"
+        name="Ramanujan"
+        role="Backtest Analyst"
+        description="Tests the portfolio against five years of history."
+        variant="backtester"
+        state="pending"
+      />,
+    );
+    expect(screen.getByText("III")).toBeInTheDocument();
   });
 });

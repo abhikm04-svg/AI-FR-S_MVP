@@ -1,11 +1,53 @@
 services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: finagents
+      POSTGRES_PASSWORD: finagents
+      POSTGRES_DB: finagents
+    ports:
+      # Loopback only -- lets `python -m backend.api` and the test suite on
+      # the host reach the same database the containers use.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "finagents", "-d", "finagents"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
   backend:
     build: ./backend
     ports:
       - "8000:8000"
     env_file:
       - ./backend/.env
+    environment:
+      # Overrides any DATABASE_URL in backend/.env, which points at localhost
+      # for host-side development and would be wrong inside the container.
+      DATABASE_URL: postgresql://finagents:finagents@db:5432/finagents
+      # Browser origins of the Docker frontend (below) and the Vite dev server.
+      CORS_ORIGINS: '["http://localhost:3000","http://localhost:5173"]'
+    depends_on:
+      db:
+        condition: service_healthy
     restart: unless-stopped
+
+  # One-shot manual ingestion: `docker compose run --rm ingest`
+  # (the API also ingests in the background whenever data is >24h stale).
+  ingest:
+    build: ./backend
+    command: ["python", "-m", "backend.ingestion.run"]
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgresql://finagents:finagents@db:5432/finagents
+    depends_on:
+      db:
+        condition: service_healthy
+    profiles: ["tools"]
 
   frontend:
     build:
@@ -19,3 +61,6 @@ services:
     depends_on:
       - backend
     restart: unless-stopped
+
+volumes:
+  pgdata:
