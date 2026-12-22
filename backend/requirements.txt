@@ -23,4 +23,6 @@ python-dotenv==1.2.2
 # test-only
 pytest==9.1.1
 pytest-asyncio==1.4.0
+coverage==7.18.0
 httpx==0.28.1
+httpx2==2.18.1

@@ -32,7 +32,7 @@ interface ScatterTooltipProps {
   payload?: Array<{ payload: BubblePoint }>;
 }
 
-function ScatterTooltip({ active, payload }: ScatterTooltipProps) {
+export function ScatterTooltip({ active, payload }: ScatterTooltipProps) {
   if (!active || !payload || payload.length === 0) return null;
   const point = payload[0].payload;
   return (

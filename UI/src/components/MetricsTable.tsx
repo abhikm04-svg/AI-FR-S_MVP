@@ -1,8 +1,11 @@
 import type { AssetMetrics } from "../lib/apiClient";
+import { num, pct, signClass, signedPct } from "../lib/format";
 
 interface MetricsTableProps {
   metrics: AssetMetrics[];
 }
+
+const HISTORY_NOTE = "Measured over the full price history available, up to five years.";
 
 export function MetricsTable({ metrics }: MetricsTableProps) {
   if (metrics.length === 0) {
@@ -17,8 +20,23 @@ export function MetricsTable({ metrics }: MetricsTableProps) {
             <th className="py-3 px-6 font-semibold">Name</th>
             <th className="py-3 px-6 font-semibold text-right">Price (₹)</th>
             <th className="py-3 px-6 font-semibold text-right">1Y Return</th>
+            <th className="py-3 px-6 font-semibold text-right" title={HISTORY_NOTE}>
+              CAGR
+            </th>
             <th className="py-3 px-6 font-semibold text-right">Volatility</th>
+            <th className="py-3 px-6 font-semibold text-right" title={HISTORY_NOTE}>
+              Max DD
+            </th>
             <th className="py-3 px-6 font-semibold text-right">Sharpe</th>
+            <th className="py-3 px-6 font-semibold text-right" title={HISTORY_NOTE}>
+              Sortino
+            </th>
+            <th className="py-3 px-6 font-semibold text-right" title="Annualised excess return over the benchmark">
+              Alpha
+            </th>
+            <th className="py-3 px-6 font-semibold text-right" title="0-100 fit with your goal, within the asset class">
+              Goal Fit
+            </th>
             <th className="py-3 px-6 font-semibold text-center">Trend</th>
             <th className="py-3 px-6 font-semibold text-right">P/E</th>
             <th className="py-3 px-6 font-semibold text-right">ROE</th>
@@ -31,16 +49,27 @@ export function MetricsTable({ metrics }: MetricsTableProps) {
               <td className="py-3 px-6 text-right font-mono text-xs text-on-surface-variant">
                 ₹{m.last_price_inr.toFixed(2)}
               </td>
-              <td
-                className={`py-3 px-6 text-right font-mono text-xs font-medium ${m.return_1y_pct >= 0 ? "text-success" : "text-error"}`}
-              >
-                {m.return_1y_pct.toFixed(2)}%
+              <td className={`py-3 px-6 text-right font-mono text-xs font-medium ${signClass(m.return_1y_pct)}`}>
+                {pct(m.return_1y_pct, 2)}
+              </td>
+              <td className={`py-3 px-6 text-right font-mono text-xs ${signClass(m.cagr_pct)}`}>{pct(m.cagr_pct)}</td>
+              <td className="py-3 px-6 text-right font-mono text-xs text-on-surface-variant">
+                {pct(m.volatility_pct, 2)}
               </td>
               <td className="py-3 px-6 text-right font-mono text-xs text-on-surface-variant">
-                {m.volatility_pct.toFixed(2)}%
+                {pct(m.max_drawdown_pct)}
               </td>
               <td className="py-3 px-6 text-right font-mono text-xs text-on-surface-variant">
-                {m.sharpe_ratio.toFixed(2)}
+                {num(m.sharpe_ratio)}
+              </td>
+              <td className="py-3 px-6 text-right font-mono text-xs text-on-surface-variant">
+                {num(m.sortino_ratio)}
+              </td>
+              <td className={`py-3 px-6 text-right font-mono text-xs ${signClass(m.alpha_pct)}`}>
+                {signedPct(m.alpha_pct)}
+              </td>
+              <td className="py-3 px-6 text-right font-mono text-xs font-medium text-primary">
+                {m.goal_score == null ? "—" : m.goal_score.toFixed(0)}
               </td>
               <td className="py-3 px-6 text-center">
                 <span

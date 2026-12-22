@@ -4,17 +4,45 @@ import { History } from "./routes/History";
 import { ProfileSetup } from "./routes/ProfileSetup";
 import { Results } from "./routes/Results";
 
+const linkState = (isActive: boolean) =>
+  isActive
+    ? "bg-secondary-container/50 text-on-secondary-container font-bold border border-secondary/20"
+    : "text-on-surface-variant hover:bg-surface-container-high";
+
 const navLinkClass = (isActive: boolean) =>
-  `flex items-center gap-3 px-4 py-3 rounded-lg text-sm transition-colors ${
-    isActive
-      ? "bg-secondary-container/50 text-on-secondary-container font-bold border border-secondary/20"
-      : "text-on-surface-variant hover:bg-surface-container-high"
-  }`;
+  `flex items-center gap-3 px-4 py-3 rounded-lg text-sm transition-colors ${linkState(isActive)}`;
+
+const mobileLinkClass = (isActive: boolean) =>
+  `flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm transition-colors ${linkState(isActive)}`;
 
 export function App() {
   return (
     <>
-      <nav className="hidden md:flex flex-col h-screen w-64 fixed left-0 top-0 bg-surface-container-low border-r border-outline-variant/30 p-4 gap-2 z-20">
+      <header className="md:hidden sticky top-0 z-20 flex items-center justify-between gap-3 bg-surface-container-low border-b border-outline-variant/30 px-4 py-3">
+        <Link to="/" className="flex items-center gap-2" aria-label="FinAgents India home">
+          <div
+            className="agent-seal w-8 h-8 font-headline font-semibold text-sm"
+            style={{ ["--seal" as string]: "var(--color-primary)" }}
+          >
+            FA
+          </div>
+          <span className="font-headline font-semibold text-on-surface">FinAgents</span>
+        </Link>
+        <nav aria-label="Mobile" className="flex items-center gap-1">
+          <NavLink to="/" end className={({ isActive }) => mobileLinkClass(isActive)}>
+            <span className="material-symbols-outlined text-lg">search_insights</span>
+            Profile
+          </NavLink>
+          <NavLink to="/history" className={({ isActive }) => mobileLinkClass(isActive)}>
+            <span className="material-symbols-outlined text-lg">description</span>
+            History
+          </NavLink>
+        </nav>
+      </header>
+      <nav
+        aria-label="Primary"
+        className="hidden md:flex flex-col h-screen w-64 fixed left-0 top-0 bg-surface-container-low border-r border-outline-variant/30 p-4 gap-2 z-20"
+      >
         <div className="mb-8 px-2 flex items-center gap-3">
           <div
             className="agent-seal w-10 h-10 font-headline font-semibold text-base"

@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { RiskReturnScatter, bubbleSize } from "./RiskReturnScatter";
+import { RiskReturnScatter, ScatterTooltip, bubbleSize } from "./RiskReturnScatter";
 import type { AssetMetrics } from "../lib/apiClient";
 
 function metric(overrides: Partial<AssetMetrics> = {}): AssetMetrics {
@@ -43,5 +43,19 @@ describe("RiskReturnScatter", () => {
   it("renders the chart heading when assets are present", () => {
     render(<RiskReturnScatter metrics={[metric()]} />);
     expect(screen.getByText("Risk vs Reward Landscape")).toBeInTheDocument();
+  });
+});
+
+describe("ScatterTooltip", () => {
+  it("describes the hovered asset", () => {
+    render(<ScatterTooltip active payload={[{ payload: { ...metric({ pe_ratio: "21.5" }), sharpe: 1.2 } }]} />);
+    expect(screen.getByText("Alpha Fund")).toBeInTheDocument();
+    expect(screen.getByText("Volatility: 15%")).toBeInTheDocument();
+    expect(screen.getByText("P/E: 21.5")).toBeInTheDocument();
+  });
+
+  it.each([{ active: false }, { active: true }, { active: true, payload: [] }])("shows nothing for %j", (props) => {
+    const { container } = render(<ScatterTooltip {...props} />);
+    expect(container).toBeEmptyDOMElement();
   });
 });

@@ -1,14 +1,18 @@
-"""Analyst node: ports FinancialAnalyst.execute(). Risk-slab filtering,
-Sharpe-ratio ranking (technical metrics were already computed by the
-researcher node -- this just ranks/filters them), fundamentals fetch scoped
-to the top-N shortlist only (already the right design in the current app --
-kept as-is). No LLM.
+"""Analyst node: the goal-aware screen. Resolves the investor's goal and
+horizon into limits and score weights (analysis.goals), drops assets that break
+them, scores the rest within their asset class (analysis.scoring), and keeps a
+shortlist per instrument type and asset class. Fundamentals are fetched for
+the shortlist only. No LLM -- the per-asset metrics were computed by the
+researcher.
 """
 from __future__ import annotations
 
+import asyncio
 from typing import Union
 
 from backend.agents.state import AgentState
+from backend.analysis import goals
+from backend.analysis.scoring import no_match_message, screen_for_goal
 from backend.data.market_data import fetch_fundamentals
 from backend.data.models import AssetMetrics
 
@@ -25,6 +29,7 @@ RISK_SLABS: dict[str, tuple[float, float]] = {
 }
 
 TOP_N_PER_CATEGORY = 10
+FUNDAMENTALS_CONCURRENCY = 8
 
 
 def risk_bounds(risk: Union[str, tuple[str, str]]) -> tuple[float, float]:
@@ -37,43 +42,50 @@ def risk_bounds(risk: Union[str, tuple[str, str]]) -> tuple[float, float]:
     return RISK_SLABS.get(risk, (0, 100))
 
 
-def filter_and_rank(
-    metrics: list[AssetMetrics], risk: Union[str, tuple[str, str]]
-) -> list[AssetMetrics]:
-    min_vol, max_vol = risk_bounds(risk)
-    filtered = [m for m in metrics if min_vol <= m.volatility_pct <= max_vol]
-    filtered.sort(key=lambda m: m.sharpe_ratio, reverse=True)
-    return filtered[:TOP_N_PER_CATEGORY]
+def shortlist(eligible: list[AssetMetrics]) -> list[AssetMetrics]:
+    """Top picks per (instrument type, asset class), best goal score first.
+    Grouped (not one flat cut) so a small category, e.g. 2 gold ETFs, isn't
+    crowded out by a much larger fund pool."""
+    counts: dict[tuple[str, str], int] = {}
+    picked: list[AssetMetrics] = []
+    for m in eligible:  # already sorted best-first
+        key = (m.instrument_type, m.asset_class)
+        if counts.get(key, 0) < TOP_N_PER_CATEGORY:
+            counts[key] = counts.get(key, 0) + 1
+            picked.append(m)
+    return picked
 
 
-def _group_by_instrument_type(metrics: list[AssetMetrics]) -> dict[str, list[AssetMetrics]]:
-    groups: dict[str, list[AssetMetrics]] = {}
-    for m in metrics:
-        groups.setdefault(m.instrument_type, []).append(m)
-    return groups
+async def _with_fundamentals(picks: list[AssetMetrics]) -> list[AssetMetrics]:
+    gate = asyncio.Semaphore(FUNDAMENTALS_CONCURRENCY)
+
+    async def one(m: AssetMetrics) -> AssetMetrics:
+        async with gate:
+            funds = await fetch_fundamentals(m.ticker)
+        return m.model_copy(update=funds)
+
+    return list(await asyncio.gather(*(one(m) for m in picks)))
 
 
 async def analyst_node(state: AgentState) -> dict:
-    scanned = state["analyzed_metrics"]
-    user_prefs = state["user_prefs"]
+    prefs = state["user_prefs"]
+    resolved = goals.resolve_goal(prefs)
+    # Only the slab's upper bound is a limit; the goal decides how much of the
+    # portfolio sits in low-volatility holdings, so a floor would defeat that.
+    _, user_cap = risk_bounds(prefs.risk)
 
-    # Ranked per instrument category (not one flat sort across everything) so
-    # a small category, e.g. 2 gold ETFs, isn't crowded out of the top picks
-    # by a much larger stock/fund pool with higher Sharpe ratios.
-    top_picks: list[AssetMetrics] = []
-    for group in _group_by_instrument_type(scanned).values():
-        top_picks.extend(filter_and_rank(group, user_prefs.risk))
+    screen = screen_for_goal(state["analyzed_metrics"], resolved, user_cap, prefs.instruments)
+    assessment = screen.assessment.model_copy(
+        update={"warnings": [*state.get("data_warnings", []), *screen.assessment.warnings]}
+    )
 
-    if not top_picks:
+    if not screen.eligible:
         return {
             "analyzed_metrics": [],
+            "goal_assessment": assessment,
             "status": "error",
-            "error": "No assets matched the selected risk profile.",
+            "error": no_match_message(assessment),
         }
 
-    enriched: list[AssetMetrics] = []
-    for m in top_picks:
-        funds = await fetch_fundamentals(m.ticker)
-        enriched.append(m.model_copy(update=funds))
-
-    return {"analyzed_metrics": enriched, "status": "reporting"}
+    picks = await _with_fundamentals(shortlist(screen.eligible))
+    return {"analyzed_metrics": picks, "goal_assessment": assessment, "status": "backtesting"}

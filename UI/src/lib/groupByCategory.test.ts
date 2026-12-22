@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { AssetMetrics } from "./apiClient";
-import { groupByInstrumentType } from "./groupByCategory";
+import { groupByTypeAndClass } from "./groupByCategory";
 
-function metric(ticker: string, instrument_type?: string): AssetMetrics {
+function metric(ticker: string, instrument_type?: string, asset_class?: string): AssetMetrics {
   return {
     ticker,
     name: ticker,
@@ -20,34 +20,32 @@ function metric(ticker: string, instrument_type?: string): AssetMetrics {
     dividend_yield: "N/A",
     expense_ratio: "N/A",
     instrument_type,
+    asset_class,
   };
 }
 
-describe("groupByInstrumentType", () => {
-  it("produces one group per distinct category, in first-seen order", () => {
-    const groups = groupByInstrumentType([
-      metric("A", "Stocks"),
-      metric("B", "Mutual Funds/ETFs"),
-      metric("C", "Stocks"),
+describe("groupByTypeAndClass", () => {
+  it("keeps debt and equity funds in separate groups so they are never ranked together", () => {
+    const groups = groupByTypeAndClass([
+      metric("EQ1", "Mutual Funds/ETFs", "equity"),
+      metric("DT1", "Mutual Funds/ETFs", "debt"),
+      metric("EQ2", "Mutual Funds/ETFs", "equity"),
+      metric("S1", "Stocks", "equity"),
     ]);
-    expect(Array.from(groups.keys())).toEqual(["Stocks", "Mutual Funds/ETFs"]);
-    expect(groups.get("Stocks")?.map((m) => m.ticker)).toEqual(["A", "C"]);
+    expect(groups.map((g) => g.label)).toEqual([
+      "Mutual Funds/ETFs · Equity",
+      "Mutual Funds/ETFs · Debt",
+      "Stocks · Equity",
+    ]);
+    expect(groups[0].items.map((m) => m.ticker)).toEqual(["EQ1", "EQ2"]);
   });
 
-  it("falls back to Other when instrument_type is missing (pre-existing sessions)", () => {
-    const groups = groupByInstrumentType([metric("A", undefined)]);
-    expect(Array.from(groups.keys())).toEqual(["Other"]);
+  it("falls back to Other / no class for sessions checkpointed before those fields existed", () => {
+    const groups = groupByTypeAndClass([metric("A", "Stocks"), metric("B", undefined)]);
+    expect(groups.map((g) => g.label)).toEqual(["Stocks", "Other"]);
   });
 
-  it("column count matches the number of distinct categories present", () => {
-    const two = groupByInstrumentType([metric("A", "Stocks"), metric("B", "Gold/Commodities")]);
-    expect(two.size).toBe(2);
-
-    const three = groupByInstrumentType([
-      metric("A", "Stocks"),
-      metric("B", "Gold/Commodities"),
-      metric("C", "Mutual Funds/ETFs"),
-    ]);
-    expect(three.size).toBe(3);
+  it("returns nothing for no metrics", () => {
+    expect(groupByTypeAndClass([])).toEqual([]);
   });
 });

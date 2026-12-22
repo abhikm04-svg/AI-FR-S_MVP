@@ -1,11 +1,16 @@
 import { Link } from "react-router-dom";
+import { ErrorNotice } from "../components/ErrorNotice";
 import { useSessionList } from "../hooks/useSessions";
 
 export function History() {
-  const { data: sessions, isLoading } = useSessionList();
+  const { data: sessions, isLoading, isError, error, refetch } = useSessionList();
 
   if (isLoading) {
     return <p>Loading history…</p>;
+  }
+
+  if (isError) {
+    return <ErrorNotice title="Couldn't load your past runs" error={error} onRetry={() => void refetch()} />;
   }
 
   if (!sessions || sessions.length === 0) {

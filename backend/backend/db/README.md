@@ -1,62 +1,61 @@
-# Phase 1 — Schema + backfill
+# Database
 
-SQL migrations for the schema redesign described in `plan1.md` §2. These fix the
-two root causes of the "10+ minutes to fetch the full dataset" bug:
+The app uses a local Postgres 16. `docker compose up -d db` starts it on
+`127.0.0.1:5432` with user, password and database all `finagents` (development
+defaults; change them before exposing the database to anything but your own
+machine). Data lives in the `pgdata` Docker volume.
 
-- `mf_nav_history` stores each scheme's entire NAV history as one JSON blob,
-  forcing a query per scheme code to read it (`migrations/0002` replaces this
-  with a normalized `mf_nav_prices` table that supports a single batched read
-  across all scheme codes at once).
-- Ingestion rewrites that whole blob every run instead of writing only new
-  rows (fixed in Phase 2, once this schema exists).
+Use `127.0.0.1` rather than `localhost` in `DATABASE_URL` on Windows: `localhost`
+tries IPv6 first and every new connection waits about 2 seconds for the fallback.
 
-## What's here
+## Migrations
 
-- `migrations/0001_extend_mf_schemes.sql` — adds columns to the existing live
-  `mf_schemes` table (delta-sync tracking + a denormalized latest-NAV cache).
-- `migrations/0002_create_mf_nav_prices.sql` — the new row-per-day NAV table.
-- `migrations/0003_create_analysis_sessions.sql` — session metadata table for
-  Phase 3/4 (LangGraph persisted sessions, "list my past runs" UI).
-- `migrations/0004_create_ingestion_runs.sql` — ingestion failure tracking for
-  Phase 2.
-- `migrations/0005_backfill_mf_nav_history.sql` — one-off backfill of existing
-  `mf_nav_history` blobs into `mf_nav_prices`. Idempotent (`ON CONFLICT DO
-  NOTHING`), safe to re-run. Does **not** touch or drop `mf_nav_history`.
-- `verify_backfill.sql` — ad hoc spot-check query, not part of the migration
-  sequence. Run manually after 0005.
-- `apply_migrations.py` — standalone runner (needs `asyncpg`; not yet added
-  anywhere else in the repo since the full `backend/` package is Phase 3).
+Plain SQL files in `migrations/`, applied in filename order and recorded in
+`schema_migrations`. The API applies pending migrations on startup, so you only
+need to run them by hand for the ingestion CLI against a fresh database, or for
+a dry run. From the outer `backend/` directory:
 
-## How to apply
-
-You need the **direct Postgres connection string** for your Supabase project
-(Project Settings → Database → Connection string) — not the `SUPABASE_URL`/
-anon-key REST pair used by the existing Streamlit apps. Pick one:
-
-**Option A — Supabase SQL Editor (no local setup)**
-Paste each file's contents into the SQL Editor in order (0001 → 0005), run
-each one, then run `verify_backfill.sql` separately to check the backfill.
-
-**Option B — Supabase CLI**, if you have it installed:
+```bash
+python -m backend.db.apply_migrations --dry-run
+python -m backend.db.apply_migrations            # reads DATABASE_URL, or pass --dsn
 ```
-supabase db push
+
+To change the schema, add `migrations/0002_....sql`. Do not edit a file that has
+already been applied anywhere: it will not run again.
+
+## Tables
+
+| Table | Contents |
+|---|---|
+| `mf_schemes` | Direct + Growth mutual fund schemes, with the latest NAV and sync time |
+| `mf_nav_prices` | One row per scheme per day; read in a single batched query |
+| `analysis_sessions` | One row per analysis run, scoped to the anonymous user id |
+| `ingestion_runs` | One row per ingestion run, including failed scheme codes |
+
+LangGraph creates its own checkpoint tables (`AsyncPostgresSaver.setup()`).
+
+## Loading data
+
+A fresh database has no mutual fund data. The API starts an ingestion run in the
+background when the last successful one is more than 24 hours old. To run it
+yourself:
+
+```bash
+python -m backend.ingestion.run            # from backend/; --limit N for a quick sample
+docker compose run --rm ingest             # or in Docker
 ```
-(requires the project linked via `supabase link`; not set up in this repo yet)
 
-**Option C — `apply_migrations.py`**, from this directory:
-```
-pip install asyncpg
-python apply_migrations.py --dsn "postgresql://...your Supabase DB URL..."
-# or: set SUPABASE_DB_URL then run without --dsn
-```
-Tracks applied migrations in a `schema_migrations` table so it's safe to
-re-run — only unapplied files execute. Use `--dry-run` to preview.
+A full run takes about six minutes: the NAV source allows 300 requests a minute,
+so requests are paced below that. The command exits non-zero if more than 10% of
+schemes fail, and such a run does not count as fresh data.
 
-## After applying
+## Tests
 
-Run `verify_backfill.sql`. It should return **zero rows**. Any row returned
-is either a real gap (investigate) or one of the malformed entries the
-backfill's regex guards intentionally skip (spot-check a few against the raw
-`mf_nav_history.history` blob to tell which).
+The database tests create a throwaway database on the server in `DATABASE_URL`,
+apply the migrations to it and drop it afterwards. They fail when Postgres is not
+reachable (`docker compose up -d db`); nothing is skipped. See the gate in the root
+`CLAUDE.md`.
 
-Leave `mf_nav_history` in place, read-only, until the Phase 5 cutover.
+## Resetting
+
+`docker compose down -v` deletes the volume, including all past analyses.

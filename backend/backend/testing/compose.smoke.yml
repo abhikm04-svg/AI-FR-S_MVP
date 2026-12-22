@@ -1,0 +1,18 @@
+# Layered over docker-compose.yml for the gate's container stage: its own ports
+# (so it never collides with a running dev stack), no .env, and no outside calls.
+services:
+  db:
+    ports: !override []
+  backend:
+    ports: !override ["127.0.0.1:18000:8000"]
+    env_file: !reset []
+    environment:
+      GEMINI_API_KEY: smoke-placeholder
+      CORS_ORIGINS: '["http://127.0.0.1:13000"]'
+    # The startup ingestion must not reach the real fund sources from a test.
+    extra_hosts: ["www.amfiindia.com:127.0.0.1", "portal.amfiindia.com:127.0.0.1", "api.mfapi.in:127.0.0.1"]
+  frontend:
+    build:
+      args:
+        VITE_API_BASE_URL: http://127.0.0.1:18000
+    ports: !override ["127.0.0.1:13000:80"]
