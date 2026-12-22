@@ -284,6 +284,15 @@ def test_get_session_detail_for_an_older_session_has_empty_new_fields():
     assert body["goal_assessment"] is None and body["portfolio"] == [] and body["backtest"] is None
 
 
+def test_get_session_detail_of_a_run_that_has_saved_nothing_yet_omits_results():
+    graph = FakeGraph()
+    graph.final_values = {}  # started, but no checkpoint has been written
+    with _repo(get_session=_row("running")):
+        body = _client(graph).get(f"/api/sessions/{uuid.uuid4()}").json()
+    assert body["status"] == "running"
+    assert "analyzed_metrics" not in body and "backtest" not in body
+
+
 def test_list_sessions_returns_history():
     fake_rows = [
         {
