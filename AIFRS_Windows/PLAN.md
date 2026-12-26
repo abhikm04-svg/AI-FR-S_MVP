@@ -1,0 +1,128 @@
+# AIFRS for Windows: plan and status
+
+A native Windows version of FinAgents India (the Python `backend/` + React `UI/` in this repo, which
+this folder does not modify). Installed with `setup.exe`, started with `AIFRS.exe`.
+
+## Status
+
+_Updated at every milestone. Newest first._
+
+| Milestone | State |
+|---|---|
+| M0 Plan | done |
+| M1 Thin slice green in Windows CI (stub backend, window, setup.exe, install + launch check) | in progress |
+| M2 Data sources, SQLite, ingestion | not started |
+| M3 Analysis and backtest with parity fixtures | not started |
+| M4 Pipeline, API, LLM providers, settings | not started |
+| M5 All screens | not started |
+| M6 Full gate and README | not started |
+
+## Architecture
+
+```
+AIFRS.exe  (WinUI 3, C#)  --loopback HTTP + per-launch token-->  aifrs-backend.exe  (Rust)
+   |  starts, watches and stops the backend                          |  SQLite (bundled)
+   |  no web view, no browser                                        |  NSE, Yahoo, AMFI, mfapi
+   |                                                                 |  Gemini / Claude / OpenAI / compatible
+```
+
+```
+AIFRS_Windows/
+  backend/            Rust crate: library + `aifrs-backend` binary
+  app/
+    AIFRS.Core/       plain .NET: API client, view models, formatting, chart geometry, backend process
+    AIFRS.Core.Tests/ unit tests (run on Linux and Windows)
+    AIFRS/            WinUI 3 window and pages (thin; builds only on Windows)
+    AIFRS.UITests/    drives the installed app through UI Automation (Windows CI only)
+  installer/          Inno Setup script (per-user install, no admin rights)
+  parity/             runs the Python code on fixed inputs and writes golden fixtures
+  scripts/            the gate
+```
+
+### Process lifecycle
+
+- The app generates a random token per launch and passes it to the backend in the `AIFRS_TOKEN`
+  environment variable (never on the command line, which other processes can read).
+- The backend binds `127.0.0.1` on a free port and prints `AIFRS_READY port=N`.
+- Every request needs `Authorization: Bearer <token>`.
+- The backend exits when the app asks (`POST /shutdown`) or when its stdin closes, so it cannot
+  outlive the app. The app also puts it in a kill-on-close job object.
+
+### Storage
+
+SQLite in `%LOCALAPPDATA%\AIFRS`: `mf_schemes`, `mf_nav_prices`, `analysis_sessions` (with the run's
+state as JSON, replacing the LangGraph Postgres checkpointer), `ingestion_runs`, `settings`.
+
+### API keys
+
+One key per provider, encrypted with Windows DPAPI (current user) before it is written to the
+database. Never written in plain text, never logged, never returned by the API (only `has_key`).
+Changing a provider's base URL discards its stored key, so a key is only ever sent to the host it was
+entered for. Non-Windows builds (tests) keep keys in memory only.
+
+## API contract
+
+All routes require the bearer token. Session routes also require `X-User-Id` (the app persists one
+per installation), kept for parity: another id's session reads as 404.
+
+| Route | Behaviour |
+|---|---|
+| `GET /health` | `{"status":"ok","version":"..."}` |
+| `POST /shutdown` | 202, then the process exits |
+| `POST /api/sessions` | Body and validation as the Python `CreateSessionRequest`; 422 on bad input |
+| `POST /api/sessions/{id}/run` | 202; 404, 409 (already started), 429 (2 running), 503 (4 running) |
+| `GET /api/sessions` | Newest first |
+| `GET /api/sessions/{id}` | As the Python detail response |
+| `GET /api/sessions/{id}/price-history` | Weekly, rebased to 100; 502 if the source fails |
+| `GET /api/sessions/{id}/stream` | Server-sent `status` events, max 5 open streams |
+| `GET /api/settings` | Provider, and per provider: model, base URL, `has_key` |
+| `PUT /api/settings` | Choose provider, model, base URL; set or clear a key |
+| `POST /api/settings/test` | One tiny request to the chosen model; returns ok or a readable reason |
+| `GET /api/settings/models` | Model ids from the provider's own list endpoint |
+| `GET /api/ingestion` | Fund-data state: last run, scheme count, whether a run is in progress |
+
+## Report providers
+
+| Provider | Endpoint | Default model |
+|---|---|---|
+| Gemini | `generativelanguage.googleapis.com/v1beta/models/{model}:generateContent` | `gemini-3.8-flash` |
+| Claude | `api.anthropic.com/v1/messages` | `claude-opus-5-6` |
+| OpenAI | `api.openai.com/v1/responses` | `gpt-6.3-astra` |
+| Any other | `{base URL}/chat/completions` (OpenAI-compatible) | entered by the user |
+
+Model ids come from the vendors' own SDK packages (`google-genai` 3.12.0, `anthropic` 2.25.0,
+`openai` 3.76.1). The model field is free text and can be filled from the provider's model list, so a
+retired default is a setting change, not a new build. As in the Python app, a failed or missing LLM
+never fails a run: it finishes with the deterministic report and says why.
+
+## Testing and gate
+
+- Rust: `cargo test`, `clippy -D warnings`, `fmt --check`, line coverage floor (cargo-llvm-cov).
+- C#: xunit on `AIFRS.Core`, line coverage floor.
+- Parity: fixtures written by the real Python code; Rust must match to 1e-9 relative on floats before
+  rounding and exactly on rounded values, text and choices. The Monte Carlo reproduces NumPy's
+  `default_rng` (SeedSequence + PCG64) bit for bit, checked by fixtures.
+- Windows CI: build, all tests, build `setup.exe`, silent install, launch `AIFRS.exe`, check the
+  backend comes up, rejects a missing token, listens only on loopback and exits with the app; UI
+  journeys against a test backend with fake outside services; upload `setup.exe`.
+- A skipped or ignored test fails the gate.
+- Live probes of NSE, Yahoo, mfapi and AMFI run in CI as their own job, because they depend on other
+  people's servers (the Python gate keeps its `live` stage separate for the same reason).
+
+## Risks
+
+| Risk | Plan |
+|---|---|
+| NSE, Yahoo and mfapi clients have no Rust library and can be refused (cookies, crumb, TLS fingerprint, datacenter IPs) | Probe them from a Windows runner first (M2). If a plain client is refused, use a browser-fingerprint TLS client. |
+| These hosts are blocked in the development container | All live checks run in GitHub Actions |
+| WinUI cannot be built on Linux | Keep the WinUI layer thin; put logic in `AIFRS.Core` |
+| UI Automation on a hosted runner may be flaky | Stable `AutomationId`s, explicit waits, screenshots uploaded on failure |
+| `setup.exe` is unsigned | Windows SmartScreen will warn ("More info" then "Run anyway"). No certificate is bought or created. |
+
+## Deliberate differences from the web app
+
+- SQLite instead of Postgres; no Docker.
+- The report provider is chosen in the app; no `.env` file or `GEMINI_API_KEY` variable.
+- LLM timeout is 180 s (was 90 s), since current reasoning models can take longer.
+- Where the Python code's order of equal-ranked items was arbitrary (sets, unstable sorts), the Rust
+  order is deterministic.
