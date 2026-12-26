@@ -9,9 +9,22 @@ public partial class App : Application
 {
     private const int Restore = 9;
     private IDisposable? _claim;
+    private Mutex? _running;
     private Window? _window;
 
-    public App() => InitializeComponent();
+    public App()
+    {
+        InitializeComponent();
+        // The last resort: an error is shown and the app, with any run under way, stays.
+        UnhandledException += (_, args) =>
+        {
+            if (_window is MainWindow window)
+            {
+                args.Handled = true;
+                window.Report(args.Exception);
+            }
+        };
+    }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
@@ -23,6 +36,7 @@ public partial class App : Application
             Environment.Exit(0);
         }
 
+        _running = new Mutex(initiallyOwned: false, SingleInstance.RunningName);
         _window = new MainWindow();
         _window.Activate();
     }

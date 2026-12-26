@@ -27,6 +27,34 @@ finally {
     Get-Content (Join-Path $results 'events.txt') | Select-Object -First 80
 }
 
+# Installing over the top keeps the app working.
+function Start-Setup($exe) {
+    $p = Start-Process $exe -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+    if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "$exe did not finish" }
+    return $p.ExitCode
+}
+$code = Start-Setup (Join-Path $root 'dist\setup.exe')
+if ($code -ne 0) { throw "installing over the top exited with $code" }
+
+# While AIFRS is open, neither setup nor uninstall may touch it.
+$env:AIFRS_DATA_DIR = Join-Path $env:TEMP 'aifrs-upgrade-data'
+$env:AIFRS_SOURCES = 'http://127.0.0.1:9'
+$app = Start-Process (Join-Path $installed 'AIFRS.exe') -PassThru
+$open = $null
+foreach ($i in 1..60) {
+    if ([System.Threading.Mutex]::TryOpenExisting('AIFRS-running', [ref]$open)) { break }
+    Start-Sleep 1
+}
+if (-not $open) { throw 'AIFRS did not say it was running' }
+$open.Dispose()
+if ((Start-Setup (Join-Path $root 'dist\setup.exe')) -eq 0) { throw 'setup ran while AIFRS was open' }
+Start-Setup (Join-Path $installed 'unins000.exe') | Out-Null
+Start-Sleep 10
+if ($app.HasExited) { throw 'AIFRS was closed' }
+if (-not (Test-Path (Join-Path $installed 'AIFRS.exe'))) { throw 'AIFRS was uninstalled while open' }
+$app.CloseMainWindow() | Out-Null
+if (-not $app.WaitForExit(30000)) { throw 'AIFRS did not close' }
+
 $uninstall = Start-Process (Join-Path $installed 'unins000.exe') -Wait -PassThru -ArgumentList `
     '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
 if ($uninstall.ExitCode -ne 0) { throw "uninstall exited with $($uninstall.ExitCode)" }

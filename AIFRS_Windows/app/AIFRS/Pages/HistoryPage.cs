@@ -11,8 +11,7 @@ internal sealed partial class HistoryPage : UserControl
     public HistoryPage(IShell shell)
     {
         _shell = shell;
-        Content = Ui.Page(Ui.Text("Loading history…"));
-        Loaded += (_, _) => _shell.Do(Load);
+        Loaded += (_, _) => _shell.Load(this, "Loading history…", Load);
     }
 
     private async Task Load()

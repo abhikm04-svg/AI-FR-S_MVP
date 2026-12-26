@@ -35,6 +35,7 @@ internal static class BlockView
         Warning w => new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Warning, Message = w.Text },
         Bullets b => Ui.Column(4, [.. b.Items.Select(i => Ui.Text("• " + i))]),
         Table t => Table(t),
+        PriceSection p => Ui.Column(10, [.. p.Blocks.Select(Draw)]),
         Facts f => Table(new Table(new[] { "", "" }, f.Items.Select(i => (IReadOnlyList<string>)new[] { i.Label, i.Value }).ToArray()), header: false),
         Cards c => Cards(c),
         Allocation a => Allocation(a),
@@ -117,6 +118,12 @@ internal static class BlockView
                 if (header && row == 0)
                 {
                     cell.FontWeight = FontWeights.SemiBold;
+                    if (table.Help?.GetValueOrDefault(rows[row][column]) is { } help)
+                    {
+                        cell.TextDecorations = Windows.UI.Text.TextDecorations.Underline;
+                        ToolTipService.SetToolTip(cell, help);
+                        AutomationProperties.SetHelpText(cell, help);
+                    }
                 }
 
                 Grid.SetRow(cell, row);
@@ -235,7 +242,12 @@ internal static class BlockView
             legend.Children.Add(Legend(colour, layout.Lines[i].Name));
         }
 
-        return Ui.Column(8, Fit(canvas, chart.Description), new ScrollViewer
+        var readOut = Ui.Muted("Point at the chart to read its values.").Id("ChartReadOut");
+        // A background, so the pointer is seen between the lines too.
+        canvas.Background = Ui.Brush(0, 0, 0, 0);
+        canvas.PointerMoved += (_, args) => readOut.Text =
+            Charts.ReadOut(chart.Series, args.GetCurrentPoint(canvas).Position.X - AxisRoom, ChartWidth);
+        return Ui.Column(8, Fit(canvas, chart.Description), readOut, new ScrollViewer
         {
             Content = legend,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,

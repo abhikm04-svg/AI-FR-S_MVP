@@ -18,6 +18,7 @@ public sealed record ScatterLayout(IReadOnlyList<Dot> Dots, IReadOnlyList<Tick> 
 public static class Charts
 {
     private const int YTicks = 4;
+    private const int Dates = 5;
 
     public static LineLayout Lines(
         IReadOnlyList<(string Name, IReadOnlyList<PricePoint> Points)> series, double width, double height)
@@ -38,12 +39,34 @@ public static class Charts
             .Where(s => s.Points.Count > 0)
             .Select(s => new Line(s.Name, [.. s.Points.Select(p => new Point(X(p.Date), Y(p.Value)))]))
             .ToList();
-        var first = all.MinBy(p => Day(p.Date))!.Date;
-        var last = all.MaxBy(p => Day(p.Date))!.Date;
+        var dates = Enumerable.Range(0, Dates)
+            .Select(i => from + (to - from) * i / (Dates - 1))
+            .Distinct()
+            .Select(d => DateOnly.FromDayNumber(d).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
+            .Select(d => new Tick(X(d), d));
         return new(
             lines,
             Ticks(low, high, v => Y(v), v => v.ToString("0", CultureInfo.InvariantCulture)),
-            [new(0, first), new(width, last)]);
+            [.. dates]);
+    }
+
+    /// <summary>The date under a pointer at <paramref name="x"/> and every series' value then.</summary>
+    public static string ReadOut(
+        IReadOnlyList<(string Name, IReadOnlyList<PricePoint> Points)> series, double x, double width)
+    {
+        var days = series.SelectMany(s => s.Points).Select(p => Day(p.Date)).Distinct().ToList();
+        if (days.Count == 0)
+        {
+            return "";
+        }
+
+        var (from, to) = (days.Min(), days.Max());
+        var at = from + Math.Clamp(x / width, 0, 1) * (to - from);
+        var day = days.MinBy(d => Math.Abs(d - at));
+        var date = DateOnly.FromDayNumber(day).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var values = series
+            .SelectMany(s => s.Points.Where(p => p.Date == date).Take(1).Select(p => $"{s.Name}: {Format.Num(p.Value)}"));
+        return string.Join(" · ", values.Prepend(date));
     }
 
     /// <summary>Volatility across, one-year return up, a larger dot for a higher Sharpe ratio.</summary>
@@ -60,7 +83,8 @@ public static class Charts
         double Y(double v) => height - (v - yLow) / (yHigh - yLow) * height;
         var dots = assets.Select(a => new Dot(
             X(a.VolatilityPct), Y(a.Return1yPct), 4 + Math.Clamp(a.SharpeRatio, 0, 3) * 2,
-            $"{a.Name}: {Format.SignedPct(a.Return1yPct)} with {Format.Pct(a.VolatilityPct)} volatility",
+            $"{a.Name}: {Format.SignedPct(a.Return1yPct)} with {Format.Pct(a.VolatilityPct)} volatility\n"
+            + $"Sharpe {Format.Num(a.SharpeRatio)} · P/E {a.PeRatio} · ROE {a.Roe}",
             a.Trend == "Bullish")).ToList();
         static string Label(double v) => v.ToString("0", CultureInfo.InvariantCulture) + "%";
         return new(dots, Ticks(yLow, yHigh, Y, Label), Ticks(xLow, xHigh, X, Label));

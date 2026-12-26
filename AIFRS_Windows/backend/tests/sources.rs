@@ -382,3 +382,70 @@ async fn a_start_without_a_network_does_not_hold_back_the_next_download() {
     w.fake.heal();
     assert_eq!(w.ingestion().run(now()).await.unwrap().succeeded, 3);
 }
+
+/// Longer than any of the limits below, far shorter than a request's own.
+const SOON: Duration = Duration::from_secs(10);
+
+#[tokio::test]
+async fn a_sign_on_page_that_hangs_costs_one_wait_and_no_facts() {
+    let w = world().await;
+    w.fake.stall("/yahoo-cookie");
+    let mut yahoo = Yahoo::new(w.endpoints.clone());
+    yahoo.sign_on_limit = Duration::from_millis(400);
+    let started = std::time::Instant::now();
+    // The lookups behind the first share its failure instead of waiting in turn.
+    let (first, second, third) = tokio::time::timeout(SOON, async {
+        tokio::join!(
+            yahoo.fundamentals("INFY.NS"),
+            yahoo.fundamentals("TCS.NS"),
+            yahoo.fundamentals("M&M.NS"),
+        )
+    })
+    .await
+    .expect("lookups are limited");
+    assert!(first.is_err() && second.is_err() && third.is_err());
+    assert!(started.elapsed() < Duration::from_millis(800));
+    assert_eq!(w.fake.hits("/yahoo-cookie"), 1);
+
+    // After the pause it is tried again.
+    w.fake.heal();
+    assert!(yahoo.fundamentals("INFY.NS").await.is_err());
+    yahoo.sign_on_pause = Duration::ZERO;
+    assert_eq!(
+        yahoo.fundamentals("INFY.NS").await.unwrap()["pe_ratio"],
+        "25.00"
+    );
+}
+
+#[tokio::test]
+async fn facts_that_hang_are_given_up() {
+    let w = world().await;
+    w.fake.stall("/yahoo-query2/v10");
+    let mut yahoo = Yahoo::new(w.endpoints.clone());
+    yahoo.facts_limit = Duration::from_millis(400);
+    let found = tokio::time::timeout(SOON, yahoo.fundamentals("INFY.NS"))
+        .await
+        .expect("a lookup is limited");
+    assert_eq!(
+        found.unwrap_err().to_string(),
+        "Yahoo Finance fundamentals timed out"
+    );
+}
+
+#[tokio::test]
+async fn a_home_page_that_hangs_is_waited_for_once() {
+    let w = world().await;
+    w.fake.stall("/nse-home");
+    let mut nse = Nse::new(w.endpoints.clone());
+    nse.home_limit = Duration::from_millis(200);
+    // These archives answer without a cookie.
+    *w.fake.nse_cookie.lock().unwrap() = String::new();
+    tokio::time::timeout(SOON, async {
+        let _ = nse.equities().await;
+        let _ = nse.equities().await;
+        let _ = nse.nifty500().await;
+    })
+    .await
+    .expect("the visit is limited");
+    assert_eq!(w.fake.hits("/nse-home"), 1);
+}

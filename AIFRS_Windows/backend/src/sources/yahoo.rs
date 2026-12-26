@@ -9,16 +9,32 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::time::Duration;
 use tokio::sync::Mutex;
+use tokio::time::{Instant, timeout};
 
 const HISTORY_DAYS: i64 = 3652;
 const ATTEMPTS: u32 = 3;
 const FUNDAMENTAL_MODULES: &str =
     "financialData,quoteType,defaultKeyStatistics,assetProfile,summaryDetail";
 
+/// How long one company's facts may take in all, as the Python code allowed.
+const FACTS_LIMIT: Duration = Duration::from_secs(20);
+const SIGN_ON_LIMIT: Duration = Duration::from_secs(10);
+/// How long a failed sign-on is not tried again.
+const SIGN_ON_PAUSE: Duration = Duration::from_secs(60);
+
+#[derive(Default)]
+struct SignOn {
+    crumb: Option<String>,
+    failed: Option<(Instant, SourceError)>,
+}
+
 pub struct Yahoo {
     client: reqwest::Client,
     endpoints: Endpoints,
-    crumb: Mutex<Option<String>>,
+    sign_on: Mutex<SignOn>,
+    pub facts_limit: Duration,
+    pub sign_on_limit: Duration,
+    pub sign_on_pause: Duration,
     /// The first wait after "too many requests"; doubles each time.
     pub backoff: Duration,
 }
@@ -28,7 +44,10 @@ impl Yahoo {
         Self {
             client: super::client(),
             endpoints,
-            crumb: Mutex::new(None),
+            sign_on: Mutex::default(),
+            facts_limit: FACTS_LIMIT,
+            sign_on_limit: SIGN_ON_LIMIT,
+            sign_on_pause: SIGN_ON_PAUSE,
             backoff: Duration::from_secs(1),
         }
     }
@@ -73,11 +92,29 @@ impl Yahoo {
         unreachable!("the loop returns")
     }
 
+    /// The crumb, signing on if there is none. A failure is remembered for a
+    /// while, so that the lookups waiting behind it do not each wait in turn.
     async fn crumb(&self) -> Result<String, SourceError> {
-        let mut held = self.crumb.lock().await;
-        if let Some(crumb) = held.as_ref() {
+        let mut held = self.sign_on.lock().await;
+        if let Some(crumb) = &held.crumb {
             return Ok(crumb.clone());
         }
+        if let Some((at, error)) = &held.failed
+            && at.elapsed() < self.sign_on_pause
+        {
+            return Err(error.clone());
+        }
+        let result = timeout(self.sign_on_limit, self.new_crumb())
+            .await
+            .unwrap_or_else(|_| Err(SourceError("Yahoo Finance sign-on timed out".into())));
+        match &result {
+            Ok(crumb) => held.crumb = Some(crumb.clone()),
+            Err(error) => held.failed = Some((Instant::now(), error.clone())),
+        }
+        result
+    }
+
+    async fn new_crumb(&self) -> Result<String, SourceError> {
         // Answers with an error page but sets the cookie the crumb is tied to.
         let _ = self.client.get(&self.endpoints.yahoo_cookie).send().await;
         let url = format!("{}/v1/test/getcrumb", self.endpoints.yahoo_query1);
@@ -85,7 +122,6 @@ impl Yahoo {
         if crumb.is_empty() || crumb.contains('<') || crumb.contains(' ') {
             return Err(SourceError("Yahoo Finance sign-on failed: no crumb".into()));
         }
-        *held = Some(crumb.clone());
         Ok(crumb)
     }
 
@@ -105,7 +141,7 @@ impl Yahoo {
             let status = response.status().as_u16();
             match status {
                 200..300 => return response.json().await.map_err(|e| failed(what, &e)),
-                401 | 403 if attempt == 1 => *self.crumb.lock().await = None,
+                401 | 403 if attempt == 1 => self.sign_on.lock().await.crumb = None,
                 _ => return Err(SourceError(format!("{what} failed: HTTP {status}"))),
             }
         }
@@ -117,6 +153,12 @@ impl Yahoo {
         &self,
         symbol: &str,
     ) -> Result<BTreeMap<&'static str, String>, SourceError> {
+        timeout(self.facts_limit, self.look_up(symbol))
+            .await
+            .unwrap_or_else(|_| Err(SourceError("Yahoo Finance fundamentals timed out".into())))
+    }
+
+    async fn look_up(&self, symbol: &str) -> Result<BTreeMap<&'static str, String>, SourceError> {
         let summary_url = with_symbol(
             &self.endpoints.yahoo_query2,
             "v10/finance/quoteSummary",

@@ -12,10 +12,11 @@ internal static class IsolatedData
     internal static void Use() => Fresh(Nowhere);
 
     /// <summary>A new, empty data folder for the next app to be started.</summary>
-    public static void Fresh(string sources)
+    public static string Fresh(string sources)
     {
         var folder = Directory.CreateTempSubdirectory("aifrs-ui-tests-").FullName;
         Environment.SetEnvironmentVariable("AIFRS_DATA_DIR", folder);
         Environment.SetEnvironmentVariable("AIFRS_SOURCES", sources);
+        return folder;
     }
 }

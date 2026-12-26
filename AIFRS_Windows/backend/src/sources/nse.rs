@@ -5,7 +5,9 @@ use super::{Endpoints, SourceError, failed, read_text};
 use crate::series::add_days;
 use jiff::civil::Date;
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 use tokio::sync::Mutex;
+use tokio::time::Instant;
 
 /// NSE defines the NIFTY 500 as these four together.
 const NIFTY500_PARTS: [(&str, &str); 4] = [
@@ -16,11 +18,23 @@ const NIFTY500_PARTS: [(&str, &str); 4] = [
 ];
 const BHAVCOPY_DAYS: i64 = 5;
 
+/// The home page only gives cookies, so it is not waited for long.
+const HOME_LIMIT: Duration = Duration::from_secs(10);
+/// How long a failed visit is not repeated, unless a download is refused.
+const HOME_PAUSE: Duration = Duration::from_secs(300);
+
+#[derive(Default)]
+struct Cookies {
+    had: bool,
+    failed: Option<Instant>,
+}
+
 pub struct Nse {
     client: reqwest::Client,
     endpoints: Endpoints,
-    /// Whether the home page has given its cookies.
-    cookies: Mutex<bool>,
+    cookies: Mutex<Cookies>,
+    pub home_limit: Duration,
+    pub home_pause: Duration,
 }
 
 impl Nse {
@@ -28,17 +42,28 @@ impl Nse {
         Self {
             client: super::client(),
             endpoints,
-            cookies: Mutex::new(false),
+            cookies: Mutex::default(),
+            home_limit: HOME_LIMIT,
+            home_pause: HOME_PAUSE,
         }
     }
 
     /// Visits the home page for its cookies, unless they are already had. Best
     /// effort, as the archives often answer without them.
     async fn visit(&self, again: bool) {
-        let mut had = self.cookies.lock().await;
-        if again || !*had {
-            let home = self.client.get(&self.endpoints.nse_home).send().await;
-            *had = home.is_ok_and(|r| r.status().is_success());
+        let mut cookies = self.cookies.lock().await;
+        let lately = cookies
+            .failed
+            .is_some_and(|at| at.elapsed() < self.home_pause);
+        if again || !(cookies.had || lately) {
+            let home = self
+                .client
+                .get(&self.endpoints.nse_home)
+                .timeout(self.home_limit)
+                .send()
+                .await;
+            cookies.had = home.is_ok_and(|r| r.status().is_success());
+            cookies.failed = (!cookies.had).then(Instant::now);
         }
     }
 

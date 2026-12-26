@@ -6,6 +6,10 @@ namespace AIFRS.Core;
 /// <summary>One AIFRS at a time for each data folder.</summary>
 public static class SingleInstance
 {
+    /// <summary>Held while the app runs; setup and uninstall (installer/aifrs.iss) ask for it to be
+    /// closed first.</summary>
+    public const string RunningName = "AIFRS-running";
+
     /// <summary>Holds the folder until disposed, or returns null if another instance has it.</summary>
     public static IDisposable? TryClaim(string folder)
     {

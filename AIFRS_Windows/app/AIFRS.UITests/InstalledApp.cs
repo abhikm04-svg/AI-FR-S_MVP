@@ -32,14 +32,18 @@ internal sealed class InstalledApp : IDisposable
 
     public static InstalledApp Launch()
     {
+        KillLeftovers();
+        return new InstalledApp(Application.Launch(Executable));
+    }
+
+    public static void KillLeftovers()
+    {
         // A leftover app would be handed this launch, and a leftover backend holds the data folder.
         foreach (var stale in Process.GetProcessesByName("AIFRS").Concat(Process.GetProcessesByName(BackendName)))
         {
             stale.Kill();
             stale.WaitForExit(5000);
         }
-
-        return new InstalledApp(Application.Launch(Executable));
     }
 
     public bool Has(string automationId) =>
@@ -60,6 +64,13 @@ internal sealed class InstalledApp : IDisposable
     }
 
     public void Press(string automationId) => Press(Find(automationId));
+
+    /// <summary>What is drawn at a point on the screen, for a failure's message.</summary>
+    public string Under(System.Drawing.Point point)
+    {
+        var element = _automation.FromPoint(point);
+        return $"{element.Properties.ControlType.ValueOrDefault} '{element.Properties.Name.ValueOrDefault}' {element.Properties.AutomationId.ValueOrDefault}";
+    }
 
     public AutomationElement Named(string name) =>
         Retry.WhileNull(() => Window.FindFirstDescendant(by => by.ByName(name)), Patience).Result

@@ -25,14 +25,17 @@ public sealed partial class MainWindow : Window, IShell
     public MainWindow()
     {
         Title = "AIFRS";
+        _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _root.RowDefinitions.Add(new RowDefinition());
         _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _root.Children.Add(_message);
+        Grid.SetRow(_body, 1);
         _root.Children.Add(_body);
 
         // Under every screen, whatever it shows.
         var footer = Ui.Column(2, Ui.Text(Legal.ShortNotice).Id("ShortNotice"), _status);
         footer.Padding = new Thickness(16, 8, 16, 10);
-        Grid.SetRow(footer, 1);
+        Grid.SetRow(footer, 2);
         _root.Children.Add(footer);
         Content = _root;
 
@@ -51,6 +54,8 @@ public sealed partial class MainWindow : Window, IShell
 
     public ApiClient Api => _api ?? throw new ApiException($"The analysis engine is not ready. {_status.Text}");
 
+    public string? EngineGone { get; private set; }
+
     public Window Window => this;
 
     public XamlRoot Root => _root.XamlRoot;
@@ -68,13 +73,20 @@ public sealed partial class MainWindow : Window, IShell
         _message.IsOpen = true;
     }
 
+    public void Report(Exception error)
+    {
+        new EngineLog(Path.Combine(AppData.Folder(), "engine.log")).Write(Failures.ForLog(error));
+        Say(Failures.Describe(error), InfoBarSeverity.Error);
+    }
+
     private void ShowFirstRun()
     {
-        var accept = Ui.Button("I have read and understood this", "Acknowledge", () =>
+        var accept = Ui.Button("I have read and understood this", "Acknowledge", () => this.Do(() =>
         {
             _acknowledgement.Give();
             ShowApp();
-        }, accent: true);
+            return Task.CompletedTask;
+        }), accent: true);
         _body.Children.Clear();
         _body.Children.Add(Ui.Page(Ui.Column(
             16,
@@ -98,10 +110,6 @@ public sealed partial class MainWindow : Window, IShell
         }
 
         var content = new Grid();
-        content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        content.RowDefinitions.Add(new RowDefinition());
-        content.Children.Add(_message);
-        Grid.SetRow(_page, 1);
         content.Children.Add(_page);
         navigation.Content = content;
         navigation.ItemInvoked += (_, args) =>
@@ -136,6 +144,7 @@ public sealed partial class MainWindow : Window, IShell
             {
                 _api = backend is null ? null : new ApiClient(backend.Client, AppData.UserId(folder));
                 _status.Text = status;
+                EngineGone = backend is null && status != BackendSupervisor.Restarting ? status : null;
                 log.Write(status);
             });
         return _engine.RunAsync();

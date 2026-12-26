@@ -5,7 +5,11 @@ using System.Text.Json;
 namespace AIFRS.Core;
 
 /// <summary>A request the backend turned down, or could not answer.</summary>
-public sealed class ApiException(string message) : Exception(message);
+public sealed class ApiException(string message, int? status = null) : Exception(message)
+{
+    /// <summary>The HTTP status, if the engine answered at all.</summary>
+    public int? Status => status;
+}
 
 /// <summary>The backend's routes. The client already carries the address and token.</summary>
 public sealed class ApiClient
@@ -104,6 +108,6 @@ public sealed class ApiClient
         {
         }
 
-        throw new ApiException(detail ?? $"The request failed ({(int)response.StatusCode}).");
+        throw new ApiException(detail ?? $"The request failed ({(int)response.StatusCode}).", (int)response.StatusCode);
     }
 }
