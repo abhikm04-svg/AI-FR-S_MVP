@@ -1,0 +1,108 @@
+using System.Net.Http.Json;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+
+namespace AIFRS.Core;
+
+/// <summary>A request the backend turned down, or could not answer.</summary>
+public sealed class ApiException(string message) : Exception(message);
+
+/// <summary>The backend's routes. The client already carries the address and token.</summary>
+public sealed class ApiClient
+{
+    private readonly HttpClient _http;
+
+    public ApiClient(HttpClient http, string userId)
+    {
+        _http = http;
+        http.DefaultRequestHeaders.Remove("X-User-Id");
+        http.DefaultRequestHeaders.Add("X-User-Id", userId);
+    }
+
+    public async Task<string> CreateSession(NewSession request) =>
+        (await Send<JsonElement>(HttpMethod.Post, "api/sessions", request)).GetProperty("id").GetString()!;
+
+    public Task Run(string id) => Send<JsonElement>(HttpMethod.Post, $"api/sessions/{id}/run", new { });
+
+    public Task<List<SessionSummary>> Sessions() => Send<List<SessionSummary>>(HttpMethod.Get, "api/sessions");
+
+    public Task<SessionDetail> Session(string id) => Send<SessionDetail>(HttpMethod.Get, $"api/sessions/{id}");
+
+    public Task<Dictionary<string, List<PricePoint>>> PriceHistory(string id) =>
+        Send<Dictionary<string, List<PricePoint>>>(HttpMethod.Get, $"api/sessions/{id}/price-history");
+
+    public Task<SettingsInfo> Settings() => Send<SettingsInfo>(HttpMethod.Get, "api/settings");
+
+    /// <param name="provider">The provider for reports, empty for none, or null to leave it.</param>
+    public Task<SettingsInfo> ChangeSettings(string? provider, ProviderUpdate? update = null) =>
+        Send<SettingsInfo>(HttpMethod.Put, "api/settings", new { provider, update });
+
+    public Task<TestResult> TestProvider(string id) => Send<TestResult>(HttpMethod.Post, "api/settings/test", new { id });
+
+    public async Task<List<string>> Models(string id) =>
+        (await Send<Dictionary<string, List<string>>>(HttpMethod.Get, $"api/settings/models?id={id}"))["models"];
+
+    public async Task<string> ConnectOpenRouter() =>
+        (await Send<Dictionary<string, string>>(HttpMethod.Post, "api/connect/openrouter", new { }))["url"];
+
+    public Task<ConnectStatus> ConnectStatus() => Send<ConnectStatus>(HttpMethod.Get, "api/connect/openrouter");
+
+    public Task<IngestionInfo> Ingestion() => Send<IngestionInfo>(HttpMethod.Get, "api/ingestion");
+
+    public Task StartIngestion() => Send<JsonElement>(HttpMethod.Post, "api/ingestion", new { });
+
+    /// <summary>The run's progress, one item each time it changes, until it ends.</summary>
+    public async IAsyncEnumerable<Progress> Watch(string id, [EnumeratorCancellation] CancellationToken cancel = default)
+    {
+        using var response = await _http.GetAsync(
+            $"api/sessions/{id}/stream", HttpCompletionOption.ResponseHeadersRead, cancel);
+        await Check(response);
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(cancel));
+        while (await reader.ReadLineAsync(cancel) is { } line)
+        {
+            if (line.StartsWith("data: ", StringComparison.Ordinal))
+            {
+                yield return JsonSerializer.Deserialize<Progress>(line[6..], Json.Options)!;
+            }
+        }
+    }
+
+    private async Task<T> Send<T>(HttpMethod method, string path, object? body = null)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(method, path);
+            if (body is not null)
+            {
+                request.Content = JsonContent.Create(body, body.GetType(), options: Json.Options);
+            }
+
+            using var response = await _http.SendAsync(request);
+            await Check(response);
+            return (await response.Content.ReadFromJsonAsync<T>(Json.Options))!;
+        }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            throw new ApiException("The analysis engine did not answer. Restart AIFRS and try again.");
+        }
+    }
+
+    private static async Task Check(HttpResponseMessage response)
+    {
+        if (response.IsSuccessStatusCode)
+        {
+            return;
+        }
+
+        string? detail = null;
+        try
+        {
+            detail = (await response.Content.ReadFromJsonAsync<Dictionary<string, string>>())?["detail"];
+        }
+        catch (Exception error) when (error is JsonException or KeyNotFoundException)
+        {
+        }
+
+        throw new ApiException(detail ?? $"The request failed ({(int)response.StatusCode}).");
+    }
+}

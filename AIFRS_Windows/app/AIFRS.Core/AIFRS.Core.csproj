@@ -2,4 +2,9 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- One text for the app, the backend, the installer and the README. -->
+    <EmbeddedResource Include="..\..\legal\DISCLAIMER.txt" LogicalName="DISCLAIMER.txt" />
+    <EmbeddedResource Include="..\..\legal\SHORT_NOTICE.txt" LogicalName="SHORT_NOTICE.txt" />
+  </ItemGroup>
 </Project>

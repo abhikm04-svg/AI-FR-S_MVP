@@ -1,0 +1,204 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace AIFRS.Core;
+
+// The backend's JSON, in snake_case. Names with digits are spelled out.
+
+public sealed record SessionSummary(string Id, string Goal, string Status, DateTimeOffset CreatedAt);
+
+public sealed record AssetMetrics
+{
+    public string Ticker { get; init; } = "";
+    public string Name { get; init; } = "";
+    public string InstrumentType { get; init; } = "";
+    public string AssetClass { get; init; } = "";
+    public double LastPriceInr { get; init; }
+    [JsonPropertyName("return_1y_pct")] public double Return1yPct { get; init; }
+    public double VolatilityPct { get; init; }
+    public double SharpeRatio { get; init; }
+    public string Trend { get; init; } = "";
+    public string PeRatio { get; init; } = "N/A";
+    public string Roe { get; init; } = "N/A";
+    public double? CagrPct { get; init; }
+    public double? SharpeHist { get; init; }
+    public double? SortinoRatio { get; init; }
+    public double? MaxDrawdownPct { get; init; }
+    public double? AlphaPct { get; init; }
+    public double? GoalScore { get; init; }
+}
+
+public sealed record GoalAssessment
+{
+    public string GoalLabel { get; init; } = "";
+    public double HorizonYears { get; init; }
+    public Dictionary<string, double> IdealMix { get; init; } = [];
+    public Dictionary<string, double> TargetMix { get; init; } = [];
+    public double EffectiveMaxVolatilityPct { get; init; }
+    public double GoalVolatilityCapPct { get; init; }
+    public double UserVolatilityCapPct { get; init; }
+    public double MaxDrawdownLimitPct { get; init; }
+    public double MinHistoryYears { get; init; }
+    public Dictionary<string, double> ScoreWeights { get; init; } = [];
+    public int CandidatesConsidered { get; init; }
+    public int CandidatesEligible { get; init; }
+    public List<string> Constraints { get; init; } = [];
+    public List<string> Warnings { get; init; } = [];
+}
+
+public sealed record Position
+{
+    public string Ticker { get; init; } = "";
+    public string Name { get; init; } = "";
+    public string AssetClass { get; init; } = "";
+    public double WeightPct { get; init; }
+    public double? GoalScore { get; init; }
+    public double? AmountInr { get; init; }
+}
+
+public sealed record PortfolioStats
+{
+    public double TotalReturnPct { get; init; }
+    public double CagrPct { get; init; }
+    public double VolatilityPct { get; init; }
+    public double SharpeRatio { get; init; }
+    public double SortinoRatio { get; init; }
+    public double CalmarRatio { get; init; }
+    public double MaxDrawdownPct { get; init; }
+    public long MaxDrawdownDays { get; init; }
+    [JsonPropertyName("var_95_pct")] public double Var95Pct { get; init; }
+    [JsonPropertyName("cvar_95_pct")] public double Cvar95Pct { get; init; }
+}
+
+public sealed record RelativeStats
+{
+    public double AlphaPct { get; init; }
+    public double Beta { get; init; }
+    public double TrackingErrorPct { get; init; }
+    public double InformationRatio { get; init; }
+    public double? UpCapture { get; init; }
+    public double? DownCapture { get; init; }
+    public double Correlation { get; init; }
+}
+
+public sealed record CurvePoint(string Date, double Portfolio, double? Benchmark);
+
+public sealed record YearReturn(int Year, double PortfolioPct, double? BenchmarkPct);
+
+public sealed record GoalOutcome
+{
+    public double HorizonYears { get; init; }
+    public string TargetDescription { get; init; } = "";
+    public double? ProbabilityOfTarget { get; init; }
+    public double ProbabilityOfLoss { get; init; }
+    [JsonPropertyName("p10_multiple")] public double P10Multiple { get; init; }
+    [JsonPropertyName("p50_multiple")] public double P50Multiple { get; init; }
+    [JsonPropertyName("p90_multiple")] public double P90Multiple { get; init; }
+    public double? StartValueInr { get; init; }
+    [JsonPropertyName("p10_inr")] public double? P10Inr { get; init; }
+    [JsonPropertyName("p50_inr")] public double? P50Inr { get; init; }
+    [JsonPropertyName("p90_inr")] public double? P90Inr { get; init; }
+    public double? TargetInr { get; init; }
+    public int Paths { get; init; }
+    public double? HistoryReturnPct { get; init; }
+    public double? AssumedReturnPct { get; init; }
+}
+
+public sealed record RuleResult
+{
+    public string Label { get; init; } = "";
+    public double MeanExcessReturnPct { get; init; }
+    public double HitRatePct { get; init; }
+    public double RankCorrelation { get; init; }
+    public double? DrawdownEdgePct { get; init; }
+}
+
+public sealed record ScreenValidation
+{
+    public int Periods { get; init; }
+    public int AssetsPerPeriod { get; init; }
+    public RuleResult GoalRule { get; init; } = new();
+    public RuleResult SharpeRule { get; init; } = new();
+    public int TopGroupSize { get; init; }
+}
+
+public sealed record OutOfSample
+{
+    public int Periods { get; init; }
+    public string Start { get; init; } = "";
+    public string End { get; init; } = "";
+    public PortfolioStats Portfolio { get; init; } = new();
+    public PortfolioStats? Benchmark { get; init; }
+    public int PeriodsBeatingBenchmark { get; init; }
+}
+
+public sealed record Backtest
+{
+    public string Start { get; init; } = "";
+    public string End { get; init; } = "";
+    public double Years { get; init; }
+    public string Rebalance { get; init; } = "";
+    public string BenchmarkLabel { get; init; } = "";
+    public PortfolioStats Portfolio { get; init; } = new();
+    public PortfolioStats? Benchmark { get; init; }
+    public RelativeStats? Relative { get; init; }
+    public List<YearReturn> CalendarYears { get; init; } = [];
+    public List<CurvePoint> Curve { get; init; } = [];
+    public GoalOutcome? GoalOutcome { get; init; }
+    public ScreenValidation? ScreenValidation { get; init; }
+    public OutOfSample? OutOfSample { get; init; }
+    public List<string> PortfolioNotes { get; init; } = [];
+    public List<string> Limitations { get; init; } = [];
+}
+
+public sealed record SessionDetail
+{
+    public string Id { get; init; } = "";
+    public string Goal { get; init; } = "";
+    public string Status { get; init; } = "";
+    public DateTimeOffset CreatedAt { get; init; }
+    public string? ErrorMessage { get; init; }
+    public List<AssetMetrics> AnalyzedMetrics { get; init; } = [];
+    public string FinalThesis { get; init; } = "";
+    public GoalAssessment? GoalAssessment { get; init; }
+    public List<Position> Portfolio { get; init; } = [];
+    public Backtest? Backtest { get; init; }
+    public string ReportSource { get; init; } = "";
+}
+
+public sealed record PricePoint(string Date, double Value);
+
+public sealed record Progress(string SessionStatus, string? NodeStatus, string? FailedStep, string? ErrorMessage);
+
+public sealed record ProviderInfo(string Id, string Name, string Model, string BaseUrl, bool HasKey, bool Ready);
+
+public sealed record SettingsInfo(string? Provider, List<ProviderInfo> Providers);
+
+public sealed record ProviderUpdate(string Id, string? Model = null, string? BaseUrl = null, string? Key = null);
+
+public sealed record TestResult(bool Ok, string Message);
+
+public sealed record ConnectStatus(string State, string? Message);
+
+public sealed record IngestionRun(string Status, int Total, int Succeeded, int Failed, DateTimeOffset StartedAt, string? Error);
+
+public sealed record IngestionInfo(int Schemes, IngestionRun? Run);
+
+public sealed record NewSession(
+    IReadOnlyList<string> Instruments,
+    object Risk,
+    string TargetReturn,
+    string GoalType,
+    double HorizonYears,
+    double? Capital,
+    double? TargetAmount);
+
+public static class Json
+{
+    public static JsonSerializerOptions Options { get; } = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        PropertyNameCaseInsensitive = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+}

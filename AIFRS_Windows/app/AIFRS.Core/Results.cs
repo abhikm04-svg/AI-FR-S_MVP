@@ -1,0 +1,446 @@
+using System.Globalization;
+
+namespace AIFRS.Core;
+
+/// <summary>The results screen of one run, top to bottom.</summary>
+public static class Results
+{
+    private const int MinPeriodsForVerdict = 3;
+    private const int TopPerGroup = 3;
+    private const string HistoryNote = "CAGR, drawdown and Sortino use the full price history available.";
+
+    private static readonly Dictionary<string, string> WeightLabels = new()
+    {
+        ["max_drawdown_pct"] = "Shallow drawdowns",
+        ["sortino_ratio"] = "Sortino ratio",
+        ["vol_hist_pct"] = "Low volatility",
+        ["worst_rolling_1y_pct"] = "Worst 1-year result",
+        ["rolling_1y_positive_pct"] = "Share of profitable years",
+        ["cagr_pct"] = "Long-run return (CAGR)",
+        ["sharpe_hist"] = "Sharpe ratio",
+        ["calmar_ratio"] = "Calmar ratio",
+    };
+
+    public static IReadOnlyList<Block> Build(
+        SessionDetail session, IReadOnlyDictionary<string, List<PricePoint>> history)
+    {
+        var blocks = new List<Block>
+        {
+            new Title("Analysis report"),
+            new Note(session.ReportSource.Length > 0
+                ? $"Commentary written by {session.ReportSource}. Figures computed on this PC."
+                : "Written without AI. Figures computed on this PC."),
+            new Report(Markdown.Parse(Legal.WithDisclaimer(session.FinalThesis))),
+        };
+        if (session.GoalAssessment is { } goal)
+        {
+            GoalFit(blocks, goal);
+        }
+
+        Portfolio(blocks, session.Portfolio);
+        if (session.Backtest is { } backtest)
+        {
+            BacktestBlocks(blocks, backtest);
+            if (backtest.GoalOutcome is { } outcome)
+            {
+                Outcome(blocks, outcome);
+            }
+
+            if (backtest.OutOfSample is { } sample)
+            {
+                OutOfSampleBlocks(blocks, sample, backtest.BenchmarkLabel);
+            }
+
+            if (backtest.ScreenValidation is { } validation)
+            {
+                Validation(blocks, validation);
+            }
+        }
+
+        Screened(blocks, session, history);
+        // Again at the foot, so the end of the screen carries it too.
+        blocks.Add(new Section("Disclaimer"));
+        blocks.Add(new Note(Legal.Disclaimer));
+        return blocks;
+    }
+
+    /// <summary>The report and model portfolio as text, for copying or saving.</summary>
+    public static string Export(SessionDetail session)
+    {
+        var text = session.FinalThesis.TrimEnd();
+        // The tables go before the disclaimer, which stays last.
+        var at = text.LastIndexOf("\n---\n\n# **Disclaimer**", StringComparison.Ordinal);
+        var body = at < 0 ? text : text[..at].TrimEnd();
+        if (session.Portfolio.Count > 0)
+        {
+            body += "\n\n# **Model portfolio (table)**\n" + string.Join(
+                "\n",
+                session.Portfolio.OrderByDescending(p => p.WeightPct).Select(p =>
+                    $"- {p.Name} ({p.Ticker}), {Format.AssetClass(p.AssetClass)}: {Format.Pct(p.WeightPct)}"
+                    + (p.AmountInr is null ? "" : $", {Format.Inr(p.AmountInr)}")));
+        }
+
+        return Legal.WithDisclaimer(body);
+    }
+
+    private static void GoalFit(List<Block> blocks, GoalAssessment goal)
+    {
+        blocks.Add(new Section("Goal fit", $"{goal.GoalLabel} · {Format.Years(goal.HorizonYears)} horizon"));
+        blocks.Add(new Subheading("Target allocation"));
+        blocks.Add(new Facts([.. new[] { "equity", "debt", "gold" }
+            .Select(c => (Class: c, Target: goal.TargetMix.GetValueOrDefault(c), Ideal: goal.IdealMix.GetValueOrDefault(c)))
+            .Where(r => r.Target > 0 || r.Ideal > 0)
+            .Select(r => (
+                Format.AssetClass(r.Class),
+                Format.Pct(r.Target, 0) + (r.Target == r.Ideal ? "" : $" (ideal {Format.Pct(r.Ideal, 0)})")))]));
+        blocks.Add(new Subheading("Limits applied"));
+        var tightened = goal.EffectiveMaxVolatilityPct < goal.UserVolatilityCapPct;
+        blocks.Add(new Facts(
+        [
+            ("Max volatility", Format.Pct(goal.EffectiveMaxVolatilityPct, 0) + (tightened ? " (tightened)" : "")),
+            ("Your risk band", "up to " + Format.Pct(goal.UserVolatilityCapPct, 0)),
+            ("This goal allows", "up to " + Format.Pct(goal.GoalVolatilityCapPct, 0)),
+            ("Worst drawdown", Format.Pct(goal.MaxDrawdownLimitPct, 0)),
+            ("Minimum history", Format.Years(goal.MinHistoryYears)),
+            ("Passed the screen", $"{goal.CandidatesEligible} of {goal.CandidatesConsidered}"),
+        ]));
+        blocks.Add(new Subheading("What the ranking rewards"));
+        blocks.Add(new Facts([.. goal.ScoreWeights
+            .OrderByDescending(w => w.Value)
+            .Select(w => (WeightLabels.GetValueOrDefault(w.Key, w.Key), Format.Pct(w.Value * 100, 0)))]));
+        if (goal.Constraints.Count > 0)
+        {
+            blocks.Add(new Bullets(goal.Constraints));
+        }
+
+        blocks.AddRange(goal.Warnings.Select(w => new Warning(w)));
+    }
+
+    private static void Portfolio(List<Block> blocks, List<Position> positions)
+    {
+        if (positions.Count == 0)
+        {
+            return;
+        }
+
+        blocks.Add(new Section(
+            "Model portfolio",
+            "Weights follow the goal's allocation target, capped per holding and sized by volatility."));
+        blocks.Add(new Allocation([.. positions
+            .GroupBy(p => p.AssetClass)
+            .Select(g => (Format.AssetClass(g.Key), g.Sum(p => p.WeightPct)))
+            .OrderByDescending(g => g.Item2)]));
+        var amounts = positions.Any(p => p.AmountInr is not null);
+        var rows = positions
+            .OrderByDescending(p => p.WeightPct)
+            .Select(p => Row(
+                amounts,
+                $"{p.Name} ({p.Ticker})",
+                Format.AssetClass(p.AssetClass),
+                Format.Pct(p.WeightPct),
+                Format.Inr(p.AmountInr),
+                Format.Num(p.GoalScore, 0)))
+            .ToList();
+        if (amounts)
+        {
+            rows.Add(["Total", "", "", Format.Inr(positions.Sum(p => p.AmountInr ?? 0)), ""]);
+        }
+
+        blocks.Add(new Table(Row(amounts, "Holding", "Class", "Weight", "Amount", "Goal fit"), rows));
+    }
+
+    /// <summary>The amount column is left out when no capital was given.</summary>
+    private static List<string> Row(bool amounts, string a, string b, string c, string amount, string d) =>
+        amounts ? [a, b, c, amount, d] : [a, b, c, d];
+
+    private static readonly (string Label, Func<PortfolioStats, string> Value)[] StatRows =
+    [
+        ("Total return", s => Format.SignedPct(s.TotalReturnPct)),
+        ("CAGR", s => Format.Pct(s.CagrPct)),
+        ("Volatility", s => Format.Pct(s.VolatilityPct)),
+        ("Sharpe ratio", s => Format.Num(s.SharpeRatio)),
+        ("Sortino ratio", s => Format.Num(s.SortinoRatio)),
+        ("Calmar ratio", s => Format.Num(s.CalmarRatio)),
+        ("Max drawdown", s => Format.Pct(s.MaxDrawdownPct)),
+        ("Longest time under water", s => $"{s.MaxDrawdownDays} days"),
+        ("Daily VaR (95%)", s => Format.Pct(s.Var95Pct, 2)),
+        ("Daily CVaR (95%)", s => Format.Pct(s.Cvar95Pct, 2)),
+    ];
+
+    private static Table Compare(
+        string header, IEnumerable<(string Label, Func<PortfolioStats, string> Value)> rows,
+        PortfolioStats portfolio, PortfolioStats? benchmark) =>
+        new(
+            benchmark is null ? ["Measure", header] : ["Measure", header, "Benchmark"],
+            [.. rows.Select(r => (IReadOnlyList<string>)(benchmark is null
+                ? [r.Label, r.Value(portfolio)]
+                : [r.Label, r.Value(portfolio), r.Value(benchmark)]))]);
+
+    private static void BacktestBlocks(List<Block> blocks, Backtest backtest)
+    {
+        blocks.Add(new Section(
+            "Backtest: portfolio and benchmark",
+            $"Growth of ₹100 from {backtest.Start} to {backtest.End}, rebalanced {backtest.Rebalance.ToLowerInvariant()}, against {backtest.BenchmarkLabel}. Hypothetical: past performance does not guarantee future results."));
+        var series = new List<(string, IReadOnlyList<PricePoint>)>
+        {
+            ("Model portfolio", [.. backtest.Curve.Select(p => new PricePoint(p.Date, p.Portfolio))]),
+        };
+        if (backtest.Curve.Any(p => p.Benchmark is not null))
+        {
+            series.Add((backtest.BenchmarkLabel,
+                [.. backtest.Curve.Where(p => p.Benchmark is not null).Select(p => new PricePoint(p.Date, p.Benchmark!.Value))]));
+        }
+
+        blocks.Add(new LineChart("Backtest: model portfolio against its benchmark", series));
+        blocks.Add(new Section(
+            "Backtest results",
+            $"{Format.Num(backtest.Years, 1)} years of history, {backtest.Start} to {backtest.End}"));
+        blocks.Add(Compare("Portfolio", StatRows, backtest.Portfolio, backtest.Benchmark));
+        if (backtest.Relative is { } relative)
+        {
+            blocks.Add(new Subheading("Against the benchmark"));
+            blocks.Add(new Facts(
+            [
+                ("Alpha (per year)", Format.SignedPct(relative.AlphaPct)),
+                ("Beta", Format.Num(relative.Beta)),
+                ("Tracking error", Format.Pct(relative.TrackingErrorPct)),
+                ("Information ratio", Format.Num(relative.InformationRatio)),
+                ("Up-market capture", Format.FractionPct(relative.UpCapture)),
+                ("Down-market capture", Format.FractionPct(relative.DownCapture)),
+                ("Correlation", Format.Num(relative.Correlation)),
+            ]));
+        }
+
+        var years = backtest.CalendarYears;
+        if (years.Count > 0)
+        {
+            var benchmark = backtest.Benchmark is not null;
+            blocks.Add(new Subheading("Calendar-year returns"));
+            blocks.Add(new Table(
+                benchmark ? ["Year", "Portfolio", "Benchmark"] : ["Year", "Portfolio"],
+                [.. years.Select((row, i) =>
+                {
+                    var year = row.Year.ToString(CultureInfo.InvariantCulture)
+                        + (i == 0 || i == years.Count - 1 ? "*" : "");
+                    return (IReadOnlyList<string>)(benchmark
+                        ? [year, Format.SignedPct(row.PortfolioPct), Format.SignedPct(row.BenchmarkPct)]
+                        : [year, Format.SignedPct(row.PortfolioPct)]);
+                })]));
+            blocks.Add(new Note("* The first and last years may cover only part of the year."));
+        }
+
+        if (backtest.PortfolioNotes.Count > 0)
+        {
+            blocks.Add(new Bullets(backtest.PortfolioNotes));
+        }
+
+        if (backtest.Limitations.Count > 0)
+        {
+            blocks.Add(new Subheading("What this backtest cannot tell you"));
+            blocks.Add(new Bullets(backtest.Limitations));
+        }
+    }
+
+    private static void Outcome(List<Block> blocks, GoalOutcome outcome)
+    {
+        blocks.Add(new Section(
+            "Will it reach your goal?",
+            $"{outcome.Paths.ToString("N0", CultureInfo.InvariantCulture)} simulated paths over {Format.Years(outcome.HorizonYears)}, resampled from this portfolio's own history"));
+        var cards = new List<(string, string, string)>();
+        if (outcome.ProbabilityOfTarget is { } chance)
+        {
+            cards.Add(("Chance of reaching", Format.FractionPct(chance), outcome.TargetDescription));
+        }
+
+        cards.Add(("Chance of a loss", Format.FractionPct(outcome.ProbabilityOfLoss), "ending below what you put in"));
+        foreach (var (title, note, multiple, amount) in new[]
+        {
+            ("Poor case", "10th percentile", outcome.P10Multiple, outcome.P10Inr),
+            ("Typical case", "median", outcome.P50Multiple, outcome.P50Inr),
+            ("Good case", "90th percentile", outcome.P90Multiple, outcome.P90Inr),
+        })
+        {
+            cards.Add((title, Format.Num(multiple) + "×", amount is null ? note : $"{Format.Inr(amount)} · {note}"));
+        }
+
+        blocks.Add(new Cards(cards));
+        if (outcome is { AssumedReturnPct: { } assumed, HistoryReturnPct: { } history } && assumed < history)
+        {
+            blocks.Add(new Note(
+                $"The tested years returned {Format.Pct(history)} a year. That is more than this mix is assumed to earn over the long run, so the simulation uses {Format.Pct(assumed)}."));
+        }
+
+        if (outcome is { TargetInr: { } target, StartValueInr: { } start })
+        {
+            blocks.Add(new Note($"Starting from {Format.Inr(start)}; target {Format.Inr(target)}."));
+        }
+
+        blocks.Add(new Note("Simulated outcomes are not forecasts: they reuse past returns, which may not repeat."));
+    }
+
+    public static string Verdict(OutOfSample result)
+    {
+        if (result.Benchmark is null)
+        {
+            return $"{result.Periods} yearly steps were tested; there was no benchmark to compare them with.";
+        }
+
+        var counted = $"beat its benchmark in {result.PeriodsBeatingBenchmark} of {result.Periods} years";
+        return result.Periods < MinPeriodsForVerdict
+            ? $"Only {result.Periods} yearly steps could be tested (it {counted}), so treat this as anecdotal."
+            : $"The rule {counted}. With so few years, that is suggestive at best, and funds that closed or merged are missing, so it is still flattered.";
+    }
+
+    private static void OutOfSampleBlocks(List<Block> blocks, OutOfSample result, string benchmarkLabel)
+    {
+        blocks.Add(new Section(
+            "Would this rule have worked? (out of sample)",
+            $"Each year from {result.Start} to {result.End} the whole rule (screen, goal score, shortlist and weights) was run on only the history known that day, and the portfolio it chose was held for 12 months. Benchmark: {benchmarkLabel}."));
+        var rows = new (string, Func<PortfolioStats, string>)[]
+        {
+            ("CAGR", s => Format.Pct(s.CagrPct)),
+            ("Volatility", s => Format.Pct(s.VolatilityPct)),
+            ("Max drawdown", s => Format.Pct(s.MaxDrawdownPct)),
+            ("Total return", s => Format.Pct(s.TotalReturnPct)),
+        };
+        blocks.Add(Compare("Rule, chained", rows, result.Portfolio, result.Benchmark));
+        blocks.Add(new Note(Verdict(result)));
+    }
+
+    public static string Verdict(ScreenValidation validation)
+    {
+        if (validation.Periods < MinPeriodsForVerdict)
+        {
+            var steps = validation.Periods == 1 ? "step" : "steps";
+            return $"Only {validation.Periods} yearly {steps} could be tested, so treat this as anecdotal.";
+        }
+
+        var gap = validation.GoalRule.MeanExcessReturnPct - validation.SharpeRule.MeanExcessReturnPct;
+        var direction = gap >= 0 ? "beat" : "trailed";
+        return $"Over {validation.Periods} yearly steps the goal-aware ranking {direction} the plain Sharpe ranking by {Format.Num(Math.Abs(gap), 1)} points on average. With so few steps, that gap is suggestive at best.";
+    }
+
+    private static void Validation(List<Block> blocks, ScreenValidation validation)
+    {
+        blocks.Add(new Section(
+            "Does the screen pick winners?",
+            $"Each year the screen ranked {validation.AssetsPerPeriod} assets using only the year before, then the top {validation.TopGroupSize} per asset class were followed for the next 12 months."));
+        blocks.Add(new Table(
+            ["Ranking rule", "Excess return", "Beat average", "Rank corr.", "Fall vs average"],
+            [.. new[] { validation.GoalRule, validation.SharpeRule }.Select(r => (IReadOnlyList<string>)
+            [
+                r.Label,
+                Format.SignedPct(r.MeanExcessReturnPct, 2),
+                Format.Pct(r.HitRatePct, 0),
+                Format.Num(r.RankCorrelation),
+                Format.SignedPct(r.DrawdownEdgePct),
+            ])]));
+        blocks.Add(new Note(Verdict(validation)));
+        if (validation.GoalRule.DrawdownEdgePct is { } edge)
+        {
+            var direction = edge >= 0 ? "shallower" : "deeper";
+            blocks.Add(new Note(
+                $"The goal-aware top group's worst fall in the following year was {Format.Num(Math.Abs(edge), 1)} points {direction} than its asset-class average: this rule exists to protect capital, so this matters as much as the return."));
+        }
+    }
+
+    /// <summary>By instrument type and asset class, in first-seen order: a goal score only ranks
+    /// within an asset class.</summary>
+    private static List<(string Label, List<AssetMetrics> Items)> Groups(List<AssetMetrics> metrics) =>
+        [.. metrics
+            .GroupBy(m => (m.InstrumentType, m.AssetClass))
+            .Select(g => (
+                g.Key.AssetClass.Length > 0
+                    ? $"{g.Key.InstrumentType} · {Format.AssetClass(g.Key.AssetClass)}"
+                    : g.Key.InstrumentType,
+                g.ToList()))];
+
+    private static string Detail(AssetMetrics m)
+    {
+        if (m.GoalScore is null)
+        {
+            return $"Sharpe {Format.Num(m.SharpeRatio)} · {m.Trend} trend · {Format.Pct(m.Return1yPct)} 1Y return";
+        }
+
+        var parts = new List<string> { $"Goal fit {Format.Num(m.GoalScore, 0)}/100" };
+        if (m.CagrPct is not null)
+        {
+            parts.Add($"{Format.Pct(m.CagrPct)} CAGR");
+        }
+
+        if (m.MaxDrawdownPct is not null)
+        {
+            parts.Add($"{Format.Pct(m.MaxDrawdownPct)} max drawdown");
+        }
+
+        parts.Add($"Sharpe {Format.Num(m.SharpeHist ?? m.SharpeRatio)}");
+        return string.Join(" · ", parts);
+    }
+
+    private static void Screened(
+        List<Block> blocks, SessionDetail session, IReadOnlyDictionary<string, List<PricePoint>> history)
+    {
+        var metrics = session.AnalyzedMetrics;
+        var groups = Groups(metrics);
+        if (groups.Count > 0)
+        {
+            var byGoal = metrics.Any(m => m.GoalScore is not null);
+            blocks.Add(new Section(
+                "Highest-scoring in this screen",
+                byGoal
+                    ? "Ranked by how closely each matches the goal's measures, within its own asset class. A score is not a view on what to do with it."
+                    : "Ranked by risk-adjusted return (Sharpe ratio)."));
+            foreach (var (label, items) in groups)
+            {
+                blocks.Add(new Subheading(label));
+                blocks.Add(new Bullets([.. items
+                    .OrderByDescending(m => m.GoalScore ?? m.SharpeRatio)
+                    .Take(TopPerGroup)
+                    .Select((m, i) => $"{i + 1}. {m.Name}: {Detail(m)}")]));
+            }
+        }
+
+        var names = metrics.Select(m => (m.Ticker, m.Name))
+            .Concat(session.Portfolio.Select(p => (p.Ticker, p.Name)))
+            .DistinctBy(n => n.Ticker)
+            .ToDictionary(n => n.Ticker, n => n.Name);
+        if (history.Count > 0)
+        {
+            blocks.Add(new Section(
+                session.Portfolio.Count > 0 ? "Largest holdings (normalised)" : "Comparative performance (normalised)",
+                "Growth of ₹100 invested at the start of the period."));
+            blocks.Add(new LineChart(
+                "Price history of the largest holdings",
+                [.. history.Select(h => (names.GetValueOrDefault(h.Key, h.Key), (IReadOnlyList<PricePoint>)h.Value))]));
+        }
+
+        if (metrics.Count > 0)
+        {
+            blocks.Add(new Section("Risk and return", "Volatility across, one-year return up."));
+            blocks.Add(new ScatterChart(metrics));
+        }
+
+        foreach (var (label, items) in groups)
+        {
+            blocks.Add(new Section(label, $"Top selected {items.Count}. {HistoryNote}"));
+            blocks.Add(new Table(
+                ["Name", "Price", "1Y Return", "CAGR", "Volatility", "Max DD", "Sharpe", "Sortino", "Alpha", "Goal Fit", "Trend", "P/E", "ROE"],
+                [.. items.Select(m => (IReadOnlyList<string>)
+                [
+                    m.Name,
+                    "₹" + Format.Num(m.LastPriceInr),
+                    Format.Pct(m.Return1yPct, 2),
+                    Format.Pct(m.CagrPct),
+                    Format.Pct(m.VolatilityPct, 2),
+                    Format.Pct(m.MaxDrawdownPct),
+                    Format.Num(m.SharpeRatio),
+                    Format.Num(m.SortinoRatio),
+                    Format.SignedPct(m.AlphaPct),
+                    Format.Num(m.GoalScore, 0),
+                    m.Trend,
+                    m.PeRatio,
+                    m.Roe,
+                ])]));
+        }
+    }
+}

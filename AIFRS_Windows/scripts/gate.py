@@ -91,7 +91,7 @@ def rust_stage() -> None:
 
 
 def dotnet_stage() -> None:
-    run(["cargo", "build", "--locked"], BACKEND)  # the .NET tests start the real backend
+    run(["cargo", "build", "--locked", "--bins", "--examples"], BACKEND)  # the .NET tests start the real backend and fakes
     results = ROOT / "app" / "AIFRS.Core.Tests" / "TestResults"
     shutil.rmtree(results, ignore_errors=True)
     run(["dotnet", "test", str(APP / "AIFRS.Core.Tests" / "AIFRS.Core.Tests.csproj"),
