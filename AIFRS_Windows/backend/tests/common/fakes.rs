@@ -46,7 +46,7 @@ impl Fake {
     /// Serves on a free loopback port and returns the base address.
     pub async fn serve(self: &Arc<Self>) -> String {
         *self.crumb.lock().unwrap() = "crumb-1".into();
-        *self.reply.lock().unwrap() = "# **Summary**\nThe model mix fits the goal.".into();
+        *self.reply.lock().unwrap() = "# **Summary**\nThe target mix fits the goal.".into();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let router = Router::new().fallback(answer).with_state(self.clone());

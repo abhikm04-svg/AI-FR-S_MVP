@@ -11,7 +11,7 @@ namespace AIFRS.UITests;
 public class JourneyTests
 {
     private static readonly string[] AdviserWords =
-        ["Recommended portfolio", "Top Recommendations", "Client Profile", "Senior Investment Strategist"];
+        ["Recommended portfolio", "Model portfolio", "Top Recommendations", "Client Profile", "Senior Investment Strategist"];
 
     private static string Fakes =>
         Environment.GetEnvironmentVariable("AIFRS_FAKES_EXE")
@@ -91,7 +91,7 @@ public class JourneyTests
         RunAnalysis(app);
         var report = Check(app, "results-without-ai");
         Assert.Contains(Flat(Legal.Disclaimer), report, StringComparison.Ordinal);
-        Assert.Contains("Model portfolio", report, StringComparison.Ordinal);
+        Assert.Contains("Illustrative portfolio", report, StringComparison.Ordinal);
         Assert.Contains("Highest-scoring in this screen", report, StringComparison.Ordinal);
         CopyHasTheDisclaimer(app);
 
@@ -109,7 +109,7 @@ public class JourneyTests
 
         RunAnalysis(app);
         var written = Check(app, "results-with-ai");
-        Assert.Contains("The model mix fits the goal.", written, StringComparison.Ordinal);
+        Assert.Contains("The target mix fits the goal.", written, StringComparison.Ordinal);
         Assert.Contains(Flat(Legal.Disclaimer), written, StringComparison.Ordinal);
         CopyHasTheDisclaimer(app);
 

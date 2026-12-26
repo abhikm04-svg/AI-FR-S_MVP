@@ -43,6 +43,18 @@ class GateTests(unittest.TestCase):
         self.assertEqual(gate.main(["nope"]), 2)
 
 
+class DocumentTests(unittest.TestCase):
+    def test_the_readme_carries_the_whole_disclaimer(self):
+        readme = (gate.ROOT / "README.md").read_text(encoding="utf-8")
+        disclaimer = (gate.ROOT / "legal" / "DISCLAIMER.txt").read_text(encoding="utf-8").strip()
+        self.assertIn(disclaimer, readme)
+
+    def test_the_installer_shows_the_disclaimer_and_the_licence(self):
+        script = (gate.ROOT / "installer" / "aifrs.iss").read_text(encoding="utf-8")
+        self.assertIn("InfoBeforeFile=..\\legal\\DISCLAIMER.txt", script)
+        self.assertIn("LicenseFile=..\\..\\LICENSE", script)
+
+
 class LicenceTests(unittest.TestCase):
     def test_a_package_manifest_gives_its_licence_or_link(self):
         folder = Path(tempfile.mkdtemp())

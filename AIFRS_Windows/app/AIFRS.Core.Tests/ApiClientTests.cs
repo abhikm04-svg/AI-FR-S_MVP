@@ -41,7 +41,7 @@ public sealed class ApiClientTests(Engine engine) : IClassFixture<Engine>
         Assert.EndsWith(Legal.Disclaimer, session.FinalThesis.TrimEnd());
         Assert.EndsWith(Legal.Disclaimer, Results.Export(session).TrimEnd());
         Assert.Contains(blocks, b => b is Note { Text: var t } && t == Legal.Disclaimer);
-        Assert.Contains(blocks, b => b is Section { Text: "Model portfolio" });
+        Assert.Contains(blocks, b => b is Section { Text: "Illustrative portfolio" });
         Assert.Contains(blocks, b => b is Section { Text: "Highest-scoring in this screen" });
         Assert.Contains(blocks, b => b is LineChart);
         Assert.Contains(blocks, b => b is ScatterChart);
@@ -61,7 +61,7 @@ public sealed class ApiClientTests(Engine engine) : IClassFixture<Engine>
         var session = await Api.Session(id);
 
         Assert.NotEmpty(session.ReportSource);
-        Assert.Contains("The model mix fits the goal.", session.FinalThesis, StringComparison.Ordinal);
+        Assert.Contains("The target mix fits the goal.", session.FinalThesis, StringComparison.Ordinal);
         Assert.EndsWith(Legal.Disclaimer, session.FinalThesis.TrimEnd());
     }
 

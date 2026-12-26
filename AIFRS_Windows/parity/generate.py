@@ -33,8 +33,8 @@ END = pd.Timestamp("2026-06-30")
 EPOCH = pd.Timestamp("1970-01-01")
 
 NEUTRAL_WORDING = {
-    "of the recommended mix": "of the model mix",
-    "The recommended holdings": "The model portfolio's holdings",
+    "of the recommended mix": "of the target mix",
+    "The recommended holdings": "The illustrative portfolio's holdings",
 }
 
 STOCK, FUND = "Stocks", "Mutual Funds/ETFs"

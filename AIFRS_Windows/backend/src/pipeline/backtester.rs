@@ -202,7 +202,7 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
         })?;
     let backtest = pf::backtest_portfolio(&build, prices, &assessment.target_mix, &benchmarks)
         .ok_or_else(|| {
-            BacktestError("The model portfolio's holdings do not share enough overlapping price history to backtest.".into())
+            BacktestError("The illustrative portfolio's holdings do not share enough overlapping price history to backtest.".into())
         })?;
 
     let target_return = goals::target_return_pct(&prefs.target_return);

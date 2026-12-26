@@ -17,7 +17,7 @@ public static class Agents
     [
         new("researcher", "Chanakya", "Market Researcher", "Scanning NSE stocks, ETFs and mutual funds…"),
         new("analyst", "Aryabhata", "Financial Analyst", "Screening candidates against your goal, horizon and risk limits…"),
-        new("backtester", "Ramanujan", "Backtest Analyst", "Building the model portfolio and testing it against its history…"),
+        new("backtester", "Ramanujan", "Backtest Analyst", "Building the illustrative portfolio and testing it against its history…"),
         new("reporter", "Tagore", "Report Writer", "Writing the report…"),
     ];
 

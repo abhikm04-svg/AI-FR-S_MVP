@@ -64,7 +64,7 @@ public static class Results
         return blocks;
     }
 
-    /// <summary>The report and model portfolio as text, for copying or saving.</summary>
+    /// <summary>The report and illustrative portfolio as text, for copying or saving.</summary>
     public static string Export(SessionDetail session)
     {
         var text = session.FinalThesis.TrimEnd();
@@ -73,7 +73,7 @@ public static class Results
         var body = at < 0 ? text : text[..at].TrimEnd();
         if (session.Portfolio.Count > 0)
         {
-            body += "\n\n# **Model portfolio (table)**\n" + string.Join(
+            body += "\n\n# **Illustrative portfolio (table)**\n" + string.Join(
                 "\n",
                 session.Portfolio.OrderByDescending(p => p.WeightPct).Select(p =>
                     $"- {p.Name} ({p.Ticker}), {Format.AssetClass(p.AssetClass)}: {Format.Pct(p.WeightPct)}"
@@ -124,7 +124,7 @@ public static class Results
         }
 
         blocks.Add(new Section(
-            "Model portfolio",
+            "Illustrative portfolio",
             "Weights follow the goal's allocation target, capped per holding and sized by volatility."));
         blocks.Add(new Allocation([.. positions
             .GroupBy(p => p.AssetClass)
@@ -183,7 +183,7 @@ public static class Results
             $"Growth of ₹100 from {backtest.Start} to {backtest.End}, rebalanced {backtest.Rebalance.ToLowerInvariant()}, against {backtest.BenchmarkLabel}. Hypothetical: past performance does not guarantee future results."));
         var series = new List<(string, IReadOnlyList<PricePoint>)>
         {
-            ("Model portfolio", [.. backtest.Curve.Select(p => new PricePoint(p.Date, p.Portfolio))]),
+            ("Illustrative portfolio", [.. backtest.Curve.Select(p => new PricePoint(p.Date, p.Portfolio))]),
         };
         if (backtest.Curve.Any(p => p.Benchmark is not null))
         {
@@ -191,7 +191,7 @@ public static class Results
                 [.. backtest.Curve.Where(p => p.Benchmark is not null).Select(p => new PricePoint(p.Date, p.Benchmark!.Value))]));
         }
 
-        blocks.Add(new LineChart("Backtest: model portfolio against its benchmark", series));
+        blocks.Add(new LineChart("Backtest: illustrative portfolio against its benchmark", series));
         blocks.Add(new Section(
             "Backtest results",
             $"{Format.Num(backtest.Years, 1)} years of history, {backtest.Start} to {backtest.End}"));

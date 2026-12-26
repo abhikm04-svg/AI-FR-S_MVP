@@ -281,7 +281,7 @@ async fn each_provider_writes_the_report_and_code_adds_the_disclaimer() {
     }
     let prompt = w.fake.prompt.lock().unwrap().clone();
     assert!(prompt.contains("not an investment adviser"));
-    assert!(prompt.contains("model_asset_class_mix_pct"));
+    assert!(prompt.contains("target_asset_class_mix_pct"));
 }
 
 #[tokio::test]

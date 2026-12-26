@@ -76,10 +76,10 @@ pub fn fact_sheet(facts: &Facts) -> Value {
             "target_amount_inr": facts.prefs.target_amount,
             "capital_inr": facts.prefs.capital,
         },
-        "model_asset_class_mix_pct": facts.assessment.target_mix,
+        "target_asset_class_mix_pct": facts.assessment.target_mix,
         "limits_applied": facts.assessment.constraints,
         "warnings": facts.assessment.warnings,
-        "model_portfolio": without_nulls(facts.portfolio),
+        "illustrative_portfolio": without_nulls(facts.portfolio),
         "backtest": backtest,
         "highest_scoring_in_screen": without_nulls(top),
     })
@@ -89,7 +89,7 @@ pub fn prompt(facts: &Facts) -> String {
     format!(
         r#"You write plain-language summaries of the results of a screening and backtesting tool for the Indian market, for information and education.
 
-**Fact Sheet (JSON) -- the goal, the limits applied, the model portfolio and its backtest:**
+**Fact Sheet (JSON) -- the goal, the limits applied, the illustrative portfolio and its backtest:**
 {sheet}
 
 **Task:**
@@ -103,13 +103,13 @@ Write a structured report following the EXACT format below. The app separately s
 ---
 
 # **Summary**
-(Max 120 words: how the model mix relates to this goal and horizon, and what the backtest shows about it.)
+(Max 120 words: how the target mix relates to this goal and horizon, and what the backtest shows about it.)
 
-# **How the Model Portfolio Is Built**
+# **How the Illustrative Portfolio Is Built**
 (Max 120 words: how the asset classes fit together, and why the mix differs from a list of the highest past returns.)
 
 # **What the Backtest Shows**
-(Max 120 words: model portfolio against its benchmark, the worst fall, and the simulated chance of reaching the goal if one is given. The headline backtest holds today's picks over history they were chosen from, so it flatters them. If the fact sheet has an out_of_sample result (the whole rule re-run as it would have run each past year), give those figures against their benchmark and say how many years the rule beat it; treat that as the fairer guide.)
+(Max 120 words: illustrative portfolio against its benchmark, the worst fall, and the simulated chance of reaching the goal if one is given. The headline backtest holds today's picks over history they were chosen from, so it flatters them. If the fact sheet has an out_of_sample result (the whole rule re-run as it would have run each past year), give those figures against their benchmark and say how many years the rule beat it; treat that as the fairer guide.)
 
 # **Indian Market Context**
 (Max 50 words: general factors such as inflation, RBI policy and sector growth. No forecasts.)
@@ -150,7 +150,7 @@ pub fn plain(facts: &Facts, notice: &str) -> String {
         String::new(),
         "# **Summary**".into(),
         format!(
-            "For a {}-year {} goal the model mix is {}, with each holding limited to {}% volatility and a worst fall no deeper than {}%.",
+            "For a {}-year {} goal the target mix is {}, with each holding limited to {}% volatility and a worst fall no deeper than {}%.",
             g(assessment.horizon_years),
             assessment.goal_label.to_lowercase(),
             mix.join(", "),
@@ -158,7 +158,7 @@ pub fn plain(facts: &Facts, notice: &str) -> String {
             g(assessment.max_drawdown_limit_pct.abs()),
         ),
         String::new(),
-        "# **Model Portfolio**".into(),
+        "# **Illustrative Portfolio**".into(),
     ];
     lines.extend(
         facts
@@ -290,7 +290,7 @@ mod tests {
             assert!(advice_wording(text).is_some(), "{text}");
         }
         for text in [
-            "The model portfolio held 60% equity.",
+            "The illustrative portfolio held 60% equity.",
             "Past performance does not guarantee future results.",
             "Annual rebalancing would sell part of the winners.",
         ] {

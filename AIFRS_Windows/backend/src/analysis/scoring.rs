@@ -419,7 +419,7 @@ pub fn screen_for_goal(
             )
         } else {
             format!(
-                "Your selected instruments cannot hold {class}, which is {}% of the model mix for a {horizon} {goal_label} goal. Add Mutual Funds/ETFs (or Gold/Commodities) to cover it.",
+                "Your selected instruments cannot hold {class}, which is {}% of the target mix for a {horizon} {goal_label} goal. Add Mutual Funds/ETFs (or Gold/Commodities) to cover it.",
                 g(weight)
             )
         });

@@ -57,7 +57,7 @@ internal sealed class ProfilePage : UserControl
         Content = Ui.Page(Ui.Column(
             16,
             Ui.Heading("Your goal and limits", 28),
-            Ui.Muted("These set which instruments are screened and how the model portfolio is built."),
+            Ui.Muted("These set which instruments are screened and how the illustrative portfolio is built."),
             Ui.Muted("Investment types"),
             instruments,
             single,

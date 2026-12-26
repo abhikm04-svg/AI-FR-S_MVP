@@ -140,6 +140,7 @@ public class LogicTests
 
     [Theory]
     [InlineData("Recommended portfolio")]
+    [InlineData("Model portfolio")]
     [InlineData("Top Recommendations")]
     [InlineData("Client Profile")]
     [InlineData("Senior Investment Strategist")]

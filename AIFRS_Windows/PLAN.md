@@ -14,8 +14,8 @@ _Updated at every milestone. Newest first._
 | M2 Data sources, SQLite, ingestion | **done**: NSE, Yahoo, AMFI and mfapi answered a plain client from a Windows runner (live probe, 26 Dec 2026) |
 | M3 Analysis and backtest with parity fixtures | done: goals, screen, backtest, simulation, walk-forward, out-of-sample match Python |
 | M4 Pipeline, API, LLM providers, settings | done in the backend (run pipeline, history, limits, providers, encrypted keys, OpenRouter sign-in, disclaimer in every report); ChatGPT sign-in not built, see below |
-| M5 All screens | not started |
-| M6 Full gate and README | not started |
+| M5 All screens | written: first run, profile, progress, results with native charts, history, settings, about; installed-app journeys in CI |
+| M6 Full gate and README | in progress: README and data-source terms done |
 
 ## Architecture
 
@@ -137,9 +137,34 @@ The disclaimer is one file, `legal/DISCLAIMER.txt`, used by the installer, the a
 README. It is added to every report by code, never by the model. A disclaimer does not make a regulated
 activity unregulated (SEBI Investment Advisers Regulations 2013 and Research Analysts Regulations 2014),
 so the app is also designed around it: no buy/sell/hold calls, price targets or promised returns; neutral
-wording ("model portfolio", "highest-scoring in this screen"); the model is instructed the same way. The
+wording ("illustrative portfolio", "highest-scoring in this screen"; not "model portfolio", which
+summaries of SEBI's 2024-25 research analyst changes list as a regulated research service); the model is instructed the same way. The
 app never claims to be SEBI registered, approved, compliant or exempt. Whether offering it needs
 registration is a question for a lawyer, not for this code.
+
+### SEBI texts: what was and was not read
+
+The user read the Investment Advisers Regulations (to Aug 2025) and the April 2020 Research Analysts
+Regulations. The current Research Analysts text could not be opened from the development environment
+(`sebi.gov.in` is blocked). Search summaries (26 Dec 2026), not the text itself, say that the 2024-25
+amendments added model portfolios to research services, added "for consideration" to the research
+analyst definition and require disclosure of AI use, and that a consolidated text amended to October 2026
+exists. A lawyer should read the current text before the app is offered widely.
+
+## Data sources and their terms
+
+Each PC fetches for its own user; the project redistributes nothing. The terms below come from search
+excerpts (26 Dec 2026), not full reading; the sites are blocked in the development environment.
+
+| Source | What the terms reportedly say | Concern |
+|---|---|---|
+| Yahoo Finance | [Terms of Service](https://legal.yahoo.com/xw/en/yahoo/terms/otos/index.html) bar collecting data by automated means and restrict commercial use | **High**: the app fetches automatically, through endpoints Yahoo does not offer as a public API |
+| NSE | [Terms of Use](https://www.nseindia.com/nse-terms-of-use) bar systematic or automated collection, including scraping | **High**: same |
+| AMFI | Not found | Unknown |
+| mfapi.in | Not found; its limit of 300 requests a minute is observed (the app paces at 270) | Unknown: a free third-party service with no stated guarantee |
+
+Whether to publish an app that reads Yahoo and NSE this way is the user's decision (see below). The
+Python app in this repository uses the same sources through `yfinance` and `nselib`.
 
 ## Testing and gate
 
@@ -176,6 +201,9 @@ registration is a question for a lawyer, not for this code.
 
 ## Needs the user
 
+- **Before publishing**: Yahoo's and NSE's terms reportedly forbid automated collection (see "Data
+  sources and their terms"). Read them and decide whether to publish, ask permission or use a licensed
+  source. Separately, ask a lawyer whether offering the app needs SEBI registration.
 - Read the SmartScreen note: `setup.exe` is unsigned, so Windows will warn.
 - "Sign in with ChatGPT" is **not built**. OpenAI's documentation pages are blocked from the development
   environment, and search results give only parts of the flow (PKCE S256, a `127.0.0.1` redirect,
