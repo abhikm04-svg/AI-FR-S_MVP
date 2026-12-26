@@ -9,6 +9,8 @@
     <AssemblyName>AIFRS</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <UseWinUI>true</UseWinUI>
+    <!-- The WinRT generator writes unsafe code to pass .NET collections to Windows. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- A plain .exe that setup.exe can install: no MSIX package, and everything it needs beside it. -->
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>

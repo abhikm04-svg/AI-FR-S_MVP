@@ -5,7 +5,7 @@ using Windows.ApplicationModel.DataTransfer;
 
 namespace AIFRS.Pages;
 
-internal sealed class ResultsPage : UserControl
+internal sealed partial class ResultsPage : UserControl
 {
     private readonly IShell _shell;
     private readonly string _id;

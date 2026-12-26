@@ -4,7 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace AIFRS.Pages;
 
-internal sealed class RunPage : UserControl
+internal sealed partial class RunPage : UserControl
 {
     private readonly IShell _shell;
     private readonly string _id;

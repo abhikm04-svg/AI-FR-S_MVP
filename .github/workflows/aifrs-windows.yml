@@ -1,8 +1,14 @@
 name: AIFRS Windows
 
 on:
+  # main and pull requests too, so the app stays tested once it is merged.
   push:
-    branches: [aifrs-windows]
+    branches: [aifrs-windows, main]
+    paths:
+      - "AIFRS_Windows/**"
+      - "backend/**"
+      - ".github/workflows/aifrs-windows.yml"
+  pull_request:
     paths:
       - "AIFRS_Windows/**"
       - "backend/**"

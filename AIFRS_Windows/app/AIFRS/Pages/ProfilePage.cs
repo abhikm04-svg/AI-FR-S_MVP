@@ -4,7 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace AIFRS.Pages;
 
-internal sealed class ProfilePage : UserControl
+internal sealed partial class ProfilePage : UserControl
 {
     private readonly IShell _shell;
     private readonly ProfileForm _form = new();
@@ -45,7 +45,7 @@ internal sealed class ProfilePage : UserControl
 
         var hint = Ui.Muted(_form.GoalHint);
         var goal = Choice(
-            "Financial goal", "Goal", [.. ProfileForm.GoalOptions.Select(g => g.Label)],
+            "Financial goal", "Goal", ProfileForm.GoalOptions.Select(g => g.Label).ToArray(),
             ProfileForm.GoalOptions.First(g => g.Value == _form.GoalType).Label,
             label =>
             {

@@ -4,7 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace AIFRS.Pages;
 
-internal sealed class SettingsPage : UserControl
+internal sealed partial class SettingsPage : UserControl
 {
     private readonly IShell _shell;
     private readonly StackPanel _column = Ui.Column(16);

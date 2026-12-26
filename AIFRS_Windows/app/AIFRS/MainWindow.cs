@@ -5,7 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace AIFRS;
 
-public sealed class MainWindow : Window, IShell
+public sealed partial class MainWindow : Window, IShell
 {
     private readonly Grid _root = new();
     private readonly Grid _body = new();

@@ -3,7 +3,7 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace AIFRS.Pages;
 
-internal sealed class AboutPage : UserControl
+internal sealed partial class AboutPage : UserControl
 {
     public AboutPage()
     {

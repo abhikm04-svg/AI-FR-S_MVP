@@ -35,7 +35,7 @@ internal static class BlockView
         Warning w => new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Warning, Message = w.Text },
         Bullets b => Ui.Column(4, [.. b.Items.Select(i => Ui.Text("• " + i))]),
         Table t => Table(t),
-        Facts f => Table(new Table(["", ""], [.. f.Items.Select(i => (IReadOnlyList<string>)[i.Label, i.Value])]), header: false),
+        Facts f => Table(new Table(new[] { "", "" }, f.Items.Select(i => (IReadOnlyList<string>)new[] { i.Label, i.Value }).ToArray()), header: false),
         Cards c => Cards(c),
         Allocation a => Allocation(a),
         LineChart c => Lines(c),

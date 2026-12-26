@@ -4,7 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace AIFRS.Pages;
 
-internal sealed class HistoryPage : UserControl
+internal sealed partial class HistoryPage : UserControl
 {
     private readonly IShell _shell;
 
