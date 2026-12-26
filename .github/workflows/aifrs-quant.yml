@@ -1,0 +1,58 @@
+name: AIFRS quant
+
+# The Rust port of the screening and backtesting maths, and its agreement with the Python code.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - AIFRS_Windows/quant/**
+      - .github/workflows/aifrs-quant.yml
+      - backend/requirements.txt
+      - backend/backend/agents/nodes/**
+      - backend/backend/analysis/**
+      - backend/backend/backtest/**
+      - backend/backend/data/**
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: AIFRS_Windows/quant
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked -- --include-ignored
+
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup component add llvm-tools-preview
+      - run: cargo install --locked cargo-llvm-cov
+      - run: cargo llvm-cov --locked --show-missing-lines --fail-uncovered-lines 0 -- --include-ignored
+
+  # Asks today's Python code again, so a change there that Rust does not follow turns this red.
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: postgresql://not-used
+      GEMINI_API_KEY: not-used
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r ../../backend/requirements.txt
+      - run: python parity/generate.py
+      - run: cargo test --locked --test parity -- --include-ignored

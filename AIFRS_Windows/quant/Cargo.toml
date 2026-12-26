@@ -1,0 +1,22 @@
+[package]
+name = "aifrs-quant"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Goal screening, portfolio construction and backtesting, matching the Python backend number for number"
+
+[dependencies]
+indexmap = { version = "2", features = ["serde"] }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+
+[dev-dependencies]
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[profile.dev]
+opt-level = 2 # the parity tests run whole backtests
+
+[lints.rust]
+unsafe_code = "forbid"
