@@ -1,7 +1,9 @@
 //! Started by AIFRS.exe: serves on a free loopback port and exits when the app
 //! asks or when the app's end of stdin closes.
 
+use aifrs_backend::probe::probe;
 use aifrs_backend::server::{AppState, router};
+use aifrs_backend::sources::Endpoints;
 use std::io::Write;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -13,6 +15,16 @@ const STOP_GRACE: Duration = Duration::from_millis(200);
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    if std::env::args().nth(1).as_deref() == Some("probe") {
+        let today = chrono::Utc::now().date_naive();
+        let (report, all_ok) = probe(Endpoints::from_environment(), today).await;
+        print!("{report}");
+        return if all_ok {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        };
+    }
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {

@@ -102,3 +102,20 @@ jobs:
           path: AIFRS_Windows/dist/setup.exe
           retention-days: 7
           if-no-files-found: error
+
+  # Asks the real data sources for a little data from a Windows runner. Outside
+  # services can be down or turn a runner away, so this reports but does not gate.
+  live-probe:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            AIFRS_Windows/backend/target
+          key: cargo-probe-${{ runner.os }}-${{ hashFiles('AIFRS_Windows/backend/Cargo.lock') }}
+      - run: cargo run --locked -- probe
+        working-directory: AIFRS_Windows/backend
