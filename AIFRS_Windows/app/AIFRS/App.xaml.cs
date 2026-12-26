@@ -35,7 +35,12 @@ public partial class App : Application
             {
                 if (other.Id != Environment.ProcessId && other.MainWindowHandle != IntPtr.Zero)
                 {
-                    ShowWindow(other.MainWindowHandle, Restore);
+                    // Restoring a window that is not minimised would un-maximise it.
+                    if (IsIconic(other.MainWindowHandle))
+                    {
+                        ShowWindow(other.MainWindowHandle, Restore);
+                    }
+
                     SetForegroundWindow(other.MainWindowHandle);
                 }
             }
@@ -46,6 +51,11 @@ public partial class App : Application
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool ShowWindow(IntPtr window, int command);
+
+    [DllImport("user32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsIconic(IntPtr window);
 
     [DllImport("user32.dll")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

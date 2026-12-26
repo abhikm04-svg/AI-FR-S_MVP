@@ -231,18 +231,36 @@ static ADVICE: LazyLock<Regex> = LazyLock::new(|| {
     .expect("a valid pattern")
 });
 
-/// A denial a few words before a phrase, in the same sentence.
+/// The only ways of denying a phrase that are accepted, each ending right before
+/// it, so a "no" or "not" about something else excuses nothing. A list such as
+/// "a buy, sell or" may come between. Anything doubtful counts as advice: the
+/// cost is only the plain report.
 static DENIAL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)(?:\b(?:not|no|never|neither|nor|none|nothing|without|cannot)\b|n['’]t\b)(?P<between>[^.!?;:\n]{0,60})$",
+        r"(?ix)
+        (?:
+            (?:\bnot|n['’]t|\bneither)\s+(?:a|an|any)
+          | \b(?:is|are)\s+not
+          | \bno
+          | \bwithout(?:\s+any)?
+          | \bnothing\s+(?:here|in\s+this\s+(?:report|summary|overview))\s+is\s+(?:a|an)
+          | (?:\bnot|n['’]t|\bnever|\bcannot
+              |\bno\s+(?:strategy|investment|fund|mix|portfolio|product|security|instrument
+                        |report|summary|overview)(?:\s+here)?)
+            \s+(?:offers?|gives?|promises?|provides?|contains?|makes?|includes?|issues?)
+            (?:\s+(?:a|an|any))?
+        )
+        \s+
+        (?:
+            (?:strong\s+)?(?:buy|sell|hold|price\s+targets?|target\s+prices?)
+            (?:\s+(?:rating|call|recommendation)s?)?
+            (?:\s*[,/]\s*(?:(?:or|nor)\s+)?|\s+(?:or|nor)\s+)
+            (?:(?:a|an)\s+)?
+        )*
+        $
+        ",
     )
     .expect("a valid pattern")
-});
-
-/// Words that turn "no ... strong buy" back into a claim.
-static TURN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:but|however|yet|only|just|doubt|question|hesitat)")
-        .expect("a valid pattern")
 });
 
 /// Whether the phrase at `start` is being denied, as in "gives no price targets".
@@ -255,9 +273,11 @@ fn denied(text: &str, start: usize, phrase: &str) -> bool {
     {
         return false;
     }
-    DENIAL
-        .captures(&text[..start])
-        .is_some_and(|c| !TURN.is_match(&c["between"]))
+    // "Is this not a strong buy?" denies nothing.
+    let asked = text[start..]
+        .find(['.', '!', '?', '\n'])
+        .is_some_and(|end| text[start + end..].starts_with('?'));
+    !asked && DENIAL.is_match(&text[..start])
 }
 
 /// The first words in `text` that read as advice, a price target or a promise.
@@ -362,6 +382,9 @@ mod tests {
             "No strategy here offers guaranteed returns.",
             "Nothing here is a strong buy or a target price",
             "This isn't a buy call.",
+            "We do not offer guaranteed returns.",
+            "This is neither a buy call nor a sell call.",
+            "These are not guaranteed returns.",
         ] {
             assert_eq!(advice_wording(text), None, "{text}");
         }
@@ -371,6 +394,14 @@ mod tests {
             "No fees. Our price target is higher",
             "This is not investment advice, but it is a strong buy",
             "No question: we recommend this fund",
+            "With no lock-in, this fund is a strong buy.",
+            "You cannot go wrong with the guaranteed returns of this mix.",
+            "This fund is not risky and gives guaranteed returns.",
+            "The mix is not aggressive, and staying invested is recommended.",
+            "No other mix here offers such guaranteed returns.",
+            "This is not merely a strong buy.",
+            "This is not just a strong buy.",
+            "Is this not a strong buy?",
             "It gives no price targets. Guaranteed returns await.",
         ] {
             assert!(advice_wording(text).is_some(), "{text}");

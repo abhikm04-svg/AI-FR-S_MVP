@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using AIFRS.Core;
+using FlaUI.Core.Definitions;
 using FlaUI.Core.Tools;
 
 namespace AIFRS.UITests;
@@ -61,11 +62,15 @@ public class InstallTests
         app.WaitForText("BackendStatus", "is running");
         var backend = Backend();
 
+        var window = app.Window.Patterns.Window.Pattern;
+        window.SetWindowVisualState(WindowVisualState.Maximized);
+
         using var second = Process.Start(InstalledApp.Executable);
         Assert.True(second.WaitForExit(30_000), "the second launch ended");
 
         Assert.False(app.Application.HasExited);
         Assert.Equal(backend.Id, Backend().Id);
+        Assert.Equal(WindowVisualState.Maximized, window.WindowVisualState.Value);
     }
 
     [Fact]
