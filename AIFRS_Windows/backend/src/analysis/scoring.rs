@@ -236,8 +236,34 @@ enum Rejection {
     Drawdown,
 }
 
+fn finite(m: &AssetMetrics) -> bool {
+    let required = [
+        m.last_price_inr,
+        m.return_1y_pct,
+        m.volatility_pct,
+        m.sharpe_ratio,
+    ];
+    let optional = [
+        m.history_years,
+        m.cagr_pct,
+        m.sharpe_hist,
+        m.sortino_ratio,
+        m.calmar_ratio,
+        m.max_drawdown_pct,
+        m.vol_hist_pct,
+        m.var_95_pct,
+        m.rolling_1y_positive_pct,
+        m.worst_rolling_1y_pct,
+    ];
+    required
+        .into_iter()
+        .chain(optional.into_iter().flatten())
+        .all(f64::is_finite)
+}
+
 fn gate(m: &AssetMetrics, min_history: f64, vol_cap: f64, dd_limit: f64) -> Option<Rejection> {
-    if m.history_years.is_none_or(|y| y < min_history) {
+    // A figure that could not be worked out means there was too little to work on.
+    if m.history_years.is_none_or(|y| y < min_history) || !finite(m) {
         return Some(Rejection::History);
     }
     if m.volatility_pct.max(m.vol_hist_pct.unwrap_or(0.0)) > vol_cap {
@@ -490,5 +516,27 @@ mod tests {
             moved,
             Mix::from([("equity".into(), 50.0), ("gold".into(), 50.0)])
         );
+    }
+
+    #[test]
+    fn a_figure_that_could_not_be_worked_out_fails_the_screen() {
+        let metrics = |volatility_pct: f64, sortino: f64| AssetMetrics {
+            volatility_pct,
+            sortino_ratio: Some(sortino),
+            history_years: Some(6.0),
+            ..serde_json::from_str(
+                r#"{"ticker":"A","name":"A","last_price_inr":1.0,"return_1y_pct":1.0,
+                    "volatility_pct":1.0,"sharpe_ratio":1.0,"trend":"Up",
+                    "instrument_type":"Stocks"}"#,
+            )
+            .unwrap()
+        };
+        assert!(gate(&metrics(10.0, 1.0), 3.0, 30.0, -50.0).is_none());
+        for bad in [metrics(f64::NAN, 1.0), metrics(10.0, f64::INFINITY)] {
+            assert!(matches!(
+                gate(&bad, 3.0, 30.0, -50.0),
+                Some(Rejection::History)
+            ));
+        }
     }
 }

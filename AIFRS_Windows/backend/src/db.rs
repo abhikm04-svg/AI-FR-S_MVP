@@ -353,7 +353,8 @@ impl Db {
                 WHERE (status = 'completed' AND started_at > ?1 AND total > 0
                        AND total >= 0.9 * (SELECT count(*) FROM mf_schemes)
                        AND succeeded >= 0.9 * total)
-                   OR (status <> 'interrupted' AND started_at > ?2))",
+                   OR (status <> 'interrupted' AND NOT (status = 'failed' AND total = 0)
+                       AND started_at > ?2))",
             [age(MAX_DATA_AGE_HOURS), age(MIN_RETRY_HOURS)],
             |row| row.get(0),
         )?;

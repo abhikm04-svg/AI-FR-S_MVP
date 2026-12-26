@@ -9,6 +9,7 @@ use axum::response::{IntoResponse, Response};
 use jiff::civil::{Date, Weekday};
 use serde_json::json;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
@@ -23,6 +24,12 @@ pub struct Fake {
     pub reply: Mutex<String>,
     /// The last prompt an AI provider was sent.
     pub prompt: Mutex<String>,
+    /// The cookie NSE's archives ask for; changing it expires the one handed out.
+    pub nse_cookie: Mutex<String>,
+    /// AI providers never answer.
+    pub hang: AtomicBool,
+    /// AI providers stop mid-sentence, out of room.
+    pub cut_off: AtomicBool,
 }
 
 /// The only key the fake providers accept.
@@ -36,6 +43,11 @@ impl Fake {
             .push((prefix.to_string(), status));
     }
 
+    /// Ends every failure switched on with `fail`.
+    pub fn heal(&self) {
+        self.failing.lock().unwrap().clear();
+    }
+
     pub fn hits(&self, prefix: &str) -> usize {
         let hits = self.hits.lock().unwrap();
         hits.iter()
@@ -47,6 +59,7 @@ impl Fake {
     /// Serves on a free loopback port and returns the base address.
     pub async fn serve(self: &Arc<Self>) -> String {
         *self.crumb.lock().unwrap() = "crumb-1".into();
+        *self.nse_cookie.lock().unwrap() = "nsit=1".into();
         *self.reply.lock().unwrap() = "# **Summary**\nThe target mix fits the goal.".into();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -154,8 +167,17 @@ async fn answer(State(fake): State<Arc<Fake>>, request: Request) -> Response {
         return ai(fake, rest, request).await;
     }
 
+    let nse = fake.nse_cookie.lock().unwrap().clone();
     if path == "/nse-home" {
-        return text(String::new());
+        return ([(header::SET_COOKIE, format!("{nse}; Path=/"))], "").into_response();
+    }
+    let sent = request
+        .headers()
+        .get(header::COOKIE)
+        .and_then(|c| c.to_str().ok())
+        .unwrap_or_default();
+    if path.starts_with("/nse-") && !sent.split("; ").any(|cookie| cookie == nse) {
+        return StatusCode::FORBIDDEN.into_response();
     }
     if last == "EQUITY_L.csv" {
         let mut csv = "SYMBOL,NAME OF COMPANY, SERIES\n".to_string();
@@ -311,7 +333,21 @@ async fn ai(fake: Arc<Fake>, path: String, request: Request) -> Response {
         _ => &body["messages"][0]["content"],
     };
     *fake.prompt.lock().unwrap() = prompt.as_str().unwrap_or_default().to_string();
+    if fake.hang.load(Ordering::Relaxed) {
+        std::future::pending::<()>().await;
+    }
     let reply = fake.reply.lock().unwrap().clone();
+    if fake.cut_off.load(Ordering::Relaxed) {
+        return json_body(match provider {
+            "gemini" => json!({"candidates": [{"finishReason": "MAX_TOKENS",
+                "content": {"parts": [{"text": reply}]}}]}),
+            "claude" => json!({"stop_reason": "max_tokens",
+                "content": [{"type": "text", "text": reply}]}),
+            "openai" => json!({"status": "incomplete", "output": [
+                {"type": "message", "content": [{"type": "output_text", "text": reply}]}]}),
+            _ => json!({"choices": [{"finish_reason": "length", "message": {"content": reply}}]}),
+        });
+    }
     json_body(match provider {
         "gemini" => json!({"candidates": [{"content": {"parts": [
             {"text": "thinking", "thought": true}, {"text": reply}]}}]}),

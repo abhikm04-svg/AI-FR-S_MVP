@@ -231,13 +231,45 @@ static ADVICE: LazyLock<Regex> = LazyLock::new(|| {
     .expect("a valid pattern")
 });
 
-/// The first words in `text` that read as advice, a price target or a promise.
-pub fn advice_wording(text: &str) -> Option<&str> {
-    ADVICE.find(text).map(|found| found.as_str())
+/// A denial a few words before a phrase, in the same sentence.
+static DENIAL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)(?:\b(?:not|no|never|neither|nor|none|nothing|without|cannot)\b|n['’]t\b)(?P<between>[^.!?;:\n]{0,60})$",
+    )
+    .expect("a valid pattern")
+});
+
+/// Words that turn "no ... strong buy" back into a claim.
+static TURN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(?:but|however|yet|only|just|doubt|question|hesitat)")
+        .expect("a valid pattern")
+});
+
+/// Whether the phrase at `start` is being denied, as in "gives no price targets".
+/// A phrase with its own subject ("we recommend") is never taken as denied.
+fn denied(text: &str, start: usize, phrase: &str) -> bool {
+    let first = phrase.split_whitespace().next().unwrap_or_default();
+    if ["we", "i", "you", "investor", "investors"]
+        .iter()
+        .any(|subject| first.eq_ignore_ascii_case(subject))
+    {
+        return false;
+    }
+    DENIAL
+        .captures(&text[..start])
+        .is_some_and(|c| !TURN.is_match(&c["between"]))
 }
 
-/// Removes any disclaimer the text carries and appends ours.
-pub fn with_disclaimer(text: &str) -> String {
+/// The first words in `text` that read as advice, a price target or a promise.
+pub fn advice_wording(text: &str) -> Option<&str> {
+    ADVICE
+        .find_iter(text)
+        .find(|found| !denied(text, found.start(), found.as_str()))
+        .map(|found| found.as_str())
+}
+
+/// The text without any disclaimer section of its own.
+pub fn without_disclaimer(text: &str) -> String {
     let mut kept = Vec::new();
     let mut inside = false;
     for line in text.lines() {
@@ -251,7 +283,12 @@ pub fn with_disclaimer(text: &str) -> String {
             kept.push(line);
         }
     }
-    let body = kept.join("\n");
+    kept.join("\n")
+}
+
+/// Removes any disclaimer the text carries and appends ours.
+pub fn with_disclaimer(text: &str) -> String {
+    let body = without_disclaimer(text);
     let body = body.trim_end().trim_end_matches("---").trim_end();
     format!(
         "{body}\n\n---\n\n{DISCLAIMER_HEADING}\n{}\n",
@@ -315,5 +352,28 @@ mod tests {
             assert!(!DISCLAIMER.contains(claim), "{claim}");
         }
         assert!(SHORT_NOTICE.contains("Not investment advice"));
+    }
+
+    #[test]
+    fn denying_advice_is_not_advice() {
+        for text in [
+            "This summary is not a buy, sell or hold recommendation.",
+            "It gives no price targets.",
+            "No strategy here offers guaranteed returns.",
+            "Nothing here is a strong buy or a target price",
+            "This isn't a buy call.",
+        ] {
+            assert_eq!(advice_wording(text), None, "{text}");
+        }
+        for text in [
+            "Without doubt, a strong buy",
+            "Not only a strong buy",
+            "No fees. Our price target is higher",
+            "This is not investment advice, but it is a strong buy",
+            "No question: we recommend this fund",
+            "It gives no price targets. Guaranteed returns await.",
+        ] {
+            assert!(advice_wording(text).is_some(), "{text}");
+        }
     }
 }

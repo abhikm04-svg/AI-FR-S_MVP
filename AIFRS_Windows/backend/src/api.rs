@@ -556,8 +556,8 @@ async fn test_provider(
     if model.is_empty() {
         return Err(invalid("Enter a model name first."));
     }
-    let (ok, message) = match llm.generate(&model, "Reply with the word: ready").await {
-        Ok(_) => (
+    let (ok, message) = match llm.check(&model).await {
+        Ok(()) => (
             true,
             format!("{} answered using {model}.", llm.provider.name()),
         ),

@@ -44,3 +44,23 @@ pub fn assemble(
     let ingestion = Arc::new(ingest::Ingestion::new(db, endpoints, rate));
     Ok(api::App::new(engine, connector, ingestion))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn the_real_price_service_is_asked_within_its_limit() {
+        let folder = std::env::temp_dir().join(format!("aifrs-rate-{}", std::process::id()));
+        let app = assemble(&folder, None, Box::new(secrets::SystemVault)).unwrap();
+        let interval = app.ingestion.mfapi.interval();
+        std::fs::remove_dir_all(folder).unwrap();
+        // The service refuses more than 300 a minute.
+        assert!(interval >= Duration::from_secs(60) / 300);
+        assert_eq!(
+            interval,
+            Duration::from_secs(60) / sources::mfapi::REQUESTS_PER_MINUTE
+        );
+    }
+}

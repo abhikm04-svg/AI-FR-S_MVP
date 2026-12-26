@@ -15,6 +15,8 @@ pub struct ProviderSettings {
     pub model: String,
     pub base_url: String,
     pub has_key: bool,
+    /// The key could not be protected for disk and goes when the app closes.
+    pub key_temporary: bool,
     /// Whether it has all it needs to be asked.
     pub ready: bool,
 }
@@ -56,7 +58,7 @@ fn acceptable(address: &str) -> bool {
     let Ok(url) = reqwest::Url::parse(address) else {
         return false;
     };
-    let local = matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
+    let local = crate::llm::is_this_pc(address);
     url.username().is_empty()
         && url.password().is_none()
         && (url.scheme() == "https" || (url.scheme() == "http" && local))
@@ -167,6 +169,11 @@ impl Settings {
         let base_url = self.base_url(provider)?;
         let model = self.model(provider)?;
         let has_key = self.key(provider)?.is_some();
+        let key_temporary = self
+            .unsaved
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .contains_key(&provider);
         // A service on this PC may need no key.
         let ready = match provider {
             Provider::Custom => !base_url.is_empty() && !model.is_empty(),
@@ -178,6 +185,7 @@ impl Settings {
             model,
             base_url,
             has_key,
+            key_temporary,
             ready,
         })
     }
@@ -189,5 +197,34 @@ impl Settings {
             &self.base_url(provider)?,
             &self.key(provider)?.unwrap_or_default(),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct NoProtection;
+
+    impl Vault for NoProtection {
+        fn protect(&self, _: &[u8]) -> Option<Vec<u8>> {
+            None
+        }
+
+        fn unprotect(&self, _: &[u8]) -> Option<Vec<u8>> {
+            None
+        }
+    }
+
+    #[test]
+    fn a_key_that_cannot_be_protected_is_said_to_be_temporary() {
+        let db = Arc::new(Db::in_memory().unwrap());
+        let settings = Settings::new(db, Box::new(NoProtection), None);
+        settings.set_key(Provider::Claude, "k").unwrap();
+        let described = settings.describe(Provider::Claude).unwrap();
+        assert!(described.has_key && described.key_temporary);
+        settings.set_key(Provider::Claude, "").unwrap();
+        let described = settings.describe(Provider::Claude).unwrap();
+        assert!(!described.has_key && !described.key_temporary);
     }
 }

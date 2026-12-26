@@ -337,3 +337,48 @@ async fn the_probe_command_exits_with_the_verdict() {
         "{report}"
     );
 }
+
+#[tokio::test]
+async fn price_requests_are_spaced_to_the_services_limit() {
+    let w = world().await;
+    // Ten a second: six requests cannot take less than half a second.
+    let mfapi = Arc::new(MfApi::new(&w.endpoints, 600));
+    let started = std::time::Instant::now();
+    let mut running = tokio::task::JoinSet::new();
+    for _ in 0..6 {
+        let mfapi = mfapi.clone();
+        running.spawn(async move { mfapi.history("120716").await.unwrap() });
+    }
+    running.join_all().await;
+    assert!(started.elapsed() >= Duration::from_millis(500));
+}
+
+#[tokio::test]
+async fn nse_cookies_are_tried_again_until_had_and_renewed_when_refused() {
+    let w = world().await;
+    let nse = Nse::new(w.endpoints.clone());
+    w.fake.fail("/nse-home", 500);
+    assert_eq!(
+        nse.equities().await.unwrap_err().to_string(),
+        "NSE equity list failed: HTTP 403"
+    );
+    w.fake.heal();
+    assert!(nse.equities().await.is_ok());
+    let visits = w.fake.hits("/nse-home");
+    assert!(nse.equities().await.is_ok());
+    assert_eq!(w.fake.hits("/nse-home"), visits, "had cookies are kept");
+
+    *w.fake.nse_cookie.lock().unwrap() = "nsit=2".into();
+    assert!(nse.equities().await.is_ok());
+    assert_eq!(w.fake.hits("/nse-home"), visits + 1);
+}
+
+#[tokio::test]
+async fn a_start_without_a_network_does_not_hold_back_the_next_download() {
+    let w = world().await;
+    w.fake.fail("/amfi", 503);
+    w.ingestion().run(now()).await.unwrap_err();
+    assert!(w.db.needs_ingestion(now()).unwrap());
+    w.fake.heal();
+    assert_eq!(w.ingestion().run(now()).await.unwrap().succeeded, 3);
+}

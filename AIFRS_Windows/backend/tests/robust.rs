@@ -7,6 +7,7 @@ use aifrs_backend::model::{AssetRef, Risk, UserPrefs};
 use aifrs_backend::pipeline::{analyst, backtester, researcher};
 use aifrs_backend::report;
 use aifrs_backend::series::{self, Series};
+use aifrs_backend::sessions::RunState;
 use proptest::prelude::*;
 use std::collections::BTreeMap;
 
@@ -130,7 +131,7 @@ fn whole_run(histories: Vec<Series>, prefs: &UserPrefs) {
     let screened = analyst::screen(&found, prefs, &[]);
     let assessment = screened.assessment;
     let shortlist = analyst::shortlist(&screened.eligible);
-    let _ = backtester::analyse(&backtester::Inputs {
+    let result = backtester::analyse(&backtester::Inputs {
         shortlist: &shortlist,
         assessment: &assessment,
         prefs,
@@ -139,6 +140,20 @@ fn whole_run(histories: Vec<Series>, prefs: &UserPrefs) {
         downloaded: &BTreeMap::new(),
         universe: &universe,
     });
+    // What is stored must read back: a non-finite figure would not.
+    if let Ok(outcome) = result {
+        let state = RunState {
+            analyzed_metrics: outcome.shortlist,
+            goal_assessment: Some(outcome.assessment),
+            portfolio: outcome.positions,
+            backtest: Some(outcome.summary),
+            ..RunState::default()
+        };
+        let stored = serde_json::to_string(&state).unwrap();
+        if let Err(error) = serde_json::from_str::<RunState>(&stored) {
+            panic!("{error}: {stored}");
+        }
+    }
 }
 
 proptest! {

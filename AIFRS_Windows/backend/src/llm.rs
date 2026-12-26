@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 const ATTEMPTS: u32 = 3;
+/// For the Test button: with the model list, under the app's 100 second limit.
+const TEST_TIMEOUT: Duration = Duration::from_secs(45);
 /// Reasoning models can take minutes.
 const GENERATE_TIMEOUT: Duration = Duration::from_secs(180);
 const SHORT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -88,6 +90,8 @@ pub enum LlmError {
     KeyRejected,
     ModelNotFound,
     Refused,
+    /// The model ran out of room before it finished.
+    CutOff,
     /// Unreachable, overloaded or an answer that could not be read.
     NoAnswer,
 }
@@ -100,9 +104,16 @@ impl LlmError {
             Self::KeyRejected => format!("the {name} API key was rejected"),
             Self::ModelNotFound => format!("the {name} model was not found"),
             Self::Refused => format!("the {name} request was refused"),
+            Self::CutOff => format!("the {name} answer was cut off before it finished"),
             Self::NoAnswer => format!("the {name} service did not answer"),
         }
     }
+}
+
+/// Whether the address is a service on this PC.
+pub fn is_this_pc(address: &str) -> bool {
+    reqwest::Url::parse(address)
+        .is_ok_and(|url| matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]")))
 }
 
 /// One provider, ready to be asked.
@@ -117,15 +128,17 @@ pub struct Llm {
 
 impl Llm {
     pub fn new(provider: Provider, base_url: &str, key: &str) -> Self {
+        // No redirects: a key goes only to the address it was entered for.
+        let mut client = Client::builder().redirect(reqwest::redirect::Policy::none());
+        // A service on this PC is not reached through a proxy, which would see the key.
+        if is_this_pc(base_url) {
+            client = client.no_proxy();
+        }
         Self {
             provider,
             base: base_url.trim_end_matches('/').to_string(),
             key: key.to_string(),
-            // No redirects: a key goes only to the address it was entered for.
-            client: Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .build()
-                .expect("static client settings"),
+            client: client.build().expect("static client settings"),
             backoff: Duration::from_secs(1),
         }
     }
@@ -213,6 +226,13 @@ impl Llm {
         }
     }
 
+    /// One short, single attempt, to show that the model answers.
+    pub async fn check(&self, model: &str) -> Result<(), LlmError> {
+        let request = self.request(model, "Reply with the word: ready");
+        let body = self.send(request, TEST_TIMEOUT).await?;
+        text_of(self.provider, &body).map(|_| ())
+    }
+
     /// The model ids the account offers.
     pub async fn models(&self) -> Result<Vec<String>, LlmError> {
         let base = &self.base;
@@ -271,6 +291,15 @@ fn text_of(provider: Provider, body: &Value) -> Result<String, LlmError> {
             .filter_map(|p| p["text"].as_str())
             .collect()
     };
+    let cut_off = match provider {
+        Provider::Gemini => body["candidates"][0]["finishReason"] == "MAX_TOKENS",
+        Provider::Claude => body["stop_reason"] == "max_tokens",
+        Provider::OpenAi => body["status"] == "incomplete",
+        Provider::OpenRouter | Provider::Custom => body["choices"][0]["finish_reason"] == "length",
+    };
+    if cut_off {
+        return Err(LlmError::CutOff);
+    }
     let text = match provider {
         Provider::Gemini => join(&body["candidates"][0]["content"]["parts"], &|p| {
             p["thought"] != true

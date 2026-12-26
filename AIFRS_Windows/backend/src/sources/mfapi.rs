@@ -39,6 +39,11 @@ impl MfApi {
         }
     }
 
+    /// The least time between two requests.
+    pub fn interval(&self) -> Duration {
+        self.interval
+    }
+
     /// Waits for this request's turn.
     async fn pace(&self) {
         let slot = {
