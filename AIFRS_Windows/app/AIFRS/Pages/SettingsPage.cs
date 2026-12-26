@@ -102,6 +102,7 @@ internal sealed partial class SettingsPage : UserControl
         }));
         load.IsEnabled = info.HasKey || choice.Id == "custom";
         panel.Children.Add(Ui.Row(8, model, load));
+        panel.Children.Add(Ui.Muted("Automatic takes the first model your account offers from a short built-in list. The list's order has not been compared by testing."));
 
         ProviderUpdate Update()
         {

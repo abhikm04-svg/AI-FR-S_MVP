@@ -13,9 +13,15 @@ _Updated at every milestone. Newest first._
 | M1 Thin slice green in Windows CI (stub backend, window, setup.exe, install + launch check) | **done** (26 Dec 2026, all CI jobs green) |
 | M2 Data sources, SQLite, ingestion | **done**: NSE, Yahoo, AMFI and mfapi answered a plain client from a Windows runner (live probe, 26 Dec 2026) |
 | M3 Analysis and backtest with parity fixtures | done: goals, screen, backtest, simulation, walk-forward, out-of-sample match Python |
-| M4 Pipeline, API, LLM providers, settings | done in the backend (run pipeline, history, limits, providers, encrypted keys, OpenRouter sign-in, disclaimer in every report); ChatGPT sign-in not built, see below |
-| M5 All screens | written: first run, profile, progress, results with native charts, history, settings, about; installed-app journeys in CI |
-| M6 Full gate and README | in progress: README and data-source terms done |
+| M4 Pipeline, API, LLM providers, settings | done: run pipeline, history, limits, providers, encrypted keys, OpenRouter sign-in, disclaimer in every report. **ChatGPT sign-in is not built** (needs the user, see below) |
+| M5 All screens | done: first run, profile, progress, results with native charts, history, settings, about; driven in the installed app by Windows CI |
+| M6 Full gate and README | done: every CI job green (26 Dec 2026), README, third-party notices, data-source terms recorded |
+
+"Done" means the gate passes against stand-ins for the outside services. Not checked: how the screens
+look, sign-in and AI providers against the real services, and saving a report through the file dialog
+(it writes the same text as "Copy report", which is tested).
+
+The web app's Cancel, Share and Export PDF buttons were disabled placeholders and are not carried over.
 
 ## Architecture
 
@@ -204,6 +210,10 @@ Python app in this repository uses the same sources through `yfinance` and `nsel
 - **Before publishing**: Yahoo's and NSE's terms reportedly forbid automated collection (see "Data
   sources and their terms"). Read them and decide whether to publish, ask permission or use a licensed
   source. Separately, ask a lawyer whether offering the app needs SEBI registration.
+- **Look at the screens.** Layout has not been checked by eye: the development environment cannot
+  download CI's screenshots. They are in the `test-results` artifact of any "AIFRS Windows" run.
+- **Try a real AI provider** with your own key, and the OpenRouter sign-in. Both are tested only against
+  stand-ins.
 - Read the SmartScreen note: `setup.exe` is unsigned, so Windows will warn.
 - "Sign in with ChatGPT" is **not built**. OpenAI's documentation pages are blocked from the development
   environment, and search results give only parts of the flow (PKCE S256, a `127.0.0.1` redirect,
