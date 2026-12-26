@@ -1,5 +1,7 @@
 //! The binary as the app runs it.
 
+mod common;
+
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
@@ -18,13 +20,25 @@ fn data_folder() -> std::path::PathBuf {
     std::env::temp_dir().join(format!("aifrs-test-{}-{n}", std::process::id()))
 }
 
+/// Nothing listens here: most of these tests reach no outside service.
+const NOWHERE: &str = "http://127.0.0.1:9";
+
+fn command(folder: &std::path::Path, sources: &str) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_aifrs-backend"));
+    command
+        .env("AIFRS_TOKEN", TOKEN)
+        .env("AIFRS_DATA_DIR", folder)
+        .env("AIFRS_SOURCES", sources);
+    command
+}
+
 impl Backend {
     fn start() -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_aifrs-backend"))
-            .env("AIFRS_TOKEN", TOKEN)
-            .env("AIFRS_DATA_DIR", data_folder())
-            // Nothing listens here: these tests reach no outside service.
-            .env("AIFRS_SOURCES", "http://127.0.0.1:9")
+        Self::spawn(command(&data_folder(), NOWHERE))
+    }
+
+    fn spawn(mut command: Command) -> Self {
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -122,4 +136,78 @@ fn a_missing_or_short_token_is_refused() {
         assert!(!output.status.success());
         assert!(String::from_utf8_lossy(&output.stderr).contains("AIFRS_TOKEN"));
     }
+}
+
+#[tokio::test]
+async fn a_second_backend_on_the_same_data_leaves_the_first_alone() {
+    let folder = data_folder();
+    let first = Backend::spawn(command(&folder, NOWHERE));
+    let data = rusqlite::Connection::open(folder.join("aifrs.sqlite")).unwrap();
+    data.execute(
+        "INSERT INTO analysis_sessions (id, user_id, goal, user_prefs, status, created_at)
+         VALUES ('s', 'u', 'g', '{}', 'running', '1')",
+        [],
+    )
+    .unwrap();
+
+    let second = command(&folder, NOWHERE)
+        .stdin(Stdio::piped())
+        .output()
+        .unwrap();
+    assert!(!second.status.success());
+    let said = String::from_utf8_lossy(&second.stderr);
+    assert!(said.contains("already running"), "{said}");
+    let status: String = data
+        .query_row("SELECT status FROM analysis_sessions", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(status, "running");
+    drop(first);
+}
+
+#[tokio::test]
+async fn a_service_on_this_pc_is_not_reached_through_a_proxy() {
+    let fake = std::sync::Arc::new(common::fakes::Fake::default());
+    let stand_in = fake.serve().await;
+    // A proxy that only notes what it was asked for.
+    let proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", proxy.local_addr().unwrap());
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let noted = seen.clone();
+    std::thread::spawn(move || {
+        for connection in proxy.incoming().flatten() {
+            let mut line = String::new();
+            let _ = BufReader::new(connection).read_line(&mut line);
+            noted.lock().unwrap().push(line);
+        }
+    });
+    let mut command = command(&data_folder(), &stand_in);
+    command
+        .env("HTTP_PROXY", &address)
+        .env("http_proxy", &address)
+        // Nothing exempts this PC, as where proxy settings do not.
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy");
+    let backend = Backend::spawn(command);
+
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let settings = serde_json::json!({"update": {"id": "custom", "model": "local",
+        "base_url": format!("{stand_in}/llm/custom")}});
+    let put = client
+        .put(format!("{}/api/settings", backend.base))
+        .bearer_auth(TOKEN)
+        .json(&settings);
+    assert_eq!(put.send().await.unwrap().status(), 200);
+    let result: serde_json::Value = client
+        .post(format!("{}/api/settings/test", backend.base))
+        .bearer_auth(TOKEN)
+        .json(&serde_json::json!({"id": "custom"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(result["ok"], true, "{result}");
+    let asked = seen.lock().unwrap().join("");
+    assert!(!asked.contains("/llm/"), "{asked}");
 }

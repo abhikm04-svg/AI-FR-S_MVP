@@ -5,8 +5,8 @@ mod common;
 use aifrs_backend::report::DISCLAIMER;
 use aifrs_backend::secrets::Vault;
 use aifrs_backend::server::{AppState, router};
-use chrono::Utc;
 use common::fakes::{Fake, GOOD_KEY};
+use jiff::Timestamp;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -46,6 +46,10 @@ impl Drop for World {
 
 async fn serve(folder: &std::path::Path, stand_in: &str) -> String {
     let app = aifrs_backend::assemble(folder, Some(stand_in), Box::new(FakeVault)).unwrap();
+    listen(app).await
+}
+
+async fn listen(app: Arc<aifrs_backend::api::App>) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let routes = router(AppState::new(TOKEN, app));
@@ -229,6 +233,13 @@ async fn a_run_without_ai_gives_every_number_and_the_plain_report() {
             .await,
         history
     );
+    // Without funds, whose prices are stored, a chart needs the price service.
+    let mut shares = request();
+    shares["instruments"] = json!(["Stocks"]);
+    shares["risk"] = json!("Aggressive");
+    let detail = w.analyse(shares).await;
+    assert_eq!(detail["status"], "completed", "{detail}");
+    let id = detail["id"].as_str().unwrap();
     w.fake.fail("/yahoo-query2", 500);
     let fourth = serve(&w.folder, &w.stand_in).await;
     let broken = World {
@@ -245,9 +256,9 @@ async fn a_run_without_ai_gives_every_number_and_the_plain_report() {
             None,
         )
         .await;
-    // Funds come from the database; only a portfolio of symbols alone would fail.
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
     assert!(
-        status == StatusCode::OK || status == StatusCode::BAD_GATEWAY,
+        body["detail"].as_str().unwrap().contains("failed"),
         "{body}"
     );
 }
@@ -632,7 +643,98 @@ async fn signing_in_with_openrouter_stores_a_key() {
 async fn a_second_download_is_refused_while_one_runs() {
     let w = world().await;
     let db = aifrs_backend::db::Db::open(&w.folder.join("aifrs.sqlite")).unwrap();
-    db.start_run(Utc::now()).unwrap();
+    db.start_run(Timestamp::now()).unwrap();
     let (status, _) = w.call(Method::POST, "/api/ingestion", None).await;
     assert_eq!(status, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn a_cut_off_answer_gives_the_plain_report() {
+    let w = world().await;
+    w.ingest().await;
+    w.fake.cut_off.store(true, Ordering::Relaxed);
+    for (id, name) in [
+        ("gemini", "Gemini"),
+        ("claude", "Claude"),
+        ("openai", "OpenAI"),
+        ("openrouter", "OpenRouter"),
+    ] {
+        w.settle(json!({"provider": id, "update": {"id": id, "key": GOOD_KEY}}))
+            .await;
+        let detail = w.analyse(request()).await;
+        assert!(
+            report(&detail).contains(&format!("the {name} answer was cut off")),
+            "{}",
+            report(&detail)
+        );
+        assert_eq!(detail["report_source"], "");
+    }
+}
+
+#[tokio::test]
+async fn a_model_that_never_answers_does_not_lose_the_analysis() {
+    let w = world().await;
+    w.ingest().await;
+    let app = aifrs_backend::assemble(&w.folder, Some(&w.stand_in), Box::new(FakeVault)).unwrap();
+    app.engine.set_run_limit(Duration::from_secs(20));
+    let slow = World {
+        base: listen(app).await,
+        folder: PathBuf::from("/nonexistent"),
+        fake: w.fake.clone(),
+        stand_in: w.stand_in.clone(),
+        client: w.client.clone(),
+    };
+    slow.settle(json!({"provider": "claude", "update": {"id": "claude", "key": GOOD_KEY}}))
+        .await;
+    w.fake.hang.store(true, Ordering::Relaxed);
+    let detail = slow.analyse(request()).await;
+    assert_eq!(detail["status"], "completed", "{detail}");
+    assert!(report(&detail).contains("did not answer in time"));
+    assert_disclaimed(&detail);
+}
+
+#[tokio::test]
+async fn the_test_button_asks_once() {
+    let w = world().await;
+    w.settle(json!({"update": {"id": "claude", "key": GOOD_KEY, "model": "m"}}))
+        .await;
+    w.fake.fail("/llm/claude/v1/messages", 503);
+    let result = w.post("/api/settings/test", json!({"id": "claude"})).await;
+    assert_eq!(result["ok"], false);
+    assert_eq!(w.fake.hits("/llm/claude/v1/messages"), 1);
+}
+
+#[tokio::test]
+async fn prices_that_could_not_be_loaded_are_said() {
+    let w = world().await;
+    w.ingest().await;
+    w.fake.fail("/yahoo-query2/v8/finance/chart/TCS", 404);
+    let detail = w.analyse(request()).await;
+    let warnings = detail["goal_assessment"]["warnings"].to_string();
+    assert!(
+        warnings.contains("could not be loaded for 1 of"),
+        "{warnings}"
+    );
+}
+
+#[tokio::test]
+async fn a_result_that_cannot_be_read_is_shown_as_failed() {
+    let w = world().await;
+    let detail = w.analyse(request()).await;
+    let id = detail["id"].as_str().unwrap();
+    rusqlite::Connection::open(w.folder.join("aifrs.sqlite"))
+        .unwrap()
+        .execute(
+            "UPDATE analysis_sessions SET state = '{\"analyzed_metrics\":null}', status = 'completed'",
+            [],
+        )
+        .unwrap();
+    let detail = w.get(&format!("/api/sessions/{id}")).await;
+    assert_eq!(detail["status"], "failed", "{detail}");
+    assert!(
+        detail["error_message"]
+            .as_str()
+            .unwrap()
+            .contains("could not be read")
+    );
 }

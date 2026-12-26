@@ -25,6 +25,7 @@ public sealed class BackendProcess : IAsyncDisposable
         _job = job;
         Client = client;
         Port = port;
+        Exited = process.WaitForExitAsync();
     }
 
     public int Port { get; }
@@ -36,10 +37,14 @@ public sealed class BackendProcess : IAsyncDisposable
 
     public bool HasExited => _process.HasExited;
 
+    /// <summary>Completes when the backend's process has ended, for whatever reason.</summary>
+    public Task Exited { get; }
+
     public static string NewToken() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 
     public static async Task<BackendProcess> StartAsync(
-        string executable, IReadOnlyDictionary<string, string>? environment = null, TimeSpan? timeout = null)
+        string executable, IReadOnlyDictionary<string, string>? environment = null, TimeSpan? timeout = null,
+        EngineLog? log = null)
     {
         var token = NewToken();
         var start = new ProcessStartInfo(executable)
@@ -48,6 +53,7 @@ public sealed class BackendProcess : IAsyncDisposable
             CreateNoWindow = true,
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
+            RedirectStandardError = log is not null,
         };
         // The token goes in the environment: other programs can read a command line.
         start.Environment["AIFRS_TOKEN"] = token;
@@ -67,10 +73,20 @@ public sealed class BackendProcess : IAsyncDisposable
         }
 
         var job = KillOnCloseJob.TryAssign(process);
+        if (log is not null)
+        {
+            process.ErrorDataReceived += (_, line) => log.Write(line.Data);
+            process.BeginErrorReadLine();
+        }
+
         try
         {
             var port = await ReadPortAsync(process, timeout ?? TimeSpan.FromSeconds(30));
-            var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/") };
+            // Never through the PC's proxy, which would be handed the token and any key being saved.
+            var client = new HttpClient(new SocketsHttpHandler { UseProxy = false })
+            {
+                BaseAddress = new Uri($"http://127.0.0.1:{port}/"),
+            };
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
             return new BackendProcess(process, job, client, port);
         }

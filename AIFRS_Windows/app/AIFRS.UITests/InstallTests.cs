@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using AIFRS.Core;
+using FlaUI.Core.Definitions;
 using FlaUI.Core.Tools;
 
 namespace AIFRS.UITests;
@@ -52,6 +53,42 @@ public class InstallTests
         app.Window.Close();
         Assert.True(Retry.WhileFalse(() => app.Application.HasExited, TimeSpan.FromSeconds(30)).Success, "app exited");
         Assert.True(backend.WaitForExit(15_000), "backend exited");
+    }
+
+    [Fact]
+    public void OpeningItAgainKeepsToOneWindowAndOneEngine()
+    {
+        using var app = InstalledApp.Launch();
+        app.WaitForText("BackendStatus", "is running");
+        var backend = Backend();
+
+        var window = app.Window.Patterns.Window.Pattern;
+        window.SetWindowVisualState(WindowVisualState.Maximized);
+
+        using var second = Process.Start(InstalledApp.Executable);
+        Assert.True(second.WaitForExit(30_000), "the second launch ended");
+
+        Assert.False(app.Application.HasExited);
+        Assert.Equal(backend.Id, Backend().Id);
+        Assert.Equal(WindowVisualState.Maximized, window.WindowVisualState.Value);
+    }
+
+    [Fact]
+    public void AnEngineThatStopsIsStartedAgain()
+    {
+        using var app = InstalledApp.Launch();
+        app.WaitForText("BackendStatus", "is running");
+        var first = Backend();
+
+        first.Kill();
+        Assert.True(first.WaitForExit(15_000), "the engine ended");
+
+        Assert.True(
+            Retry.WhileFalse(
+                () => Process.GetProcessesByName(InstalledApp.BackendName).Any(p => p.Id != first.Id),
+                TimeSpan.FromSeconds(30)).Success,
+            "another engine started");
+        app.WaitForText("BackendStatus", "is running");
     }
 
     [Fact]

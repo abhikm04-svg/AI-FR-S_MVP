@@ -95,6 +95,14 @@ pub(crate) async fn get_text(
     what: &str,
 ) -> Result<String, SourceError> {
     let response = request.send().await.map_err(|e| failed(what, &e))?;
+    read_text(response, what).await
+}
+
+/// The body of a reply that reports success.
+pub(crate) async fn read_text(
+    response: reqwest::Response,
+    what: &str,
+) -> Result<String, SourceError> {
     let status = response.status();
     if !status.is_success() {
         return Err(SourceError(format!(

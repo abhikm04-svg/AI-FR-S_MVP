@@ -11,16 +11,20 @@ use crate::pipeline::{analyst, backtester, researcher};
 use crate::report;
 use crate::sessions::RunState;
 use crate::settings::Settings;
-use chrono::{Local, NaiveDate};
+use jiff::civil::Date;
 use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::task::{JoinSet, spawn_blocking};
+use tokio::time::Instant;
 
 const RUN_TIMEOUT: Duration = Duration::from_secs(900);
 const FUNDAMENTALS_CONCURRENCY: usize = 8;
 /// Runs whose prices are kept for the result screen's chart.
 const CACHED_RUNS: usize = 4;
+/// The share of the time left that a model may use.
+const MODEL_SHARE: f64 = 0.9;
 const UNEXPECTED: &str = "The analysis failed unexpectedly. Please try again.";
 const TOO_LONG: &str = "The analysis took too long and was stopped. Please try again.";
 
@@ -30,6 +34,8 @@ pub struct Engine {
     pub settings: Arc<Settings>,
     /// Price series by session, never stored.
     prices: Mutex<Vec<(String, Arc<Prices>)>>,
+    /// How long one analysis may take, in milliseconds.
+    run_limit: AtomicU64,
 }
 
 /// A failure with its message for the person.
@@ -76,7 +82,14 @@ impl Engine {
             market,
             settings,
             prices: Mutex::default(),
+            run_limit: AtomicU64::new(RUN_TIMEOUT.as_millis() as u64),
         }
+    }
+
+    /// Shortens the time an analysis may take (tests).
+    pub fn set_run_limit(&self, limit: Duration) {
+        self.run_limit
+            .store(limit.as_millis() as u64, Ordering::Relaxed);
     }
 
     pub fn cached_prices(&self, session: &str) -> Option<Arc<Prices>> {
@@ -96,9 +109,11 @@ impl Engine {
     pub async fn run(self: Arc<Self>, session: String, prefs: UserPrefs) {
         let engine = self.clone();
         let id = session.clone();
+        let limit = Duration::from_millis(self.run_limit.load(Ordering::Relaxed));
+        let deadline = Instant::now() + limit;
         // Its own task, so that a panic ends this run and not the program.
-        let mut task = tokio::spawn(async move { engine.pipeline(&id, &prefs).await });
-        let error = match tokio::time::timeout(RUN_TIMEOUT, &mut task).await {
+        let mut task = tokio::spawn(async move { engine.pipeline(&id, &prefs, deadline).await });
+        let error = match tokio::time::timeout(limit, &mut task).await {
             Ok(Ok(Ok(()))) => None,
             Ok(Ok(Err(Stop(message)))) => Some(message),
             Ok(Err(_)) => Some(UNEXPECTED.to_string()),
@@ -112,8 +127,13 @@ impl Engine {
         }
     }
 
-    async fn pipeline(&self, session: &str, prefs: &UserPrefs) -> Result<(), Stop> {
-        let today = Local::now().date_naive();
+    async fn pipeline(
+        &self,
+        session: &str,
+        prefs: &UserPrefs,
+        deadline: Instant,
+    ) -> Result<(), Stop> {
+        let today = crate::series::today_local();
         let mut state = RunState {
             node_status: "researching".into(),
             ..RunState::default()
@@ -173,7 +193,7 @@ impl Engine {
         state.node_status = "reporting".into();
         self.db.save_state(session, &state)?;
 
-        let (thesis, by) = self.write_report(&state, prefs, today).await?;
+        let (thesis, by) = self.write_report(&state, prefs, today, deadline).await?;
         state.final_thesis = thesis;
         state.report_source = by;
         state.node_status = "done".into();
@@ -183,7 +203,7 @@ impl Engine {
     async fn research(
         &self,
         prefs: &UserPrefs,
-        today: NaiveDate,
+        today: Date,
     ) -> Result<(Vec<AssetRef>, Prices, Vec<AssetMetrics>, Vec<String>), Stop> {
         let mut warnings = Vec::new();
         if prefs.instruments.iter().any(|i| i == FUNDS) && self.db.active_schemes()?.is_empty() {
@@ -227,6 +247,14 @@ impl Engine {
                 "No price history could be loaded for the selected instruments.".into(),
             ));
         }
+        let missing = tickers.iter().filter(|t| !prices.contains_key(*t)).count();
+        if missing > 0 {
+            warnings.push(format!(
+                "Price history could not be loaded for {missing} of {} instruments, so they \
+                 were not screened.",
+                tickers.len()
+            ));
+        }
         let (universe, prices, metrics) = spawn_blocking(move || {
             let metrics = researcher::universe_metrics(&universe, &prices);
             (universe, prices, metrics)
@@ -265,7 +293,8 @@ impl Engine {
         &self,
         state: &RunState,
         prefs: &UserPrefs,
-        today: NaiveDate,
+        today: Date,
+        deadline: Instant,
     ) -> Result<(String, String), Stop> {
         let (Some(assessment), Some(backtest)) = (&state.goal_assessment, &state.backtest) else {
             return Err(Stop(UNEXPECTED.into()));
@@ -297,9 +326,22 @@ impl Engine {
                 provider.name()
             ));
         }
-        match self.ask(provider, &report::prompt(&facts)).await? {
+        // Some of the time left is kept for writing the plain report instead.
+        let wait = deadline
+            .saturating_duration_since(Instant::now())
+            .mul_f64(MODEL_SHARE);
+        let prompt = report::prompt(&facts);
+        let Ok(answer) = tokio::time::timeout(wait, self.ask(provider, &prompt)).await else {
+            return plain(&format!(
+                "The AI-written commentary was unavailable (the {} service did not answer in \
+                 time), so this report restates the analysis figures without interpretation.",
+                provider.name()
+            ));
+        };
+        match answer? {
             Ok((text, model)) => {
-                if report::advice_wording(&text).is_some() {
+                // A disclaimer of the model's own is replaced, so it is not judged.
+                if report::advice_wording(&report::without_disclaimer(&text)).is_some() {
                     return plain(
                         "The AI-written commentary read as advice, which this app does not give, \
                          so this report restates the analysis figures instead.",

@@ -127,6 +127,10 @@ public class JourneyTests
         Assert.Contains("may charge you", app.ScreenText(), StringComparison.Ordinal);
         app.Press(cancel);
 
+        // A saved key can be taken off this PC again.
+        app.Press("RemoveKey");
+        app.WaitForText("ProviderStatus", "not set up");
+
         app.Press("Nav-about");
         Assert.Equal(Flat(Legal.Disclaimer), Flat(app.Find("FullDisclaimer").Name));
         Check(app, "about");

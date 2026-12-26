@@ -11,7 +11,7 @@ use crate::backtest::portfolio::{self as pf, Prices};
 use crate::model::{AssetMetrics, Mix, OutOfSampleResult};
 use crate::num;
 use crate::series::{Series, add_months, iso};
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 const MAX_STEPS: i32 = 6;
 const MIN_PERIODS: usize = 2;
@@ -26,7 +26,7 @@ type Period = (Series, Option<Series>);
 
 fn one_period(
     assets: &[(&str, Series)],
-    formation: NaiveDate,
+    formation: Date,
     metrics_at: &MetricsAt,
     choose: &Chooser,
     benchmarks: &Benchmarks,

@@ -1,7 +1,9 @@
 //! The SQLite file that holds fund prices, past analyses and settings.
 
 use crate::series::Series;
-use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
+use crate::series::{day_number, from_day_number};
+use jiff::Timestamp;
+use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -81,24 +83,12 @@ impl From<rusqlite::Error> for DbError {
 
 pub type Result<T> = std::result::Result<T, DbError>;
 
-fn epoch() -> NaiveDate {
-    NaiveDate::from_ymd_opt(1970, 1, 1).expect("a date")
-}
-
-fn to_day(date: NaiveDate) -> i64 {
-    (date - epoch()).num_days()
-}
-
-fn to_date(day: i64) -> NaiveDate {
-    epoch() + TimeDelta::days(day)
-}
-
 /// What is already stored for one scheme.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stored {
     pub code: String,
-    pub first: Option<NaiveDate>,
-    pub last: Option<NaiveDate>,
+    pub first: Option<Date>,
+    pub last: Option<Date>,
 }
 
 /// One scheme's new prices and latest facts.
@@ -106,16 +96,16 @@ pub struct Stored {
 pub struct Update {
     pub code: String,
     pub category: Option<String>,
-    pub latest: Option<(NaiveDate, f64)>,
-    pub new: Vec<(NaiveDate, f64)>,
+    pub latest: Option<(Date, f64)>,
+    pub new: Vec<(Date, f64)>,
 }
 
 /// The latest attempt to fetch fund prices.
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct IngestionRun {
     pub id: i64,
-    pub started_at: DateTime<Utc>,
-    pub finished_at: Option<DateTime<Utc>>,
+    pub started_at: Timestamp,
+    pub finished_at: Option<Timestamp>,
     pub status: String,
     pub total: i64,
     pub succeeded: i64,
@@ -129,6 +119,12 @@ pub struct Db {
 
 impl Db {
     pub fn open(path: &Path) -> Result<Self> {
+        // SQLite sets itself up on the first connection of a process, and two
+        // first connections at once race inside it.
+        static OPENING: Mutex<()> = Mutex::new(());
+        let _one_at_a_time = OPENING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         Self::prepare(Connection::open(path)?)
     }
 
@@ -210,8 +206,8 @@ impl Db {
         let rows = query.query_map([], |row| {
             Ok(Stored {
                 code: row.get(0)?,
-                first: row.get::<_, Option<i64>>(1)?.map(to_date),
-                last: row.get::<_, Option<i64>>(2)?.map(to_date),
+                first: row.get::<_, Option<i64>>(1)?.map(from_day_number),
+                last: row.get::<_, Option<i64>>(2)?.map(from_day_number),
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -233,12 +229,12 @@ impl Db {
             )?;
             for scheme in updates {
                 for (date, nav) in &scheme.new {
-                    insert.execute(params![scheme.code, to_day(*date), nav])?;
+                    insert.execute(params![scheme.code, day_number(*date), nav])?;
                 }
                 update.execute(params![
                     scheme.code,
                     scheme.latest.map(|l| l.1),
-                    scheme.latest.map(|l| to_day(l.0)),
+                    scheme.latest.map(|l| day_number(l.0)),
                     scheme.category
                 ])?;
             }
@@ -268,11 +264,7 @@ impl Db {
     }
 
     /// Prices on or after `since` for each code that has any.
-    pub fn nav_series(
-        &self,
-        codes: &[String],
-        since: NaiveDate,
-    ) -> Result<BTreeMap<String, Series>> {
+    pub fn nav_series(&self, codes: &[String], since: Date) -> Result<BTreeMap<String, Series>> {
         let connection = self.lock();
         let mut query = connection.prepare(
             "SELECT day, nav FROM mf_nav_prices WHERE scheme_code = ?1 AND day >= ?2 ORDER BY day",
@@ -280,9 +272,9 @@ impl Db {
         let mut all = BTreeMap::new();
         for code in codes {
             let mut series = Series::default();
-            let mut rows = query.query(params![code, to_day(since)])?;
+            let mut rows = query.query(params![code, day_number(since)])?;
             while let Some(row) = rows.next()? {
-                series.dates.push(to_date(row.get(0)?));
+                series.dates.push(from_day_number(row.get(0)?));
                 series.values.push(row.get(1)?);
             }
             if !series.is_empty() {
@@ -293,11 +285,11 @@ impl Db {
     }
 
     /// Records the start of a run; `None` when one is already going.
-    pub fn start_run(&self, now: DateTime<Utc>) -> Result<Option<i64>> {
+    pub fn start_run(&self, now: Timestamp) -> Result<Option<i64>> {
         let connection = self.lock();
         let added = connection.execute(
             "INSERT OR IGNORE INTO ingestion_runs (started_at, status) VALUES (?1, 'running')",
-            [now.timestamp()],
+            [now.as_second()],
         )?;
         Ok((added == 1).then(|| connection.last_insert_rowid()))
     }
@@ -316,18 +308,18 @@ impl Db {
         Ok(())
     }
 
-    pub fn end_run(&self, id: i64, now: DateTime<Utc>, error: Option<&str>) -> Result<()> {
+    pub fn end_run(&self, id: i64, now: Timestamp, error: Option<&str>) -> Result<()> {
         self.lock().execute(
             "UPDATE ingestion_runs SET finished_at = ?2, error = ?3,
                     status = CASE WHEN ?3 IS NULL THEN 'completed' ELSE 'failed' END
              WHERE id = ?1",
-            params![id, now.timestamp(), error],
+            params![id, now.as_second(), error],
         )?;
         Ok(())
     }
 
     pub fn latest_run(&self) -> Result<Option<IngestionRun>> {
-        let time = |seconds: i64| DateTime::from_timestamp(seconds, 0).unwrap_or_default();
+        let time = |seconds: i64| Timestamp::from_second(seconds).unwrap_or_default();
         Ok(self
             .lock()
             .query_row(
@@ -353,15 +345,16 @@ impl Db {
     /// True when no run in the last day fetched nearly the whole catalogue and
     /// none was attempted in the last hours. A run cut off by closing the app
     /// does not hold the next one back.
-    pub fn needs_ingestion(&self, now: DateTime<Utc>) -> Result<bool> {
-        let age = |hours| (now - TimeDelta::hours(hours)).timestamp();
+    pub fn needs_ingestion(&self, now: Timestamp) -> Result<bool> {
+        let age = |hours: i64| now.as_second().saturating_sub(hours * 3600);
         let fresh: bool = self.lock().query_row(
             "SELECT EXISTS (
                 SELECT 1 FROM ingestion_runs
                 WHERE (status = 'completed' AND started_at > ?1 AND total > 0
                        AND total >= 0.9 * (SELECT count(*) FROM mf_schemes)
                        AND succeeded >= 0.9 * total)
-                   OR (status <> 'interrupted' AND started_at > ?2))",
+                   OR (status <> 'interrupted' AND NOT (status = 'failed' AND total = 0)
+                       AND started_at > ?2))",
             [age(MAX_DATA_AGE_HOURS), age(MIN_RETRY_HOURS)],
             |row| row.get(0),
         )?;

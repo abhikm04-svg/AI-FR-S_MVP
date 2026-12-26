@@ -130,7 +130,7 @@ public class LogicTests
     [Fact]
     public void The_disclaimer_says_what_it_must()
     {
-        foreach (var part in new[] { "not investment advice", "not registered with SEBI", "past performance", "market risks", "SEBI-registered investment adviser" })
+        foreach (var part in new[] { "an AI-generated overview", "not investment advice", "not registered with SEBI", "past performance", "market risks", "SEBI-registered investment adviser" })
         {
             Assert.Contains(part, Legal.Disclaimer, StringComparison.Ordinal);
         }

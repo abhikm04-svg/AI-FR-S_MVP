@@ -78,7 +78,7 @@ public sealed record RelativeStats
     public double InformationRatio { get; init; }
     public double? UpCapture { get; init; }
     public double? DownCapture { get; init; }
-    public double Correlation { get; init; }
+    public double? Correlation { get; init; }
 }
 
 public sealed record CurvePoint(string Date, double Portfolio, double? Benchmark);
@@ -170,7 +170,8 @@ public sealed record PricePoint(string Date, double Value);
 
 public sealed record Progress(string SessionStatus, string? NodeStatus, string? FailedStep, string? ErrorMessage);
 
-public sealed record ProviderInfo(string Id, string Name, string Model, string BaseUrl, bool HasKey, bool Ready);
+public sealed record ProviderInfo(
+    string Id, string Name, string Model, string BaseUrl, bool HasKey, bool Ready, bool KeyTemporary = false);
 
 public sealed record SettingsInfo(string? Provider, List<ProviderInfo> Providers);
 

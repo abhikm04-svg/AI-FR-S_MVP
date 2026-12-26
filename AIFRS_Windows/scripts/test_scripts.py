@@ -43,6 +43,19 @@ class GateTests(unittest.TestCase):
         self.assertEqual(gate.main(["nope"]), 2)
 
 
+class SanitiserTests(unittest.TestCase):
+    def test_linux_instruments_the_c_code_and_reports_leaks(self):
+        env = gate.asan_environment("Linux")
+        self.assertEqual(env["RUSTFLAGS"], "-Zsanitizer=address")
+        self.assertIn("-fsanitize=address", env["CFLAGS"])
+        self.assertEqual(env["ASAN_OPTIONS"], "detect_leaks=1")
+
+    def test_windows_puts_the_runtime_on_the_path(self):
+        env = gate.asan_environment("Windows", Path("runtime"))
+        self.assertTrue(env["PATH"].startswith("runtime"))
+        self.assertNotIn("CFLAGS", env)
+
+
 class DocumentTests(unittest.TestCase):
     def test_the_readme_carries_the_whole_disclaimer(self):
         readme = (gate.ROOT / "README.md").read_text(encoding="utf-8")

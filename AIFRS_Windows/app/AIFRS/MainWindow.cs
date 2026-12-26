@@ -19,9 +19,8 @@ public sealed partial class MainWindow : Window, IShell
     private readonly TextBlock _status = Ui.Muted("Starting the analysis engine…").Id("BackendStatus");
     private readonly Acknowledgement _acknowledgement = new(AppData.Folder());
 
-    private BackendProcess? _backend;
+    private BackendSupervisor? _engine;
     private ApiClient? _api;
-    private bool _closed;
 
     public MainWindow()
     {
@@ -50,7 +49,7 @@ public sealed partial class MainWindow : Window, IShell
         _ = StartBackendAsync();
     }
 
-    public ApiClient Api => _api ?? throw new ApiException("The analysis engine is still starting. Try again in a moment.");
+    public ApiClient Api => _api ?? throw new ApiException($"The analysis engine is not ready. {_status.Text}");
 
     public Window Window => this;
 
@@ -127,37 +126,28 @@ public sealed partial class MainWindow : Window, IShell
         _ => new ProfilePage(this),
     });
 
-    private async Task StartBackendAsync()
+    private Task StartBackendAsync()
     {
-        try
-        {
-            var backend = await BackendProcess.StartAsync(Path.Combine(AppContext.BaseDirectory, "aifrs-backend.exe"));
-            if (_closed)
+        var folder = AppData.Folder();
+        var log = new EngineLog(Path.Combine(folder, "engine.log"));
+        _engine = new BackendSupervisor(
+            () => BackendProcess.StartAsync(Path.Combine(AppContext.BaseDirectory, "aifrs-backend.exe"), log: log),
+            (backend, status) =>
             {
-                await backend.DisposeAsync();
-                return;
-            }
-
-            _backend = backend;
-            using var response = await backend.Client.GetAsync("health");
-            response.EnsureSuccessStatusCode();
-            _api = new ApiClient(backend.Client, AppData.UserId(AppData.Folder()));
-            _status.Text = "The analysis engine is running.";
-        }
-        catch (Exception error) when (error is BackendStartException or HttpRequestException)
-        {
-            _status.Text = error.Message;
-        }
+                _api = backend is null ? null : new ApiClient(backend.Client, AppData.UserId(folder));
+                _status.Text = status;
+                log.Write(status);
+            });
+        return _engine.RunAsync();
     }
 
     private void OnClosed(object sender, WindowEventArgs args)
     {
-        _closed = true;
-        if (_backend is { } backend)
+        if (_engine is { } engine)
         {
-            _backend = null;
+            _engine = null;
             // Off the UI thread, which is waiting here and could not run a continuation.
-            Task.Run(async () => await backend.DisposeAsync()).GetAwaiter().GetResult();
+            Task.Run(async () => await engine.DisposeAsync()).GetAwaiter().GetResult();
         }
     }
 }

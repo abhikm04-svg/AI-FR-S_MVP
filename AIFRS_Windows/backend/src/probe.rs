@@ -5,11 +5,11 @@ use crate::sources::mfapi::{MfApi, REQUESTS_PER_MINUTE};
 use crate::sources::nse::Nse;
 use crate::sources::yahoo::Yahoo;
 use crate::sources::{Endpoints, SourceError, amfi};
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use std::fmt::Write;
 
 /// The report, and whether every source answered.
-pub async fn probe(endpoints: Endpoints, today: NaiveDate) -> (String, bool) {
+pub async fn probe(endpoints: Endpoints, today: Date) -> (String, bool) {
     let mut report = String::new();
     let mut all_ok = true;
     let mut line = |name: &str, result: Result<String, SourceError>| {

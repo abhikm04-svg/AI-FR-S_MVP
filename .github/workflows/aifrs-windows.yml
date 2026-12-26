@@ -32,9 +32,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        stage: [rust, dotnet, scripts]
+        stage: [rust, memory, dotnet, scripts]
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v5
@@ -46,11 +46,38 @@ jobs:
             ~/.cargo/registry
             AIFRS_Windows/backend/target
           key: cargo-${{ matrix.stage }}-${{ runner.os }}-${{ hashFiles('AIFRS_Windows/backend/Cargo.lock') }}
-      - if: matrix.stage == 'rust'
+      # One step for every entry, so that no job shows a skipped step.
+      - name: Tools for this stage
         run: |
-          rustup component add clippy rustfmt llvm-tools-preview
-          cargo install cargo-llvm-cov --locked
+          if ('${{ matrix.stage }}' -eq 'rust') {
+            rustup component add clippy rustfmt llvm-tools-preview
+            cargo install cargo-llvm-cov --locked
+          }
+          if ('${{ matrix.stage }}' -eq 'memory') {
+            rustup toolchain install nightly-2026-12-25 --profile minimal
+          }
       - run: python scripts/gate.py ${{ matrix.stage }}
+        working-directory: AIFRS_Windows
+
+  # Every Rust test under AddressSanitizer with leak detection, SQLite's C code
+  # included, and no dependency with a known vulnerability or warning.
+  safety:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            AIFRS_Windows/backend/target
+          key: cargo-safety-${{ runner.os }}-${{ hashFiles('AIFRS_Windows/backend/Cargo.lock') }}
+      - run: rustup toolchain install nightly-2026-12-25 --profile minimal
+        shell: bash
+      - run: cargo install cargo-audit --locked
+        shell: bash
+      - run: python scripts/gate.py memory audit
+        shell: bash
         working-directory: AIFRS_Windows
 
   # The golden fixtures the Rust code is tested against still come out of the Python code.
@@ -109,12 +136,11 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-  # Asks the real data sources for a little data from a Windows runner. Outside
-  # services can be down or turn a runner away, so this reports but does not gate.
+  # Asks the real data sources for a little data from a Windows runner. It gates
+  # like the rest: if a source is down or turns the runner away, run it again.
   live-probe:
     runs-on: windows-latest
     timeout-minutes: 15
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v5
       - uses: actions/cache@v4

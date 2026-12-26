@@ -2,7 +2,7 @@
 
 use crate::db::{Db, Result};
 use crate::model::{AssetMetrics, BacktestSummary, GoalAssessment, PortfolioPosition, UserPrefs};
-use chrono::Utc;
+use jiff::Timestamp;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
@@ -31,19 +31,30 @@ pub struct Session {
     pub state: Option<RunState>,
 }
 
+const UNREADABLE: &str = "The saved result of this analysis could not be read. Run it again.";
 const COLUMNS: &str = "id, goal, user_prefs, status, error_message, created_at, state";
 
 fn read(row: &rusqlite::Row) -> rusqlite::Result<Session> {
     let state: Option<String> = row.get(6)?;
-    Ok(Session {
+    let mut session = Session {
         id: row.get(0)?,
         goal: row.get(1)?,
         prefs: row.get(2)?,
         status: row.get(3)?,
         error_message: row.get(4)?,
         created_at: row.get(5)?,
-        state: state.and_then(|s| serde_json::from_str(&s).ok()),
-    })
+        state: None,
+    };
+    match state.map(|s| serde_json::from_str(&s)) {
+        Some(Ok(state)) => session.state = Some(state),
+        Some(Err(error)) => {
+            eprintln!("session {}: {error}", session.id);
+            session.status = "failed".into();
+            session.error_message = Some(UNREADABLE.into());
+        }
+        None => {}
+    }
+    Ok(session)
 }
 
 impl Db {
@@ -52,7 +63,13 @@ impl Db {
         self.lock().execute(
             "INSERT INTO analysis_sessions (id, user_id, goal, user_prefs, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![id, user, prefs.goal, json, Utc::now().to_rfc3339()],
+            params![
+                id,
+                user,
+                prefs.goal,
+                json,
+                format!("{:.9}", Timestamp::now())
+            ],
         )?;
         Ok(())
     }

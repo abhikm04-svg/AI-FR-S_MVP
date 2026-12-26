@@ -1,10 +1,11 @@
 //! The NSE lists nselib downloaded: all equities, the NIFTY 500 and, from the
 //! daily bhavcopy, the exchange-traded funds.
 
-use super::{Endpoints, SourceError, get_text};
-use chrono::{Days, NaiveDate};
+use super::{Endpoints, SourceError, failed, read_text};
+use crate::series::add_days;
+use jiff::civil::Date;
 use std::collections::{BTreeMap, BTreeSet};
-use tokio::sync::OnceCell;
+use tokio::sync::Mutex;
 
 /// NSE defines the NIFTY 500 as these four together.
 const NIFTY500_PARTS: [(&str, &str); 4] = [
@@ -13,12 +14,13 @@ const NIFTY500_PARTS: [(&str, &str); 4] = [
     ("old", "ind_niftymidcap150list.csv"),
     ("old", "ind_niftysmallcap250list.csv"),
 ];
-const BHAVCOPY_DAYS: u64 = 5;
+const BHAVCOPY_DAYS: i64 = 5;
 
 pub struct Nse {
     client: reqwest::Client,
     endpoints: Endpoints,
-    cookies: OnceCell<()>,
+    /// Whether the home page has given its cookies.
+    cookies: Mutex<bool>,
 }
 
 impl Nse {
@@ -26,7 +28,17 @@ impl Nse {
         Self {
             client: super::client(),
             endpoints,
-            cookies: OnceCell::new(),
+            cookies: Mutex::new(false),
+        }
+    }
+
+    /// Visits the home page for its cookies, unless they are already had. Best
+    /// effort, as the archives often answer without them.
+    async fn visit(&self, again: bool) {
+        let mut had = self.cookies.lock().await;
+        if again || !*had {
+            let home = self.client.get(&self.endpoints.nse_home).send().await;
+            *had = home.is_ok_and(|r| r.status().is_success());
         }
     }
 
@@ -36,19 +48,21 @@ impl Nse {
         url: String,
         what: &str,
     ) -> Result<Vec<BTreeMap<String, String>>, SourceError> {
-        // Best effort, as the archives often answer without the cookies.
-        self.cookies
-            .get_or_init(|| async {
-                let _ = self.client.get(&self.endpoints.nse_home).send().await;
-            })
-            .await;
-        let request = self
-            .client
-            .get(url)
-            .header("Referer", "https://www.nseindia.com/")
-            .header("Accept", "text/csv,text/plain,*/*")
-            .header("Accept-Language", "en-US,en;q=0.9");
-        parse_csv(&get_text(request, what).await?, what)
+        let request = || {
+            self.client
+                .get(&url)
+                .header("Referer", "https://www.nseindia.com/")
+                .header("Accept", "text/csv,text/plain,*/*")
+                .header("Accept-Language", "en-US,en;q=0.9")
+                .send()
+        };
+        self.visit(false).await;
+        let mut response = request().await.map_err(|e| failed(what, &e))?;
+        if matches!(response.status().as_u16(), 401 | 403) {
+            self.visit(true).await;
+            response = request().await.map_err(|e| failed(what, &e))?;
+        }
+        parse_csv(&read_text(response, what).await?, what)
     }
 
     /// `{symbol: company name}` for every listed equity.
@@ -103,15 +117,15 @@ impl Nse {
     pub async fn etfs(
         &self,
         equities: &BTreeMap<String, String>,
-        today: NaiveDate,
+        today: Date,
     ) -> Result<BTreeSet<String>, SourceError> {
         let mut last_error = SourceError("NSE ETF list failed: no trading day found".into());
         for back in 0..BHAVCOPY_DAYS {
-            let day = today - Days::new(back);
+            let day = add_days(today, -back);
             let url = format!(
                 "{}/products/content/sec_bhavdata_full_{}.csv",
                 self.endpoints.nse_new_archives,
-                day.format("%d%m%Y")
+                day.strftime("%d%m%Y")
             );
             match self.csv(url, "NSE ETF list").await {
                 Ok(rows) => {
@@ -172,6 +186,7 @@ fn title_case(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     #[test]
     fn names_are_cased_as_python_does() {
@@ -187,5 +202,13 @@ mod tests {
         let rows = parse_csv("\u{feff}SYMBOL, SERIES\nINFY, EQ\n", "x").unwrap();
         assert_eq!(rows[0]["SERIES"], "EQ");
         assert_eq!(rows[0]["SYMBOL"], "INFY");
+    }
+
+    proptest! {
+        #[test]
+        fn any_csv_and_any_name_are_taken(bytes in prop::collection::vec(any::<u8>(), 0..300), name in any::<String>()) {
+            let _ = parse_csv(&String::from_utf8_lossy(&bytes), "test");
+            let _ = title_case(&name);
+        }
     }
 }

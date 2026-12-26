@@ -31,7 +31,7 @@ internal sealed partial class SettingsPage : UserControl
         _column.Children.Add(Ui.Muted(ProviderChoice.WhatIsSent));
 
         var current = ProviderChoice.All.FirstOrDefault(c => c.Id == settings.Provider);
-        _column.Children.Add(Ui.Text(current is null ? "Reports are written without AI." : $"Reports are written with {current.Name}.").Id("ProviderStatus"));
+        _column.Children.Add(Ui.Text(ProviderChoice.Status(settings)).Id("ProviderStatus"));
         if (current is not null)
         {
             _column.Children.Add(Ui.Button("Stop using AI", "NoAi", () => _shell.Do(async () => Show(await _shell.Api.ChangeSettings("")))));
@@ -114,7 +114,13 @@ internal sealed partial class SettingsPage : UserControl
                 Key: key.Password.Trim().Length > 0 ? key.Password.Trim() : null);
         }
 
-        panel.Children.Add(Ui.Row(
+        async Task Test()
+        {
+            var result = await _shell.Api.TestProvider(choice.Id);
+            _shell.Say(result.Message, result.Ok ? InfoBarSeverity.Success : InfoBarSeverity.Error);
+        }
+
+        var buttons = Ui.Row(
             8,
             Ui.Button("3. Save and use for reports", "SaveProvider", () => _shell.Do(async () =>
             {
@@ -123,16 +129,40 @@ internal sealed partial class SettingsPage : UserControl
                     return;
                 }
 
+                var entered = Update().Key is not null;
                 var saved = await _shell.Api.ChangeSettings(choice.Id, Update());
                 key.Password = "";
                 Show(saved);
-                _shell.Say("Saved. The key is encrypted for your Windows account.", InfoBarSeverity.Success);
-            }), accent: true),
-            Ui.Button("Test", "TestProvider", () => _shell.Do(async () =>
-            {
+                var now = saved.Providers.First(p => p.Id == choice.Id);
+                var said = ProviderChoice.Saved(entered, now);
+                if (!now.Ready)
+                {
+                    _shell.Say(said, InfoBarSeverity.Warning);
+                    return;
+                }
+
+                _shell.Say(said + " Checking that it answers…", InfoBarSeverity.Informational);
                 var result = await _shell.Api.TestProvider(choice.Id);
-                _shell.Say(result.Message, result.Ok ? InfoBarSeverity.Success : InfoBarSeverity.Error);
-            }))));
+                _shell.Say($"{said} {result.Message}", result.Ok ? InfoBarSeverity.Success : InfoBarSeverity.Error);
+            }), accent: true),
+            // What is in the boxes is saved first, so that it is what gets tested.
+            Ui.Button("Save and test", "TestProvider", () => _shell.Do(async () =>
+            {
+                var saved = await _shell.Api.ChangeSettings(null, Update());
+                key.Password = "";
+                Show(saved);
+                await Test();
+            })));
+        if (info.HasKey)
+        {
+            buttons.Children.Add(Ui.Button("Remove key", "RemoveKey", () => _shell.Do(async () =>
+            {
+                Show(await _shell.Api.ChangeSettings(null, new ProviderUpdate(choice.Id, Key: "")));
+                _shell.Say($"The {choice.Name} key was removed from this PC.", InfoBarSeverity.Success);
+            })));
+        }
+
+        panel.Children.Add(buttons);
         return panel;
     }
 

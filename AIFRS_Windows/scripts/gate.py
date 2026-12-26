@@ -4,6 +4,8 @@ A change is done only when every stage passes. A skipped test fails a stage just
 as a failing test does.
 
   rust    format, lint, tests with a line-coverage floor
+  memory  every Rust test again under AddressSanitizer (nightly Rust)
+  audit   no dependency with a known vulnerability or warning (cargo-audit)
   dotnet  AIFRS.Core tests with a line-coverage floor
   scripts the gate's and the build scripts' own tests
   parity  the parity fixtures are still what the Python backend gives
@@ -28,8 +30,10 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend"
 APP = ROOT / "app"
 
-RUST_LINE_FLOOR = 90
-DOTNET_LINE_FLOOR = 85
+RUST_LINE_FLOOR = 95
+# Pinned, so that a new nightly cannot change what the gate means.
+NIGHTLY = "nightly-2026-12-25"
+DOTNET_LINE_FLOOR = 98
 
 # Ways a test can be switched off without failing.
 SILENCERS = {
@@ -42,10 +46,11 @@ class GateFailure(Exception):
     pass
 
 
-def run(argv: list[str], cwd: Path = ROOT) -> str:
+def run(argv: list[str], cwd: Path = ROOT, env: dict[str, str] | None = None) -> str:
     """Runs a command, prints its output in one piece and returns it."""
     program = shutil.which(argv[0]) or argv[0]
     done = subprocess.run([program, *argv[1:]], cwd=cwd, capture_output=True, text=True,
+                          env=None if env is None else {**os.environ, **env},
                           encoding="utf-8", errors="replace")
     output = done.stdout + done.stderr
     print(f"\n$ {' '.join(argv)}\n{output}", flush=True)
@@ -90,6 +95,43 @@ def rust_stage() -> None:
         ["cargo", "llvm-cov", "--locked", "--fail-under-lines", str(RUST_LINE_FLOOR)], BACKEND))
 
 
+def asan_environment(system: str, runtime: Path | None = None) -> dict[str, str]:
+    """What a sanitised build needs. On Linux the bundled C code (SQLite) is
+    instrumented too and leaks are reported; on Windows the sanitiser's DLL,
+    which comes with Visual Studio, has to be found at run time."""
+    env = {"RUSTFLAGS": "-Zsanitizer=address", "RUSTDOCFLAGS": "-Zsanitizer=address",
+           "CARGO_TARGET_DIR": str(BACKEND / "target" / "asan")}
+    if system == "Linux":
+        env.update(CC="clang", CFLAGS="-fsanitize=address -fno-omit-frame-pointer",
+                   ASAN_OPTIONS="detect_leaks=1")
+    elif runtime is not None:
+        env["PATH"] = f"{runtime}{os.pathsep}{os.environ.get('PATH', '')}"
+    return env
+
+
+def windows_asan_runtime() -> Path:
+    vswhere = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio/Installer/vswhere.exe"
+    install = run([str(vswhere), "-latest", "-property", "installationPath"]).strip().splitlines()[-1]
+    found = sorted(Path(install).glob("VC/Tools/MSVC/*/bin/Hostx64/x64/clang_rt.asan_dynamic-x86_64.dll"))
+    if not found:
+        raise GateFailure("Visual Studio's AddressSanitizer runtime was not found")
+    return found[-1].parent
+
+
+def memory_stage() -> None:
+    system = platform.system()
+    if system not in ("Linux", "Windows"):
+        raise GateFailure(f"the memory stage does not run on {system}")
+    runtime = windows_asan_runtime() if system == "Windows" else None
+    target = "x86_64-pc-windows-msvc" if system == "Windows" else "x86_64-unknown-linux-gnu"
+    check_cargo_output(run(["cargo", f"+{NIGHTLY}", "test", "--locked", "--target", target], BACKEND,
+                           asan_environment(system, runtime)))
+
+
+def audit_stage() -> None:
+    run(["cargo", "audit", "--deny", "warnings"], BACKEND)
+
+
 def dotnet_stage() -> None:
     run(["cargo", "build", "--locked", "--bins", "--examples"], BACKEND)  # the .NET tests start the real backend and fakes
     results = ROOT / "app" / "AIFRS.Core.Tests" / "TestResults"
@@ -124,7 +166,7 @@ def windows_stage() -> None:
         run(["pwsh", "-NoProfile", "-File", str(ROOT / "scripts" / script)])
 
 
-STAGES = {"rust": rust_stage, "dotnet": dotnet_stage, "scripts": scripts_stage,
+STAGES = {"rust": rust_stage, "memory": memory_stage, "audit": audit_stage, "dotnet": dotnet_stage, "scripts": scripts_stage,
           "parity": parity_stage, "windows": windows_stage}
 
 
@@ -151,7 +193,7 @@ def main(argv: list[str]) -> int:
         print(f"Unknown stage(s): {', '.join(unknown)}. Choose from: {', '.join(STAGES)}", file=sys.stderr)
         return 2
 
-    # rust and dotnet share cargo's target folder (cargo locks it); windows rebuilds everything.
+    # rust, memory and dotnet share cargo's target folder (cargo locks it); windows rebuilds everything.
     together = [n for n in names if n != "windows"]
     workers = max(1, min(len(together), (os.cpu_count() or 2) // 2))
     with ThreadPoolExecutor(workers) as pool:

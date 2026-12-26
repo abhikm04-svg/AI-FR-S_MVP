@@ -57,6 +57,7 @@ fn parse(text: &str) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     #[test]
     fn plan_and_option_are_added_to_the_name() {
@@ -83,5 +84,13 @@ mod tests {
             parse("7;a;b;Old Fund;1;x\n8;short"),
             vec![("7".into(), "Old Fund".into())]
         );
+    }
+
+    proptest! {
+        #[test]
+        fn any_catalogue_text_is_taken(text in any::<String>(), rows in "(Scheme Code;|Scheme Name|Plan|[0-9]{0,6};|;|\n| |é){0,60}") {
+            let _ = parse(&text);
+            let _ = parse(&rows);
+        }
     }
 }

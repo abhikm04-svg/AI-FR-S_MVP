@@ -6,8 +6,9 @@ use aifrs_backend::probe::probe;
 use aifrs_backend::secrets::SystemVault;
 use aifrs_backend::server::{AppState, router};
 use aifrs_backend::sources::{Endpoints, stand_in};
+use std::fs::{File, TryLockError};
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 use tokio::net::TcpListener;
@@ -15,11 +16,13 @@ use tokio::net::TcpListener;
 /// Shorter tokens are refused, so a mistake cannot leave the server guessable.
 const MIN_TOKEN_LENGTH: usize = 32;
 const STOP_GRACE: Duration = Duration::from_millis(200);
+const CLAIM_ATTEMPTS: u32 = 50;
+const CLAIM_WAIT: Duration = Duration::from_millis(100);
 
 #[tokio::main]
 async fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("probe") {
-        let today = chrono::Utc::now().date_naive();
+        let today = aifrs_backend::series::today_utc();
         let endpoints = stand_in().map_or_else(Endpoints::live, |b| Endpoints::all_at(&b));
         let (report, all_ok) = probe(endpoints, today).await;
         print!("{report}");
@@ -52,6 +55,28 @@ fn data_folder() -> Result<PathBuf, String> {
         .ok_or_else(|| "no folder for the database".into())
 }
 
+/// Takes the data folder for this process. A second backend on it would mark the
+/// first one's running work as interrupted and double the download rate. A
+/// backend that is still closing gets a moment to let go.
+fn claim(folder: &Path) -> Result<File, String> {
+    let cannot = |e: std::io::Error| format!("cannot use the data folder: {e}");
+    std::fs::create_dir_all(folder).map_err(cannot)?;
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(folder.join("aifrs.lock"))
+        .map_err(cannot)?;
+    for _ in 0..CLAIM_ATTEMPTS {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) => std::thread::sleep(CLAIM_WAIT),
+            Err(TryLockError::Error(e)) => return Err(cannot(e)),
+        }
+    }
+    Err("AIFRS is already running with this data folder".into())
+}
+
 async fn run() -> Result<(), String> {
     let token = std::env::var("AIFRS_TOKEN").unwrap_or_default();
     if token.len() < MIN_TOKEN_LENGTH {
@@ -68,11 +93,10 @@ async fn run() -> Result<(), String> {
         .map_err(|e| format!("no local address: {e}"))?
         .port();
 
-    let app = assemble(
-        &data_folder()?,
-        stand_in().as_deref(),
-        Box::new(SystemVault),
-    )?;
+    let folder = data_folder()?;
+    // Held until the process ends.
+    let _claimed = claim(&folder)?;
+    let app = assemble(&folder, stand_in().as_deref(), Box::new(SystemVault))?;
     let ingestion = app.ingestion.clone();
     tokio::spawn(async move { ingestion.keep_current().await });
     let state = AppState::new(token, app);

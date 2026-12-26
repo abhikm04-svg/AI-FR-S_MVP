@@ -2,15 +2,17 @@
 //! writing only what is not already stored.
 
 use crate::db::{Db, DbError, Stored, Update};
+use crate::series::add_days;
 use crate::sources::mfapi::{History, MfApi};
 use crate::sources::{Endpoints, SourceError, amfi};
-use chrono::{DateTime, Days, NaiveDate, Utc};
+use jiff::Timestamp;
+use jiff::civil::Date;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::task::JoinSet;
 
 /// Ten years: enough to span several market regimes.
-pub const FULL_HISTORY_DAYS: u64 = 3650;
+pub const FULL_HISTORY_DAYS: i64 = 3650;
 const CONCURRENCY: usize = 10;
 /// Schemes written together, so closing the app loses little.
 const WRITE_BATCH: usize = 100;
@@ -61,9 +63,9 @@ pub struct Ingestion {
 
 /// Which published prices are not stored yet: those newer than the newest held,
 /// and any inside the window older than the oldest held.
-fn delta(stored: &Stored, history: &History, today: NaiveDate) -> Update {
-    let cutoff = today - Days::new(FULL_HISTORY_DAYS);
-    let is_new = |date: NaiveDate| match stored.last {
+fn delta(stored: &Stored, history: &History, today: Date) -> Update {
+    let cutoff = add_days(today, -FULL_HISTORY_DAYS);
+    let is_new = |date: Date| match stored.last {
         None => date >= cutoff,
         Some(last) => {
             date > last
@@ -95,15 +97,18 @@ impl Ingestion {
         }
     }
 
-    pub async fn run(&self, now: DateTime<Utc>) -> Result<Summary, IngestError> {
+    pub async fn run(&self, now: Timestamp) -> Result<Summary, IngestError> {
         let id = self.db.start_run(now)?.ok_or(IngestError::AlreadyRunning)?;
-        let result = self.fetch(id, now.date_naive()).await;
+        let result = self
+            .fetch(id, now.to_zoned(jiff::tz::TimeZone::UTC).date())
+            .await;
         let error = result.as_ref().err().map(ToString::to_string);
-        self.db.end_run(id, Utc::now().max(now), error.as_deref())?;
+        self.db
+            .end_run(id, Timestamp::now().max(now), error.as_deref())?;
         result
     }
 
-    async fn fetch(&self, id: i64, today: NaiveDate) -> Result<Summary, IngestError> {
+    async fn fetch(&self, id: i64, today: Date) -> Result<Summary, IngestError> {
         let client = crate::sources::client();
         let catalog = amfi::catalog(&client, &self.endpoints).await?;
         let listed = catalog.len();
@@ -166,8 +171,8 @@ impl Ingestion {
     /// the backend does.
     pub async fn keep_current(&self) {
         loop {
-            match self.db.needs_ingestion(Utc::now()) {
-                Ok(true) => match self.run(Utc::now()).await {
+            match self.db.needs_ingestion(Timestamp::now()) {
+                Ok(true) => match self.run(Timestamp::now()).await {
                     Ok(summary) => eprintln!(
                         "ingestion: {} succeeded, {} failed, {} new prices",
                         summary.succeeded, summary.failed, summary.new_rows
@@ -186,11 +191,11 @@ impl Ingestion {
 mod tests {
     use super::*;
 
-    fn day(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    fn day(y: i16, m: i8, d: i8) -> Date {
+        Date::new(y, m, d).unwrap()
     }
 
-    fn history(dates: &[NaiveDate]) -> History {
+    fn history(dates: &[Date]) -> History {
         History {
             category: None,
             navs: dates.iter().map(|d| (*d, 1.0)).collect(),

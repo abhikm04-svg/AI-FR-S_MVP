@@ -6,16 +6,17 @@ use crate::backtest::metrics::adjust_unit_changes;
 use crate::db::Db;
 use crate::model::AssetRef;
 use crate::series::Series;
+use crate::series::add_days;
 use crate::sources::nse::Nse;
 use crate::sources::yahoo::Yahoo;
 use crate::sources::{Endpoints, SourceError};
-use chrono::{Days, NaiveDate};
+use jiff::civil::Date;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use tokio::task::JoinSet;
 
 const YAHOO_CONCURRENCY: usize = 8;
-const HISTORY_DAYS: u64 = 3650;
+const HISTORY_DAYS: i64 = 3650;
 
 pub const STOCKS: &str = "Stocks";
 pub const FUNDS: &str = "Mutual Funds/ETFs";
@@ -55,7 +56,7 @@ impl Market {
     pub async fn universe(
         &self,
         instruments: &[String],
-        today: NaiveDate,
+        today: Date,
     ) -> Result<Universe, SourceError> {
         let wants = |name: &str| instruments.iter().any(|i| i == name);
         let mut out = Universe::default();
@@ -132,13 +133,13 @@ impl Market {
     pub async fn prices(
         &self,
         tickers: &[String],
-        today: NaiveDate,
+        today: Date,
     ) -> Result<BTreeMap<String, Series>, SourceError> {
         let (schemes, symbols): (Vec<String>, Vec<String>) = tickers
             .iter()
             .cloned()
             .partition(|t| t.bytes().all(|b| b.is_ascii_digit()));
-        let since = today - Days::new(HISTORY_DAYS);
+        let since = add_days(today, -HISTORY_DAYS);
         let mut all = self
             .db
             .nav_series(&schemes, since)
@@ -187,7 +188,7 @@ impl Market {
 
     /// The benchmark series that could be fetched; the policy benchmark
     /// spreads the weight of a missing one over the others.
-    pub async fn benchmarks(&self, today: NaiveDate) -> BTreeMap<String, Series> {
+    pub async fn benchmarks(&self, today: Date) -> BTreeMap<String, Series> {
         let index = [EQUITY_BENCHMARK, GOLD_BENCHMARK].map(String::from);
         let mut all = self.prices(&index, today).await.unwrap_or_default();
         let proxy = [EQUITY_TR_PROXY.to_string()];

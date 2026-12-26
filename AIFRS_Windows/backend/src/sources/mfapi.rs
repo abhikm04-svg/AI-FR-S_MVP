@@ -1,7 +1,7 @@
 //! NAV history per scheme from api.mfapi.in, kept inside its rate limit.
 
 use super::{Endpoints, SourceError, get_text};
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use serde_json::Value;
 use std::time::Duration;
 use tokio::sync::Mutex;
@@ -16,7 +16,7 @@ const ATTEMPTS: u32 = 3;
 pub struct History {
     pub category: Option<String>,
     /// As published, newest first; unreadable entries are left out.
-    pub navs: Vec<(NaiveDate, f64)>,
+    pub navs: Vec<(Date, f64)>,
 }
 
 pub struct MfApi {
@@ -37,6 +37,11 @@ impl MfApi {
             next_slot: Mutex::new(Instant::now()),
             backoff: Duration::from_secs(1),
         }
+    }
+
+    /// The least time between two requests.
+    pub fn interval(&self) -> Duration {
+        self.interval
     }
 
     /// Waits for this request's turn.
@@ -79,7 +84,7 @@ fn parse(body: &str) -> Option<History> {
     let navs = entries
         .iter()
         .filter_map(|entry| {
-            let day = NaiveDate::parse_from_str(entry["date"].as_str()?, "%d-%m-%Y").ok()?;
+            let day = Date::strptime("%d-%m-%Y", entry["date"].as_str()?).ok()?;
             let nav = match &entry["nav"] {
                 Value::String(text) => text.trim().parse().ok()?,
                 other => other.as_f64()?,
@@ -98,6 +103,7 @@ fn parse(body: &str) -> Option<History> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     #[test]
     fn unreadable_entries_are_skipped() {
@@ -111,5 +117,14 @@ mod tests {
             vec![10.5, 11.0]
         );
         assert_eq!(parse("{}"), None);
+    }
+
+    proptest! {
+        #[test]
+        fn any_reply_is_taken(body in any::<String>(), date in "[0-9a-z -]{0,14}", nav in "[0-9.eE+-]{0,30}|NaN|inf") {
+            let _ = parse(&body);
+            let shaped = serde_json::json!({"data": [{"date": date, "nav": nav}], "meta": {"scheme_category": nav}});
+            let _ = parse(&shaped.to_string());
+        }
     }
 }

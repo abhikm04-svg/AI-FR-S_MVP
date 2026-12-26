@@ -1,13 +1,15 @@
 //! A local stand-in for every outside data source, with deterministic answers
 //! and switches that make a source fail.
 
+use aifrs_backend::series::{date_at, day_number, today_utc};
 use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, Datelike, NaiveDate, Weekday};
+use jiff::civil::{Date, Weekday};
 use serde_json::json;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
@@ -22,6 +24,12 @@ pub struct Fake {
     pub reply: Mutex<String>,
     /// The last prompt an AI provider was sent.
     pub prompt: Mutex<String>,
+    /// The cookie NSE's archives ask for; changing it expires the one handed out.
+    pub nse_cookie: Mutex<String>,
+    /// AI providers never answer.
+    pub hang: AtomicBool,
+    /// AI providers stop mid-sentence, out of room.
+    pub cut_off: AtomicBool,
 }
 
 /// The only key the fake providers accept.
@@ -35,6 +43,11 @@ impl Fake {
             .push((prefix.to_string(), status));
     }
 
+    /// Ends every failure switched on with `fail`.
+    pub fn heal(&self) {
+        self.failing.lock().unwrap().clear();
+    }
+
     pub fn hits(&self, prefix: &str) -> usize {
         let hits = self.hits.lock().unwrap();
         hits.iter()
@@ -46,6 +59,7 @@ impl Fake {
     /// Serves on a free loopback port and returns the base address.
     pub async fn serve(self: &Arc<Self>) -> String {
         *self.crumb.lock().unwrap() = "crumb-1".into();
+        *self.nse_cookie.lock().unwrap() = "nsit=1".into();
         *self.reply.lock().unwrap() = "# **Summary**\nThe target mix fits the goal.".into();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -93,9 +107,9 @@ pub const SCHEMES: [(&str, &str, &str, &str); 4] = [
 ];
 
 /// Weekdays up to and including `end`, oldest first.
-pub fn weekdays(end: NaiveDate, count: usize) -> Vec<NaiveDate> {
-    let mut days: Vec<NaiveDate> = std::iter::successors(Some(end), |d| d.pred_opt())
-        .filter(|d| !matches!(d.weekday(), Weekday::Sat | Weekday::Sun))
+pub fn weekdays(end: Date, count: usize) -> Vec<Date> {
+    let mut days: Vec<Date> = std::iter::successors(Some(end), |d| d.yesterday().ok())
+        .filter(|d| !matches!(d.weekday(), Weekday::Saturday | Weekday::Sunday))
         .take(count)
         .collect();
     days.reverse();
@@ -119,8 +133,8 @@ pub fn seed_of(symbol: &str) -> u64 {
 }
 
 /// The last day with data: today, as the engine asks about today.
-pub fn last_day() -> NaiveDate {
-    weekdays(chrono::Utc::now().date_naive(), 1)[0]
+pub fn last_day() -> Date {
+    weekdays(today_utc(), 1)[0]
 }
 
 fn text(body: String) -> Response {
@@ -153,8 +167,17 @@ async fn answer(State(fake): State<Arc<Fake>>, request: Request) -> Response {
         return ai(fake, rest, request).await;
     }
 
+    let nse = fake.nse_cookie.lock().unwrap().clone();
     if path == "/nse-home" {
-        return text(String::new());
+        return ([(header::SET_COOKIE, format!("{nse}; Path=/"))], "").into_response();
+    }
+    let sent = request
+        .headers()
+        .get(header::COOKIE)
+        .and_then(|c| c.to_str().ok())
+        .unwrap_or_default();
+    if path.starts_with("/nse-") && !sent.split("; ").any(|cookie| cookie == nse) {
+        return StatusCode::FORBIDDEN.into_response();
     }
     if last == "EQUITY_L.csv" {
         let mut csv = "SYMBOL,NAME OF COMPANY, SERIES\n".to_string();
@@ -170,8 +193,8 @@ async fn answer(State(fake): State<Arc<Fake>>, request: Request) -> Response {
     }
     if let Some(day) = last.strip_prefix("sec_bhavdata_full_") {
         // Nothing for the weekend or for the days after the data ends.
-        let day = NaiveDate::parse_from_str(day.trim_end_matches(".csv"), "%d%m%Y").unwrap();
-        if day > last_day() || matches!(day.weekday(), Weekday::Sat | Weekday::Sun) {
+        let day = Date::strptime("%d%m%Y", day.trim_end_matches(".csv")).unwrap();
+        if day > last_day() || matches!(day.weekday(), Weekday::Saturday | Weekday::Sunday) {
             return StatusCode::NOT_FOUND.into_response();
         }
         return text(
@@ -206,14 +229,9 @@ async fn answer(State(fake): State<Arc<Fake>>, request: Request) -> Response {
         let days = weekdays(last_day(), 1500);
         let times: Vec<i64> = days
             .iter()
-            .map(|d| d.and_hms_opt(3, 45, 0).unwrap().and_utc().timestamp())
+            .map(|d| day_number(*d) * 86_400 + 3 * 3600 + 45 * 60)
             .collect();
-        assert_eq!(
-            DateTime::from_timestamp(times[0] + 19800, 0)
-                .unwrap()
-                .date_naive(),
-            days[0]
-        );
+        assert_eq!(date_at(times[0] + 19800).unwrap(), days[0]);
         let closes: Vec<f64> = (0..days.len()).map(|i| price(seed_of(last), i)).collect();
         return json_body(json!({"chart": {"result": [{
             "meta": {"gmtoffset": 19800},
@@ -253,7 +271,7 @@ async fn answer(State(fake): State<Arc<Fake>>, request: Request) -> Response {
             .enumerate()
             .rev()
             .map(|(i, d)| {
-                json!({"date": d.format("%d-%m-%Y").to_string(),
+                json!({"date": d.strftime("%d-%m-%Y").to_string(),
                        "nav": format!("{:.4}", price(seed_of(last), i))})
             })
             .collect();
@@ -315,7 +333,21 @@ async fn ai(fake: Arc<Fake>, path: String, request: Request) -> Response {
         _ => &body["messages"][0]["content"],
     };
     *fake.prompt.lock().unwrap() = prompt.as_str().unwrap_or_default().to_string();
+    if fake.hang.load(Ordering::Relaxed) {
+        std::future::pending::<()>().await;
+    }
     let reply = fake.reply.lock().unwrap().clone();
+    if fake.cut_off.load(Ordering::Relaxed) {
+        return json_body(match provider {
+            "gemini" => json!({"candidates": [{"finishReason": "MAX_TOKENS",
+                "content": {"parts": [{"text": reply}]}}]}),
+            "claude" => json!({"stop_reason": "max_tokens",
+                "content": [{"type": "text", "text": reply}]}),
+            "openai" => json!({"status": "incomplete", "output": [
+                {"type": "message", "content": [{"type": "output_text", "text": reply}]}]}),
+            _ => json!({"choices": [{"finish_reason": "length", "message": {"content": reply}}]}),
+        });
+    }
     json_body(match provider {
         "gemini" => json!({"candidates": [{"content": {"parts": [
             {"text": "thinking", "thought": true}, {"text": reply}]}}]}),

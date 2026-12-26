@@ -10,8 +10,8 @@ use crate::backtest::metrics::{clean_prices, drawdowns, score_inputs};
 use crate::backtest::portfolio::Prices;
 use crate::model::{RuleResult, ScreenValidation};
 use crate::num;
-use crate::series::{Series, add_months};
-use chrono::{Days, NaiveDate};
+use crate::series::{Series, add_days, add_months};
+use jiff::civil::Date;
 use std::collections::BTreeMap;
 
 /// A score for each row (NaN or `None` for none), given its group.
@@ -20,7 +20,7 @@ pub type ScoreFn<'a> = dyn Fn(&[BTreeMap<&str, f64>], &[&str]) -> Vec<Option<f64
 const MAX_PERIODS: i32 = 8;
 const TOP_FRACTION: f64 = 0.25;
 const MIN_GROUP_SIZE: usize = 6;
-const SLACK: Days = Days::new(10);
+const SLACK_DAYS: i64 = 10;
 
 fn sharpe_score(rows: &[BTreeMap<&str, f64>], groups: &[&str]) -> Vec<Option<f64>> {
     let weights = BTreeMap::from([("sharpe_hist".to_string(), 1.0)]);
@@ -48,13 +48,15 @@ struct Candidate<'a> {
 }
 
 /// Each asset's metrics from the year before `formation`, and what happened after.
-fn snapshot<'a>(assets: &[(&Series, &'a str)], formation: NaiveDate) -> Vec<Candidate<'a>> {
+fn snapshot<'a>(assets: &[(&Series, &'a str)], formation: Date) -> Vec<Candidate<'a>> {
     let lookback = add_months(formation, -12);
     let exit = add_months(formation, 12);
     assets
         .iter()
         .filter_map(|(close, group)| {
-            if close.first_date()? > lookback + SLACK || close.last_date()? < exit - SLACK {
+            if close.first_date()? > add_days(lookback, SLACK_DAYS)
+                || close.last_date()? < add_days(exit, -SLACK_DAYS)
+            {
                 return None;
             }
             let inputs = score_inputs(&close.between(Some(lookback), Some(formation)))?;

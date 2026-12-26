@@ -5,7 +5,7 @@ use crate::analysis::scoring::g;
 use crate::model::{
     AssetMetrics, BacktestSummary, GoalAssessment, PortfolioPosition, Risk, UserPrefs,
 };
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use regex::Regex;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -25,7 +25,7 @@ pub struct Facts<'a> {
     pub assessment: &'a GoalAssessment,
     pub portfolio: &'a [PortfolioPosition],
     pub backtest: &'a BacktestSummary,
-    pub date: NaiveDate,
+    pub date: Date,
 }
 
 fn profile_line(facts: &Facts) -> String {
@@ -41,8 +41,8 @@ fn profile_line(facts: &Facts) -> String {
     )
 }
 
-fn date_line(date: NaiveDate) -> String {
-    format!("**Date:** {}", date.format("%B %d, %Y"))
+fn date_line(date: Date) -> String {
+    format!("**Date:** {}", date.strftime("%B %d, %Y"))
 }
 
 /// Drops absent values, so the model is not told about them.
@@ -231,13 +231,65 @@ static ADVICE: LazyLock<Regex> = LazyLock::new(|| {
     .expect("a valid pattern")
 });
 
-/// The first words in `text` that read as advice, a price target or a promise.
-pub fn advice_wording(text: &str) -> Option<&str> {
-    ADVICE.find(text).map(|found| found.as_str())
+/// The only ways of denying a phrase that are accepted, each ending right before
+/// it, so a "no" or "not" about something else excuses nothing. A list such as
+/// "a buy, sell or" may come between. Anything doubtful counts as advice: the
+/// cost is only the plain report.
+static DENIAL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?ix)
+        (?:
+            (?:\bnot|n['’]t|\bneither)\s+(?:a|an|any)
+          | \b(?:is|are)\s+not
+          | \bno
+          | \bwithout(?:\s+any)?
+          | \bnothing\s+(?:here|in\s+this\s+(?:report|summary|overview))\s+is\s+(?:a|an)
+          | (?:\bnot|n['’]t|\bnever|\bcannot
+              |\bno\s+(?:strategy|investment|fund|mix|portfolio|product|security|instrument
+                        |report|summary|overview)(?:\s+here)?)
+            \s+(?:offers?|gives?|promises?|provides?|contains?|makes?|includes?|issues?)
+            (?:\s+(?:a|an|any))?
+        )
+        \s+
+        (?:
+            (?:strong\s+)?(?:buy|sell|hold|price\s+targets?|target\s+prices?)
+            (?:\s+(?:rating|call|recommendation)s?)?
+            (?:\s*[,/]\s*(?:(?:or|nor)\s+)?|\s+(?:or|nor)\s+)
+            (?:(?:a|an)\s+)?
+        )*
+        $
+        ",
+    )
+    .expect("a valid pattern")
+});
+
+/// Whether the phrase at `start` is being denied, as in "gives no price targets".
+/// A phrase with its own subject ("we recommend") is never taken as denied.
+fn denied(text: &str, start: usize, phrase: &str) -> bool {
+    let first = phrase.split_whitespace().next().unwrap_or_default();
+    if ["we", "i", "you", "investor", "investors"]
+        .iter()
+        .any(|subject| first.eq_ignore_ascii_case(subject))
+    {
+        return false;
+    }
+    // "Is this not a strong buy?" denies nothing.
+    let asked = text[start..]
+        .find(['.', '!', '?', '\n'])
+        .is_some_and(|end| text[start + end..].starts_with('?'));
+    !asked && DENIAL.is_match(&text[..start])
 }
 
-/// Removes any disclaimer the text carries and appends ours.
-pub fn with_disclaimer(text: &str) -> String {
+/// The first words in `text` that read as advice, a price target or a promise.
+pub fn advice_wording(text: &str) -> Option<&str> {
+    ADVICE
+        .find_iter(text)
+        .find(|found| !denied(text, found.start(), found.as_str()))
+        .map(|found| found.as_str())
+}
+
+/// The text without any disclaimer section of its own.
+pub fn without_disclaimer(text: &str) -> String {
     let mut kept = Vec::new();
     let mut inside = false;
     for line in text.lines() {
@@ -251,7 +303,12 @@ pub fn with_disclaimer(text: &str) -> String {
             kept.push(line);
         }
     }
-    let body = kept.join("\n");
+    kept.join("\n")
+}
+
+/// Removes any disclaimer the text carries and appends ours.
+pub fn with_disclaimer(text: &str) -> String {
+    let body = without_disclaimer(text);
     let body = body.trim_end().trim_end_matches("---").trim_end();
     format!(
         "{body}\n\n---\n\n{DISCLAIMER_HEADING}\n{}\n",
@@ -315,5 +372,39 @@ mod tests {
             assert!(!DISCLAIMER.contains(claim), "{claim}");
         }
         assert!(SHORT_NOTICE.contains("Not investment advice"));
+    }
+
+    #[test]
+    fn denying_advice_is_not_advice() {
+        for text in [
+            "This summary is not a buy, sell or hold recommendation.",
+            "It gives no price targets.",
+            "No strategy here offers guaranteed returns.",
+            "Nothing here is a strong buy or a target price",
+            "This isn't a buy call.",
+            "We do not offer guaranteed returns.",
+            "This is neither a buy call nor a sell call.",
+            "These are not guaranteed returns.",
+        ] {
+            assert_eq!(advice_wording(text), None, "{text}");
+        }
+        for text in [
+            "Without doubt, a strong buy",
+            "Not only a strong buy",
+            "No fees. Our price target is higher",
+            "This is not investment advice, but it is a strong buy",
+            "No question: we recommend this fund",
+            "With no lock-in, this fund is a strong buy.",
+            "You cannot go wrong with the guaranteed returns of this mix.",
+            "This fund is not risky and gives guaranteed returns.",
+            "The mix is not aggressive, and staying invested is recommended.",
+            "No other mix here offers such guaranteed returns.",
+            "This is not merely a strong buy.",
+            "This is not just a strong buy.",
+            "Is this not a strong buy?",
+            "It gives no price targets. Guaranteed returns await.",
+        ] {
+            assert!(advice_wording(text).is_some(), "{text}");
+        }
     }
 }

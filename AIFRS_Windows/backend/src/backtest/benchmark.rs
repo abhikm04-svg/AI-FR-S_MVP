@@ -9,7 +9,7 @@ use crate::backtest::metrics::{clean_prices, elapsed_years};
 use crate::model::Mix;
 use crate::num;
 use crate::series::{Frame, Series, add_months, days_between, outer_join};
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use std::collections::BTreeMap;
 
 pub const EQUITY_BENCHMARK: &str = "^NSEI";
@@ -109,7 +109,8 @@ pub struct BenchmarkStats {
     pub information_ratio: f64,
     pub up_capture: Option<f64>,
     pub down_capture: Option<f64>,
-    pub correlation: f64,
+    /// None when the holding never moves.
+    pub correlation: Option<f64>,
 }
 
 fn forward_fill(column: &mut [Option<f64>]) {
@@ -195,7 +196,7 @@ pub fn benchmark_relative(
         information_ratio,
         up_capture: capture(|r| r > 0.0),
         down_capture: capture(|r| r < 0.0),
-        correlation: num::correlation(&asset, &bench),
+        correlation: Some(num::correlation(&asset, &bench)).filter(|c| c.is_finite()),
     })
 }
 
@@ -237,7 +238,7 @@ pub fn rebalanced_curve(frame: &Frame, weights: &[f64]) -> Series {
     }
 }
 
-fn accrual(window: &[NaiveDate], rate: f64) -> Vec<Option<f64>> {
+fn accrual(window: &[Date], rate: f64) -> Vec<Option<f64>> {
     window
         .iter()
         .map(|d| Some(100.0 * (1.0 + rate).powf(days_between(window[0], *d) as f64 / 365.0)))
@@ -246,7 +247,7 @@ fn accrual(window: &[NaiveDate], rate: f64) -> Vec<Option<f64>> {
 
 /// `series` on the dates of `window`: the last known value, carried over at most
 /// `MAX_GAP` of the window's dates.
-fn reindex_forward(series: &Series, window: &[NaiveDate]) -> Vec<Option<f64>> {
+fn reindex_forward(series: &Series, window: &[Date]) -> Vec<Option<f64>> {
     let mut source = None;
     let mut filled = 0;
     window
@@ -274,7 +275,7 @@ fn reindex_forward(series: &Series, window: &[NaiveDate]) -> Vec<Option<f64>> {
 pub fn policy_benchmark(
     mix: &Mix,
     benchmarks: &Benchmarks,
-    window: &[NaiveDate],
+    window: &[Date],
     risk_free: f64,
 ) -> Option<Series> {
     if window.len() < MIN_ALIGNED_OBSERVATIONS {
@@ -305,4 +306,27 @@ pub fn policy_benchmark(
         return None;
     }
     Some(rebalanced_curve(&frame, &weights))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::series::from_day_number;
+
+    #[test]
+    fn a_holding_that_never_moves_has_no_correlation() {
+        let series = |value: fn(i64) -> f64| {
+            Series::from_points(
+                (0..300)
+                    .map(|i| (from_day_number(19_000 + i), value(i)))
+                    .collect(),
+            )
+        };
+        let flat = series(|_| 100.0);
+        let moving = series(|i| 100.0 + (i % 7) as f64);
+        let stats = benchmark_relative(&flat, &moving, 0.06).unwrap();
+        // Stored as NaN it would read back as nothing, and the run with it.
+        assert_eq!(stats.correlation, None);
+        assert_eq!(stats.beta, 0.0);
+    }
 }
