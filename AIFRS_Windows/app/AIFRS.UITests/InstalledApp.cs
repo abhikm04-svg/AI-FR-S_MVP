@@ -41,6 +41,33 @@ internal sealed class InstalledApp : IDisposable
         return new InstalledApp(Application.Launch(Executable));
     }
 
+    public bool Has(string automationId) =>
+        Window.FindFirstDescendant(by => by.ByAutomationId(automationId)) is not null;
+
+    /// <summary>Presses a button, a navigation item or a dialog's button.</summary>
+    public void Press(AutomationElement element)
+    {
+        Assert.True(Retry.WhileFalse(() => element.IsEnabled, Patience).Success, $"'{element.Name}' is enabled");
+        if (element.Patterns.Invoke.PatternOrDefault is { } invoke)
+        {
+            invoke.Invoke();
+        }
+        else
+        {
+            element.Click();
+        }
+    }
+
+    public void Press(string automationId) => Press(Find(automationId));
+
+    public AutomationElement Named(string name) =>
+        Retry.WhileNull(() => Window.FindFirstDescendant(by => by.ByName(name)), Patience).Result
+        ?? throw new InvalidOperationException($"Nothing is named '{name}'.");
+
+    /// <summary>Every piece of text now on the screen.</summary>
+    public string ScreenText() => string.Join(
+        "\n", Window.FindAllDescendants().Select(e => e.Properties.Name.ValueOrDefault ?? ""));
+
     public AutomationElement Find(string automationId) =>
         Retry.WhileNull(
             () => Window.FindFirstDescendant(by => by.ByAutomationId(automationId)),

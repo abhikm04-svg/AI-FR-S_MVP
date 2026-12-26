@@ -1,16 +1,14 @@
 using System.Diagnostics;
 
-namespace AIFRS.Core.Tests;
+namespace AIFRS.TestSupport;
 
 /// <summary>The stand-in for every outside service (backend/examples/fakes.rs).</summary>
 public sealed class FakeServices : IDisposable
 {
     private readonly Process _process;
 
-    public FakeServices()
+    public FakeServices(string path)
     {
-        var name = OperatingSystem.IsWindows() ? "fakes.exe" : "fakes";
-        var path = Path.Combine(Path.GetDirectoryName(TestBackend.Path)!, "examples", name);
         _process = Process.Start(new ProcessStartInfo(path)
         {
             UseShellExecute = false,
@@ -36,38 +34,5 @@ public sealed class FakeServices : IDisposable
         }
 
         _process.Dispose();
-    }
-}
-
-/// <summary>A real backend with its own data folder, talking only to the fakes.</summary>
-public sealed class Engine : IAsyncLifetime
-{
-    private readonly FakeServices _fakes = new();
-    private BackendProcess _backend = null!;
-
-    public string Folder { get; } = Directory.CreateTempSubdirectory("aifrs-engine-").FullName;
-
-    public ApiClient Api { get; private set; } = null!;
-
-    public async Task InitializeAsync()
-    {
-        _backend = await BackendProcess.StartAsync(TestBackend.Path, new Dictionary<string, string>
-        {
-            ["AIFRS_DATA_DIR"] = Folder,
-            ["AIFRS_SOURCES"] = _fakes.Address,
-        });
-        Api = new ApiClient(_backend.Client, AppData.UserId(Folder));
-        // Mutual funds are screened from the local database, which the first ingestion fills.
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(120));
-        while ((await Api.Ingestion()).Run?.Status != "completed")
-        {
-            await Task.Delay(100, limit.Token);
-        }
-    }
-
-    public async Task DisposeAsync()
-    {
-        await _backend.DisposeAsync();
-        _fakes.Dispose();
     }
 }

@@ -1,0 +1,124 @@
+using System.Diagnostics;
+using AIFRS.Core;
+using AIFRS.TestSupport;
+using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Input;
+using FlaUI.Core.Tools;
+
+namespace AIFRS.UITests;
+
+/// <summary>A person's way through the installed app, with stand-ins for every outside service.</summary>
+public class JourneyTests
+{
+    private static readonly string[] AdviserWords =
+        ["Recommended portfolio", "Top Recommendations", "Client Profile", "Senior Investment Strategist"];
+
+    private static string Fakes =>
+        Environment.GetEnvironmentVariable("AIFRS_FAKES_EXE")
+        ?? throw new InvalidOperationException("Set AIFRS_FAKES_EXE to the built fakes example.");
+
+    private static string Flat(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    /// <summary>What every screen must have, whatever it shows.</summary>
+    private static string Check(InstalledApp app, string screenshot)
+    {
+        InstalledApp.Screenshot(screenshot);
+        Assert.Contains(Flat(Legal.ShortNotice), Flat(app.Find("ShortNotice").Name), StringComparison.Ordinal);
+        var text = app.ScreenText();
+        Assert.All(AdviserWords, w => Assert.DoesNotContain(w, text, StringComparison.OrdinalIgnoreCase));
+        return Flat(text);
+    }
+
+    private static string Clipboard()
+    {
+        using var shell = Process.Start(new ProcessStartInfo("powershell", "-NoProfile -Command \"[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard -Raw\"")
+        {
+            RedirectStandardOutput = true,
+            UseShellExecute = false,
+            StandardOutputEncoding = System.Text.Encoding.UTF8,
+        })!;
+        var text = shell.StandardOutput.ReadToEnd();
+        shell.WaitForExit();
+        return text;
+    }
+
+    private static void RunAnalysis(InstalledApp app)
+    {
+        app.Press("Nav-profile");
+        app.Press("Submit");
+        Assert.True(
+            Retry.WhileFalse(() => app.Has("CopyReport"), TimeSpan.FromMinutes(3)).Success,
+            "the report appeared: " + app.ScreenText());
+    }
+
+    private static void CopyHasTheDisclaimer(InstalledApp app)
+    {
+        app.Press("CopyReport");
+        app.Named("Report copied, with its disclaimer.");
+        Assert.EndsWith(Flat(Legal.Disclaimer), Flat(Clipboard()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheDisclaimerIsAcknowledgedOnceBeforeAnythingElse()
+    {
+        IsolatedData.Fresh(IsolatedData.Nowhere);
+        using (var app = InstalledApp.Launch())
+        {
+            var text = Check(app, "first-run");
+            Assert.Contains(Flat(Legal.Disclaimer), text, StringComparison.Ordinal);
+            Assert.False(app.Has("Nav-profile"), "nothing else can be opened yet");
+            app.Press("Acknowledge");
+            app.Find("Submit");
+            Check(app, "profile");
+            app.Window.Close();
+            Assert.True(Retry.WhileFalse(() => app.Application.HasExited, TimeSpan.FromSeconds(30)).Success);
+        }
+
+        using var again = InstalledApp.Launch();
+        again.Find("Submit");
+        Assert.False(again.Has("Acknowledge"), "not asked twice");
+    }
+
+    [Fact]
+    public void AnalysisHistoryAndAboutWithoutAndWithAI()
+    {
+        using var fakes = new FakeServices(Fakes);
+        IsolatedData.Fresh(fakes.Address);
+        using var app = InstalledApp.Launch();
+        app.Press("Acknowledge");
+        app.WaitForText("BackendStatus", "is running");
+
+        RunAnalysis(app);
+        var report = Check(app, "results-without-ai");
+        Assert.Contains(Flat(Legal.Disclaimer), report, StringComparison.Ordinal);
+        Assert.Contains("Model portfolio", report, StringComparison.Ordinal);
+        Assert.Contains("Highest-scoring in this screen", report, StringComparison.Ordinal);
+        CopyHasTheDisclaimer(app);
+
+        // A key of the person's own: a warning about charges comes first.
+        app.Press("Nav-settings");
+        app.Find("Provider").AsComboBox().Select("Gemini");
+        Assert.Contains("may charge you", app.Find("ChargeWarning").Name, StringComparison.Ordinal);
+        app.Find("ApiKey").Focus();
+        Keyboard.Type("test-key-123");
+        app.Press("SaveProvider");
+        app.Press(app.Named("Use it"));
+        app.WaitForText("ProviderStatus", "Gemini");
+        Assert.DoesNotContain("test-key-123", app.ScreenText(), StringComparison.Ordinal);
+        Check(app, "settings");
+
+        RunAnalysis(app);
+        var written = Check(app, "results-with-ai");
+        Assert.Contains("The model mix fits the goal.", written, StringComparison.Ordinal);
+        Assert.Contains(Flat(Legal.Disclaimer), written, StringComparison.Ordinal);
+        CopyHasTheDisclaimer(app);
+
+        app.Press("Nav-history");
+        app.Named("Past runs");
+        Check(app, "history");
+
+        app.Press("Nav-about");
+        Assert.Equal(Flat(Legal.Disclaimer), Flat(app.Find("FullDisclaimer").Name));
+        Check(app, "about");
+    }
+}

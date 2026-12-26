@@ -13,6 +13,7 @@ if (-not (Test-Path (Join-Path $installed 'AIFRS.exe'))) { throw 'AIFRS.exe was 
 
 $env:AIFRS_APP = Join-Path $installed 'AIFRS.exe'
 $env:AIFRS_SCREENSHOTS = $results
+$env:AIFRS_FAKES_EXE = Join-Path $root 'backend\target\release\examples\fakes.exe'
 try {
     dotnet test (Join-Path $root 'app\AIFRS.UITests\AIFRS.UITests.csproj') -c Release `
         --logger "trx;LogFileName=ui.trx" --logger "console;verbosity=normal" --results-directory $results

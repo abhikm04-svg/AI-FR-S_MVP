@@ -8,6 +8,7 @@ if (Test-Path (Join-Path $root 'dist')) { Remove-Item -Recurse -Force (Join-Path
 
 Push-Location (Join-Path $root 'backend')
 cargo build --release --locked
+cargo build --release --locked --example fakes
 Pop-Location
 
 dotnet publish (Join-Path $root 'app\AIFRS\AIFRS.csproj') -c Release -o $app

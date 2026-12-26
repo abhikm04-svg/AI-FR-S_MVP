@@ -15,6 +15,9 @@
     <ProjectReference Include="../AIFRS.Core/AIFRS.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../AIFRS.Core.Tests/FakeServices.cs" Link="FakeServices.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>
