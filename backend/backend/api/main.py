@@ -61,6 +61,7 @@ async def lifespan(app: FastAPI):
     await apply_migrations(settings.database_url)
     pool = await create_pool(settings.database_url)
     app.state.background_tasks = set()
+    app.state.run_start_lock = asyncio.Lock()
 
     interrupted = await sessions_repo.fail_interrupted_sessions(pool)
     if interrupted:

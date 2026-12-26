@@ -218,30 +218,33 @@ async def start_run(
         raise HTTPException(status_code=409, detail="This analysis has already been started")
 
     background_tasks: set = request.app.state.background_tasks
-    if len(background_tasks) >= MAX_CONCURRENT_RUNS:
-        raise HTTPException(
-            status_code=503,
-            detail="The server is busy with other analyses. Please try again in a few minutes.",
-            headers={"Retry-After": "60"},
-        )
-    if await sessions_repo.count_running(pool, user_id) >= MAX_RUNS_PER_USER:
-        raise HTTPException(
-            status_code=429, detail="You already have analyses running. Wait for one to finish."
-        )
+    # One start at a time: the limit checks and the claim wait on the database,
+    # so a burst of requests would otherwise all pass before any of them counted.
+    async with request.app.state.run_start_lock:
+        if len(background_tasks) >= MAX_CONCURRENT_RUNS:
+            raise HTTPException(
+                status_code=503,
+                detail="The server is busy with other analyses. Please try again in a few minutes.",
+                headers={"Retry-After": "60"},
+            )
+        if await sessions_repo.count_running(pool, user_id) >= MAX_RUNS_PER_USER:
+            raise HTTPException(
+                status_code=429, detail="You already have analyses running. Wait for one to finish."
+            )
 
-    claimed = await sessions_repo.claim_run(pool, session_id, user_id)
-    if claimed is None:
-        raise HTTPException(status_code=409, detail="This analysis has already been started")
+        claimed = await sessions_repo.claim_run(pool, session_id, user_id)
+        if claimed is None:
+            raise HTTPException(status_code=409, detail="This analysis has already been started")
 
-    user_prefs = UserPrefs.model_validate_json(claimed["user_prefs"])
+        user_prefs = UserPrefs.model_validate_json(claimed["user_prefs"])
 
-    # Detached task, not awaited here -- this is what makes "close the
-    # browser, come back later" work. Keep a strong reference on app.state
-    # so it isn't garbage-collected mid-run (a real asyncio gotcha for
-    # fire-and-forget tasks).
-    task = asyncio.create_task(_run_graph(graph, pool, session_id, claimed["thread_id"], user_prefs))
-    background_tasks.add(task)
-    task.add_done_callback(background_tasks.discard)
+        # Detached task, not awaited here -- this is what makes "close the
+        # browser, come back later" work. Keep a strong reference on app.state
+        # so it isn't garbage-collected mid-run (a real asyncio gotcha for
+        # fire-and-forget tasks).
+        task = asyncio.create_task(_run_graph(graph, pool, session_id, claimed["thread_id"], user_prefs))
+        background_tasks.add(task)
+        task.add_done_callback(background_tasks.discard)
 
     return {"status": "started"}
 
