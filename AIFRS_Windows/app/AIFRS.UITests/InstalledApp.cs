@@ -65,6 +65,13 @@ internal sealed class InstalledApp : IDisposable
 
     public void Press(string automationId) => Press(Find(automationId));
 
+    /// <summary>What is drawn at a point on the screen, for a failure's message.</summary>
+    public string Under(System.Drawing.Point point)
+    {
+        var element = _automation.FromPoint(point);
+        return $"{element.Properties.ControlType.ValueOrDefault} '{element.Properties.Name.ValueOrDefault}' {element.Properties.AutomationId.ValueOrDefault}";
+    }
+
     public AutomationElement Named(string name) =>
         Retry.WhileNull(() => Window.FindFirstDescendant(by => by.ByName(name)), Patience).Result
         ?? throw new InvalidOperationException($"Nothing is named '{name}'.");

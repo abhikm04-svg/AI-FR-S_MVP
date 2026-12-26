@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using AIFRS.Core;
 using AIFRS.TestSupport;
 using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Definitions;
 using FlaUI.Core.Input;
 using FlaUI.Core.Tools;
 
@@ -137,6 +138,11 @@ public class JourneyTests
         Check(app, "about");
     }
 
+    private const uint MouseMoved = 0x0001;
+
+    [DllImport("user32.dll", EntryPoint = "mouse_event")]
+    private static extern void MouseEvent(uint flags, int dx, int dy, uint data, IntPtr extra);
+
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool OpenClipboard(IntPtr owner);
@@ -165,7 +171,7 @@ public class JourneyTests
     }
 
     [Fact]
-    public void TheClipboardInUseIsSaidAndTheChartCanBeRead()
+    public void TheClipboardInUseIsSaidAndTheAppStays()
     {
         using var fakes = new FakeServices(Fakes);
         IsolatedData.Fresh(fakes.Address);
@@ -189,9 +195,21 @@ public class JourneyTests
         }
 
         Assert.False(app.Application.HasExited);
+    }
 
+    [Fact]
+    public void TheChartCanBeReadUnderThePointer()
+    {
+        using var fakes = new FakeServices(Fakes);
+        IsolatedData.Fresh(fakes.Address);
+        using var app = InstalledApp.Launch();
+        app.Press("Acknowledge");
+        app.WaitForText("BackendStatus", "is running");
+        RunAnalysis(app);
+
+        app.Window.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Maximized);
+        app.Window.SetForeground();
         PointAtTheChart(app);
-        InstalledApp.Screenshot("chart-read-out");
     }
 
     /// <summary>Scrolls until the line under the first chart is in the window, with room for the
@@ -216,15 +234,25 @@ public class JourneyTests
 
         Thread.Sleep(500);
         var at = app.Find("ChartReadOut").BoundingRectangle;
+        var target = new System.Drawing.Point(at.Left + (at.Width / 2), at.Top - 60);
         var read = Retry.WhileFalse(
             () =>
             {
-                Mouse.MoveTo(at.Left + 300, at.Top - 80);
-                Mouse.MoveBy(20, 5);
+                // Moving the cursor alone sends the window no pointer input; these moves do.
+                Mouse.Position = target;
+                for (var step = 0; step < 6; step++)
+                {
+                    MouseEvent(MouseMoved, step % 2 == 0 ? 12 : -12, 0, 0, IntPtr.Zero);
+                    Thread.Sleep(50);
+                }
+
                 return app.Find("ChartReadOut").Name.Contains("Illustrative portfolio:", StringComparison.Ordinal);
             },
             TimeSpan.FromSeconds(30)).Success;
-        Assert.True(read, $"the chart was read: line at {at}, page at {view}, window at {app.Window.BoundingRectangle}");
+        InstalledApp.Screenshot("chart-read-out");
+        Assert.True(
+            read,
+            $"the chart was read: line at {at}, page at {view}, window at {app.Window.BoundingRectangle}, under the pointer: {app.Under(target)}");
     }
 
     [Fact]
