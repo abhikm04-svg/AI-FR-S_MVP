@@ -76,8 +76,10 @@ internal sealed class InstalledApp : IDisposable
 
     public void WaitForText(string automationId, string expected)
     {
-        var found = Retry.WhileFalse(() => Find(automationId).Name.Contains(expected), Patience).Success;
-        Assert.True(found, $"'{automationId}' says '{Find(automationId).Name}', not '{expected}'.");
+        // An element with no text yet has no name at all.
+        string Says() => Find(automationId).Properties.Name.ValueOrDefault ?? "";
+        var found = Retry.WhileFalse(() => Says().Contains(expected), Patience).Success;
+        Assert.True(found, $"'{automationId}' says '{Says()}', not '{expected}'.");
     }
 
     /// <summary>Saved next to the test results, and uploaded by CI when a test fails.</summary>
