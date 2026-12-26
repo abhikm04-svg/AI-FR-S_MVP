@@ -173,6 +173,7 @@ fn title_case(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     #[test]
     fn names_are_cased_as_python_does() {
@@ -188,5 +189,13 @@ mod tests {
         let rows = parse_csv("\u{feff}SYMBOL, SERIES\nINFY, EQ\n", "x").unwrap();
         assert_eq!(rows[0]["SERIES"], "EQ");
         assert_eq!(rows[0]["SYMBOL"], "INFY");
+    }
+
+    proptest! {
+        #[test]
+        fn any_csv_and_any_name_are_taken(bytes in prop::collection::vec(any::<u8>(), 0..300), name in any::<String>()) {
+            let _ = parse_csv(&String::from_utf8_lossy(&bytes), "test");
+            let _ = title_case(&name);
+        }
     }
 }

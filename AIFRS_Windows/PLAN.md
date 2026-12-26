@@ -186,7 +186,27 @@ Python app in this repository uses the same sources through `yfinance` and `nsel
   journeys against a test backend with fake outside services; upload `setup.exe`.
 - A skipped or ignored test fails the gate.
 - Live probes of NSE, Yahoo, mfapi and AMFI run in CI as their own job, because they depend on other
-  people's servers (the Python gate keeps its `live` stage separate for the same reason).
+  people's servers (the Python gate keeps its `live` stage separate for the same reason). It must pass
+  like any other; if a source was down, run it again.
+
+## Memory and crash safety (added 26 Dec 2026)
+
+| Risk | What guards it |
+|---|---|
+| Memory errors | `unsafe` is refused by the compiler settings everywhere except the DPAPI calls in `secrets.rs`; each block there does one thing and says why |
+| Errors in that code or in SQLite's C | The `memory` stage runs every Rust test under AddressSanitizer: on Linux with SQLite instrumented and leaks reported, on Windows for the DPAPI calls |
+| Panics on bad data | Property tests feed random and malformed input to every parser and to the whole screen-to-backtest path |
+| Silent arithmetic errors | Overflow checks stay on in release builds; a run that panics fails alone and the program carries on |
+| Vulnerable or abandoned libraries | The `audit` stage fails on any `cargo audit` finding (it led to replacing `chrono` with `jiff`) |
+
+No test can show that there are no errors at all; these narrow where one could hide.
+
+ThreadSanitizer was run once. It found a real start-up race in SQLite when two first connections open
+together, now prevented. Its remaining reports were inside `tokio`, where it appears not to follow a
+hand-over through the operating system's event queue; gating on it would need suppressions, so it is not a
+stage. Safe Rust already rules out data races in this program's own code.
+
+The live probe of the data sources now gates like every other job.
 
 ## Risks
 
@@ -200,7 +220,8 @@ Python app in this repository uses the same sources through `yfinance` and `nsel
 
 ## Working notes
 
-- Branch: `aifrs-windows` (as the user asked). Nothing is merged to `main` and no Release is published.
+- Branch: `aifrs-windows`. Finished work merges into `develop` (the user's instruction, 26 Dec 2026), not
+  `main`. No Release is published.
 - The gate is `python scripts/gate.py` (in `AIFRS_Windows/`); the `windows` stage runs in CI.
 - Coverage floors: Rust 90% of lines, `AIFRS.Core` 85%. The Windows job object is excluded from the .NET
   figure and checked by the installed-app test that kills the app.

@@ -218,6 +218,7 @@ fn shape_fundamentals(summary: &Value, quote: &Value) -> BTreeMap<&'static str, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
     use serde_json::json;
 
     #[test]
@@ -237,5 +238,18 @@ mod tests {
     fn missing_facts_are_marked_not_available() {
         let facts = shape_fundamentals(&Value::Null, &Value::Null);
         assert!(facts.values().all(|v| v == "N/A"));
+    }
+
+    proptest! {
+        #[test]
+        fn any_numbers_in_a_reply_are_taken(time in any::<i64>(), offset in any::<i64>(), value in any::<f64>(), word in any::<String>()) {
+            let chart = json!({"chart": {"result": [{"meta": {"gmtoffset": offset}, "timestamp": [time, word],
+                "indicators": {"quote": [{"close": [value, word]}]}}]}});
+            let _ = parse_chart(&chart);
+            let _ = parse_chart(&json!(word));
+            let facts = json!({"quoteSummary": {"result": [{"m": {"marketCap": value, "returnOnEquity": {"raw": word}}}]}});
+            let _ = shape_fundamentals(&facts, &json!({"quoteResponse": {"result": [{"trailingPE": value}]}}));
+            let _ = grouped(value);
+        }
     }
 }

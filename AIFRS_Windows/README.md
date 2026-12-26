@@ -55,6 +55,7 @@ cd AIFRS_Windows
 python scripts/gate.py          # every stage this system can run
 ```
 
-`rust` needs `cargo-llvm-cov`; `parity` needs `pip install -r ../backend/requirements.txt`; `windows`
+`rust` needs `cargo-llvm-cov`; `memory` needs the nightly toolchain named in `scripts/gate.py` (and, on Linux,
+`clang`); `audit` needs `cargo-audit`; `parity` needs `pip install -r ../backend/requirements.txt`; `windows`
 (installer and app) needs Windows. The Rust code and `AIFRS.Core` also build and test on Linux. No test
 may fail or be skipped. Design, decisions and status are in [PLAN.md](PLAN.md).

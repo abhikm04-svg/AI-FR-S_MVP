@@ -21,7 +21,9 @@ impl Vault for SystemVault {
     }
 }
 
+// The only unsafe code in the program: calls into Windows (DPAPI).
 #[cfg(windows)]
+#[allow(unsafe_code)]
 mod dpapi {
     use super::{SystemVault, Vault};
     use windows_sys::Win32::Foundation::LocalFree;
@@ -41,22 +43,24 @@ mod dpapi {
     /// # Safety
     /// `out` must be what a successful DPAPI call filled in.
     unsafe fn take(out: CRYPT_INTEGER_BLOB) -> Vec<u8> {
-        // SAFETY: the call gives a buffer of cbData bytes that we must free.
-        unsafe {
-            let bytes = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
-            LocalFree(out.pbData.cast());
-            bytes
+        if out.pbData.is_null() {
+            return Vec::new();
         }
+        // SAFETY: the pointer is not null and the call said it holds cbData bytes.
+        let bytes = unsafe { std::slice::from_raw_parts(out.pbData, out.cbData as usize) }.to_vec();
+        // SAFETY: the system allocated the buffer for us to free, once.
+        unsafe { LocalFree(out.pbData.cast()) };
+        bytes
     }
 
     impl Vault for SystemVault {
         fn protect(&self, plain: &[u8]) -> Option<Vec<u8>> {
             let input = blob(plain);
             let mut out = blob(&[]);
-            // SAFETY: the input outlives the call, which only reads it, and
-            // every optional argument is null.
-            unsafe {
-                let ok = CryptProtectData(
+            // SAFETY: the input outlives the call, which only reads it, every
+            // optional argument is null, and `out` is ours to be written.
+            let ok = unsafe {
+                CryptProtectData(
                     &input,
                     std::ptr::null(),
                     std::ptr::null(),
@@ -64,17 +68,18 @@ mod dpapi {
                     std::ptr::null(),
                     CRYPTPROTECT_UI_FORBIDDEN,
                     &mut out,
-                );
-                (ok != 0).then(|| take(out))
-            }
+                )
+            };
+            // SAFETY: the call succeeded, so it filled `out`.
+            (ok != 0).then(|| unsafe { take(out) })
         }
 
         fn unprotect(&self, sealed: &[u8]) -> Option<Vec<u8>> {
             let input = blob(sealed);
             let mut out = blob(&[]);
-            // SAFETY: as for protect.
-            unsafe {
-                let ok = CryptUnprotectData(
+            // SAFETY: as for protect; no description is asked for.
+            let ok = unsafe {
+                CryptUnprotectData(
                     &input,
                     std::ptr::null_mut(),
                     std::ptr::null(),
@@ -82,9 +87,10 @@ mod dpapi {
                     std::ptr::null(),
                     CRYPTPROTECT_UI_FORBIDDEN,
                     &mut out,
-                );
-                (ok != 0).then(|| take(out))
-            }
+                )
+            };
+            // SAFETY: the call succeeded, so it filled `out`.
+            (ok != 0).then(|| unsafe { take(out) })
         }
     }
 }
@@ -99,5 +105,10 @@ mod tests {
         assert!(!sealed.windows(5).any(|w| w == b"a key"));
         assert_eq!(SystemVault.unprotect(&sealed).unwrap(), b"a key");
         assert_eq!(SystemVault.unprotect(b"not sealed"), None);
+        for size in [0, 1, 4096, 1 << 20] {
+            let plain = vec![7_u8; size];
+            let sealed = SystemVault.protect(&plain).unwrap();
+            assert_eq!(SystemVault.unprotect(&sealed).unwrap(), plain);
+        }
     }
 }

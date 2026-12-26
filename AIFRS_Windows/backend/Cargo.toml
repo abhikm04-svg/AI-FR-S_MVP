@@ -29,3 +29,17 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Securit
 lto = true
 codegen-units = 1
 strip = true
+# An arithmetic overflow stops the run it is in; it never passes a wrong number on.
+overflow-checks = true
+
+[dev-dependencies]
+proptest = "1"
+
+# Unsafe code is refused everywhere but the one module that calls Windows.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"

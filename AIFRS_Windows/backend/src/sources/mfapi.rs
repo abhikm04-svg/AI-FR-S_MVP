@@ -98,6 +98,7 @@ fn parse(body: &str) -> Option<History> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     #[test]
     fn unreadable_entries_are_skipped() {
@@ -111,5 +112,14 @@ mod tests {
             vec![10.5, 11.0]
         );
         assert_eq!(parse("{}"), None);
+    }
+
+    proptest! {
+        #[test]
+        fn any_reply_is_taken(body in any::<String>(), date in "[0-9a-z -]{0,14}", nav in "[0-9.eE+-]{0,30}|NaN|inf") {
+            let _ = parse(&body);
+            let shaped = serde_json::json!({"data": [{"date": date, "nav": nav}], "meta": {"scheme_category": nav}});
+            let _ = parse(&shaped.to_string());
+        }
     }
 }

@@ -119,6 +119,12 @@ pub struct Db {
 
 impl Db {
     pub fn open(path: &Path) -> Result<Self> {
+        // SQLite sets itself up on the first connection of a process, and two
+        // first connections at once race inside it.
+        static OPENING: Mutex<()> = Mutex::new(());
+        let _one_at_a_time = OPENING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         Self::prepare(Connection::open(path)?)
     }
 
