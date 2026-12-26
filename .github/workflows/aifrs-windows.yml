@@ -46,12 +46,16 @@ jobs:
             ~/.cargo/registry
             AIFRS_Windows/backend/target
           key: cargo-${{ matrix.stage }}-${{ runner.os }}-${{ hashFiles('AIFRS_Windows/backend/Cargo.lock') }}
-      - if: matrix.stage == 'rust'
+      # One step for every entry, so that no job shows a skipped step.
+      - name: Tools for this stage
         run: |
-          rustup component add clippy rustfmt llvm-tools-preview
-          cargo install cargo-llvm-cov --locked
-      - if: matrix.stage == 'memory'
-        run: rustup toolchain install nightly-2026-12-25 --profile minimal
+          if ('${{ matrix.stage }}' -eq 'rust') {
+            rustup component add clippy rustfmt llvm-tools-preview
+            cargo install cargo-llvm-cov --locked
+          }
+          if ('${{ matrix.stage }}' -eq 'memory') {
+            rustup toolchain install nightly-2026-12-25 --profile minimal
+          }
       - run: python scripts/gate.py ${{ matrix.stage }}
         working-directory: AIFRS_Windows
 
