@@ -36,6 +36,14 @@ pub struct Endpoints {
     pub mfapi: String,
 }
 
+/// The stand-in for every outside service named by `AIFRS_SOURCES`, used by
+/// tests. Only an address on this PC is accepted.
+pub fn stand_in() -> Option<String> {
+    std::env::var("AIFRS_SOURCES")
+        .ok()
+        .filter(|base| base.starts_with("http://127.0.0.1:"))
+}
+
 impl Endpoints {
     pub fn live() -> Self {
         Self {
@@ -47,15 +55,6 @@ impl Endpoints {
             yahoo_query2: "https://query2.finance.yahoo.com".into(),
             amfi: "https://www.amfiindia.com".into(),
             mfapi: "https://api.mfapi.in".into(),
-        }
-    }
-
-    /// The real services, unless `AIFRS_SOURCES` names a stand-in (used by
-    /// tests). Nothing secret is ever sent to them.
-    pub fn from_environment() -> Self {
-        match std::env::var("AIFRS_SOURCES") {
-            Ok(base) if base.starts_with("http://127.0.0.1:") => Self::all_at(&base),
-            _ => Self::live(),
         }
     }
 

@@ -1,5 +1,6 @@
 //! The loopback HTTP server: every request needs the per-launch token.
 
+use crate::api::App;
 use axum::extract::{Request, State};
 use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
@@ -16,13 +17,15 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub struct AppState {
     pub token: Arc<str>,
     pub stop: Arc<Notify>,
+    pub app: Arc<App>,
 }
 
 impl AppState {
-    pub fn new(token: impl Into<Arc<str>>) -> Self {
+    pub fn new(token: impl Into<Arc<str>>, app: Arc<App>) -> Self {
         Self {
             token: token.into(),
             stop: Arc::new(Notify::new()),
+            app,
         }
     }
 }
@@ -31,6 +34,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/shutdown", post(shutdown))
+        .merge(crate::api::routes())
         .fallback(|| async { error(StatusCode::NOT_FOUND, "Not found") })
         .layer(middleware::from_fn_with_state(state.clone(), require_token))
         .with_state(state)

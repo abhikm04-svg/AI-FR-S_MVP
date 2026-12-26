@@ -1,10 +1,13 @@
 //! Started by AIFRS.exe: serves on a free loopback port and exits when the app
 //! asks or when the app's end of stdin closes.
 
+use aifrs_backend::assemble;
 use aifrs_backend::probe::probe;
+use aifrs_backend::secrets::SystemVault;
 use aifrs_backend::server::{AppState, router};
-use aifrs_backend::sources::Endpoints;
+use aifrs_backend::sources::{Endpoints, stand_in};
 use std::io::Write;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 use tokio::net::TcpListener;
@@ -17,7 +20,8 @@ const STOP_GRACE: Duration = Duration::from_millis(200);
 async fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("probe") {
         let today = chrono::Utc::now().date_naive();
-        let (report, all_ok) = probe(Endpoints::from_environment(), today).await;
+        let endpoints = stand_in().map_or_else(Endpoints::live, |b| Endpoints::all_at(&b));
+        let (report, all_ok) = probe(endpoints, today).await;
         print!("{report}");
         return if all_ok {
             ExitCode::SUCCESS
@@ -32,6 +36,20 @@ async fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// `AIFRS_DATA_DIR`, else the per-user application data folder.
+fn data_folder() -> Result<PathBuf, String> {
+    let set = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
+    if let Some(folder) = set("AIFRS_DATA_DIR") {
+        return Ok(folder.into());
+    }
+    if let Some(local) = set("LOCALAPPDATA") {
+        return Ok(PathBuf::from(local).join("AIFRS"));
+    }
+    set("HOME")
+        .map(|home| PathBuf::from(home).join(".aifrs"))
+        .ok_or_else(|| "no folder for the database".into())
 }
 
 async fn run() -> Result<(), String> {
@@ -50,7 +68,14 @@ async fn run() -> Result<(), String> {
         .map_err(|e| format!("no local address: {e}"))?
         .port();
 
-    let state = AppState::new(token);
+    let app = assemble(
+        &data_folder()?,
+        stand_in().as_deref(),
+        Box::new(SystemVault),
+    )?;
+    let ingestion = app.ingestion.clone();
+    tokio::spawn(async move { ingestion.keep_current().await });
+    let state = AppState::new(token, app);
     let stop = state.stop.clone();
 
     // The app holds our stdin open; end of file means it is gone. A plain thread,

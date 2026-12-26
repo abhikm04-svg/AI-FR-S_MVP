@@ -11,9 +11,9 @@ _Updated at every milestone. Newest first._
 |---|---|
 | M0 Plan | done |
 | M1 Thin slice green in Windows CI (stub backend, window, setup.exe, install + launch check) | **done** (26 Dec 2026, all CI jobs green) |
-| M2 Data sources, SQLite, ingestion | not started |
+| M2 Data sources, SQLite, ingestion | **done**: NSE, Yahoo, AMFI and mfapi answered a plain client from a Windows runner (live probe, 26 Dec 2026) |
 | M3 Analysis and backtest with parity fixtures | done: goals, screen, backtest, simulation, walk-forward, out-of-sample match Python |
-| M4 Pipeline, API, LLM providers, settings | not started |
+| M4 Pipeline, API, LLM providers, settings | done in the backend (run pipeline, history, limits, providers, encrypted keys, OpenRouter sign-in, disclaimer in every report); ChatGPT sign-in not built, see below |
 | M5 All screens | not started |
 | M6 Full gate and README | not started |
 
@@ -54,6 +54,10 @@ SQLite in `%LOCALAPPDATA%\AIFRS`: `mf_schemes`, `mf_nav_prices`, `analysis_sessi
 state as JSON, replacing the LangGraph Postgres checkpointer), `ingestion_runs`, `settings`.
 
 ### API keys
+
+Anthropic's docs were read directly; the other vendors' doc sites are blocked in the development
+environment, so their formats follow the official SDK packages and are tested against fakes, not yet
+against the live services.
 
 One key per provider, encrypted with Windows DPAPI (current user) before it is written to the
 database. Never written in plain text, never logged, never returned by the API (only `has_key`).
@@ -107,7 +111,7 @@ provider/model/key panel.
 3. **Automatic (recommended)** model choice from a short list, limited to what the connected account
    offers, with manual override. No model is claimed best beyond what was tested; without real keys
    the ranking is marked untested.
-4. **Sign in with ChatGPT**: first establish desktop/loopback support, open-source registration and
+4. **Sign in with ChatGPT** (not built yet, see "Needs the user"): first establish desktop/loopback support, open-source registration and
    model selection from OpenAI's documentation. Registration and terms are the user's to do. The
    button stays out of the released UI until it really works.
 5. With no AI connected the app still gives its numbers and the basic report.
@@ -173,12 +177,20 @@ registration is a question for a lawyer, not for this code.
 ## Needs the user
 
 - Read the SmartScreen note: `setup.exe` is unsigned, so Windows will warn.
-- Test "Sign in with ChatGPT" with a real account before its button is released (M4).
+- "Sign in with ChatGPT" is **not built**. OpenAI's documentation pages are blocked from the development
+  environment, and search results give only parts of the flow (PKCE S256, a `127.0.0.1` redirect,
+  `client_id=dynamic_agent_client` on first use). Code written from fragments could not be verified, so
+  none was. To add it: allow `developers.openai.com` for the development session, then test with a real
+  ChatGPT account.
 
 ## Deliberate differences from the web app
 
 - SQLite instead of Postgres; no Docker.
 - The report provider is chosen in the app; no `.env` file or `GEMINI_API_KEY` variable.
 - LLM timeout is 180 s (was 90 s), since current reasoning models can take longer.
+- A dividend yield is shown from Yahoo's fraction. The Python code multiplies Yahoo's percentage by 100
+  again, showing 0.49% as 49%.
+- AI text that reads as advice (a buy/sell/hold call, a price target, a promised return) is discarded and
+  the plain report used instead.
 - Where the Python code's order of equal-ranked items was arbitrary (sets, unstable sorts), the Rust
   order is deterministic.

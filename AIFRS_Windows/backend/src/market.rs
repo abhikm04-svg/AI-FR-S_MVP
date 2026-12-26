@@ -197,9 +197,21 @@ impl Market {
 
     /// Supporting context only: a failure gives no facts, not a failed run.
     pub async fn fundamentals(&self, ticker: &str) -> BTreeMap<&'static str, String> {
-        if ticker.bytes().all(|b| b.is_ascii_digit()) {
-            return BTreeMap::new();
+        self.fundamentals_task(ticker.to_string()).await
+    }
+
+    /// The same as a future of its own, to run several at once.
+    pub fn fundamentals_task(
+        &self,
+        ticker: String,
+    ) -> impl Future<Output = BTreeMap<&'static str, String>> + Send + use<> {
+        let yahoo = self.yahoo.clone();
+        async move {
+            // Yahoo has nothing for AMFI scheme codes.
+            if ticker.bytes().all(|b| b.is_ascii_digit()) {
+                return BTreeMap::new();
+            }
+            yahoo.fundamentals(&ticker).await.unwrap_or_default()
         }
-        self.yahoo.fundamentals(ticker).await.unwrap_or_default()
     }
 }

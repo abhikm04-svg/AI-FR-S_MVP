@@ -10,7 +10,7 @@ use aifrs_backend::sources::Endpoints;
 use aifrs_backend::sources::mfapi::MfApi;
 use aifrs_backend::sources::nse::Nse;
 use aifrs_backend::sources::yahoo::Yahoo;
-use chrono::{NaiveDate, TimeDelta, Utc};
+use chrono::{TimeDelta, Utc};
 use common::fakes::{Fake, SCHEMES, last_day};
 use std::sync::Arc;
 use std::time::Duration;
@@ -280,7 +280,7 @@ async fn an_empty_or_partial_nse_answer_is_an_error() {
     let nse = Nse::new(w.endpoints.clone());
     let names = nse.equities().await.unwrap();
     // A week after the data ends there is no bhavcopy.
-    let later = NaiveDate::from_ymd_opt(2026, 7, 20).unwrap();
+    let later = last_day() + TimeDelta::days(20);
     assert!(nse.etfs(&names, later).await.is_err());
     w.fake
         .fail("/nse-archives/content/indices/ind_niftymidcap150list", 404);

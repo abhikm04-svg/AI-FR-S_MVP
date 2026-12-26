@@ -11,10 +11,20 @@ struct Backend {
     base: String,
 }
 
+/// A data folder of its own, so no test touches the real one.
+fn data_folder() -> std::path::PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    std::env::temp_dir().join(format!("aifrs-test-{}-{n}", std::process::id()))
+}
+
 impl Backend {
     fn start() -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_aifrs-backend"))
             .env("AIFRS_TOKEN", TOKEN)
+            .env("AIFRS_DATA_DIR", data_folder())
+            // Nothing listens here: these tests reach no outside service.
+            .env("AIFRS_SOURCES", "http://127.0.0.1:9")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()

@@ -39,9 +39,28 @@ CREATE TABLE IF NOT EXISTS ingestion_runs (
     failed      INTEGER NOT NULL DEFAULT 0,
     error       TEXT
 );
+CREATE TABLE IF NOT EXISTS analysis_sessions (
+    id            TEXT PRIMARY KEY,
+    user_id       TEXT NOT NULL,
+    goal          TEXT NOT NULL,
+    user_prefs    TEXT NOT NULL,
+    status        TEXT NOT NULL DEFAULT 'pending'
+                  CHECK (status IN ('pending', 'running', 'completed', 'failed')),
+    error_message TEXT,
+    state         TEXT,
+    created_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sessions_by_user ON analysis_sessions (user_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS settings (
+    name  TEXT PRIMARY KEY,
+    value BLOB NOT NULL
+);
 CREATE UNIQUE INDEX IF NOT EXISTS one_running_ingestion
     ON ingestion_runs (status) WHERE status = 'running';
 ";
+
+const INTERRUPTED: &str =
+    "Run was interrupted because the app was closed. Please start a new analysis.";
 
 #[derive(Debug)]
 pub struct DbError(pub String);
@@ -129,16 +148,39 @@ impl Db {
             "UPDATE ingestion_runs SET status = 'interrupted' WHERE status = 'running'",
             [],
         )?;
+        connection.execute(
+            "UPDATE analysis_sessions SET status = 'failed', error_message = ?1
+             WHERE status = 'running'",
+            [INTERRUPTED],
+        )?;
         Ok(Self {
             connection: Mutex::new(connection),
         })
     }
 
-    fn lock(&self) -> MutexGuard<'_, Connection> {
+    pub(crate) fn lock(&self) -> MutexGuard<'_, Connection> {
         // A panic while holding the lock rolls its transaction back.
         self.connection
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub fn setting(&self, name: &str) -> Result<Option<Vec<u8>>> {
+        Ok(self
+            .lock()
+            .query_row("SELECT value FROM settings WHERE name = ?1", [name], |r| {
+                r.get(0)
+            })
+            .optional()?)
+    }
+
+    pub fn set_setting(&self, name: &str, value: &[u8]) -> Result<()> {
+        self.lock().execute(
+            "INSERT INTO settings (name, value) VALUES (?1, ?2)
+             ON CONFLICT (name) DO UPDATE SET value = excluded.value",
+            params![name, value],
+        )?;
+        Ok(())
     }
 
     /// Adds schemes and renames known ones.
