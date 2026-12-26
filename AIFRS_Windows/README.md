@@ -5,7 +5,7 @@ portfolio, backtests it and writes a report. It runs on your own PC. Free and op
 
 ## Disclaimer
 
-AIFRS produces an automatically generated, AI-assisted overview for information and education only. It is not investment advice, a research report or a recommendation to buy, sell or hold any security under the regulations of the Securities and Exchange Board of India (SEBI). AIFRS and its contributors are not registered with SEBI as investment advisers or research analysts. AIFRS does not know your full financial situation. AI output and market data can be wrong, incomplete or out of date. Scores, illustrative portfolios, backtests and simulations are hypothetical, and past performance does not guarantee future results. Investments in securities are subject to market risks, including loss of capital. Consult a SEBI-registered investment adviser before investing.
+This is an AI-generated overview for information and education only. AIFRS computes its figures by fixed rules on your PC, and any commentary is written by the AI model you connect. It is not investment advice, a research report or a recommendation to buy, sell or hold any security under the regulations of the Securities and Exchange Board of India (SEBI). AIFRS and its contributors are not registered with SEBI as investment advisers or research analysts. AIFRS does not know your full financial situation. AI output and market data can be wrong, incomplete or out of date. Scores, illustrative portfolios, backtests and simulations are hypothetical, and past performance does not guarantee future results. Investments in securities are subject to market risks, including loss of capital. Consult a SEBI-registered investment adviser before investing.
 
 ## Install
 
