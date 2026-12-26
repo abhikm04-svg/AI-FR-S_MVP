@@ -95,6 +95,28 @@ Model ids come from the vendors' own SDK packages (`google-genai` 3.12.0, `anthr
 retired default is a setting change, not a new build. As in the Python app, a failed or missing LLM
 never fails a run: it finishes with the deterministic report and says why.
 
+## Easy AI sign-in (scope added 26 Dec 2026)
+
+Relayed from the originating session as approved by the user; built in M4, alongside the manual
+provider/model/key panel.
+
+1. **Connect with OpenRouter** is the main button: OAuth with PKCE (S256), the system browser and a
+   loopback callback. The UI says plainly that usage is billed to the person's OpenRouter credit.
+2. **Guided key setup** for Gemini, Claude and OpenAI: open the key page, paste once, the app tests
+   the key and reports the result in plain language.
+3. **Automatic (recommended)** model choice from a short list, limited to what the connected account
+   offers, with manual override. No model is claimed best beyond what was tested; without real keys
+   the ranking is marked untested.
+4. **Sign in with ChatGPT**: first establish desktop/loopback support, open-source registration and
+   model selection from OpenAI's documentation. Registration and terms are the user's to do. The
+   button stays out of the released UI until it really works.
+5. With no AI connected the app still gives its numbers and the basic report.
+
+No sign-in with Claude or Google consumer subscriptions, and no reuse of their CLI tokens: their
+terms do not allow it. Tokens are stored like API keys. OAuth and provider servers are faked
+deterministically in tests. The open-source licence is the user's to choose (no LICENSE file is added
+here); dependencies must be compatible with a permissive licence.
+
 ## Testing and gate
 
 - Rust: `cargo test`, `clippy -D warnings`, `fmt --check`, line coverage floor (cargo-llvm-cov).
