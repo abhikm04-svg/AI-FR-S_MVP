@@ -116,9 +116,49 @@ public class JourneyTests
         app.Press("Nav-history");
         app.Named("Past runs");
         Check(app, "history");
+        app.Press(app.Named("View"));
+        app.Find("CopyReport");
+        Assert.Contains(Flat(Legal.Disclaimer), Check(app, "results-from-history"), StringComparison.Ordinal);
+
+        // Connecting through OpenRouter also warns about charges first, and can be called off.
+        app.Press("Nav-settings");
+        app.Press("OpenRouterSignIn");
+        var cancel = app.Named("Cancel");
+        Assert.Contains("may charge you", app.ScreenText(), StringComparison.Ordinal);
+        app.Press(cancel);
 
         app.Press("Nav-about");
         Assert.Equal(Flat(Legal.Disclaimer), Flat(app.Find("FullDisclaimer").Name));
         Check(app, "about");
+    }
+
+    [Fact]
+    public void MistakesAndAFailedRunAreExplained()
+    {
+        // Nothing listens here, so no data source answers.
+        IsolatedData.Fresh(IsolatedData.Nowhere);
+        using var app = InstalledApp.Launch();
+        app.Press("Acknowledge");
+        app.WaitForText("BackendStatus", "is running");
+
+        var horizon = app.Find("Horizon").AsTextBox();
+        horizon.Text = "99";
+        app.WaitForText("FormErrors", "Enter a horizon between 0.5 and 50 years.");
+        Assert.False(app.Find("Submit").IsEnabled, "a form with a mistake cannot be sent");
+        horizon.Text = "10";
+        Assert.True(Retry.WhileFalse(() => app.Find("Submit").IsEnabled, TimeSpan.FromSeconds(10)).Success);
+
+        app.Press("Submit");
+        Assert.True(
+            Retry.WhileFalse(() => app.Has("RunError"), TimeSpan.FromMinutes(3)).Success,
+            "the failure was shown: " + app.ScreenText());
+        Check(app, "run-failed");
+        app.Press("TryAgain");
+        app.Find("Submit");
+
+        app.Press("Nav-history");
+        app.Press(app.Named("View"));
+        app.Find("RunError");
+        Check(app, "failed-run-from-history");
     }
 }
