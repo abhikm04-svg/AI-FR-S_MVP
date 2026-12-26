@@ -1,0 +1,11 @@
+<Project>
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Version>0.1.0</Version>
+    <Company>FinAgents India contributors</Company>
+    <Copyright>Copyright 2026 FinAgents India contributors. Apache License 2.0.</Copyright>
+    <Product>AIFRS</Product>
+  </PropertyGroup>
+</Project>

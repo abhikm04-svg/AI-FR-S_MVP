@@ -1,0 +1,58 @@
+"""Tests of the gate and of the licence check."""
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+import gate
+import notices
+
+TRX = """<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+<ResultSummary><Counters total="{total}" passed="{passed}" /></ResultSummary></TestRun>"""
+
+
+class GateTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+
+    def trx(self, total, passed):
+        path = self.folder / "r.trx"
+        path.write_text(TRX.format(total=total, passed=passed), encoding="utf-8")
+        return path
+
+    def test_every_test_must_run_and_pass(self):
+        gate.check_trx(self.trx(3, 3))
+        for total, passed in ((3, 2), (0, 0)):
+            with self.assertRaises(gate.GateFailure):
+                gate.check_trx(self.trx(total, passed))
+
+    def test_an_ignored_rust_test_fails(self):
+        gate.check_cargo_output("test result: ok. 4 passed; 0 failed; 0 ignored;")
+        with self.assertRaises(gate.GateFailure):
+            gate.check_cargo_output("test result: ok. 4 passed; 0 failed; 1 ignored;")
+
+    def test_switched_off_tests_are_found(self):
+        (self.folder / "a.rs").write_text("#[test]\n#[ig" + "nore]\nfn t() {}\n", encoding="utf-8")
+        (self.folder / "b.cs").write_text("[Fact(Sk" + 'ip = "later")]\n', encoding="utf-8")
+        (self.folder / "c.cs").write_text("var skipped = 1;\n", encoding="utf-8")
+        self.assertEqual(sorted(gate.silenced(self.folder)), ["a.rs:2", "b.cs:1"])
+        self.assertEqual(gate.silenced(), [])
+
+    def test_an_unknown_stage_is_refused(self):
+        self.assertEqual(gate.main(["nope"]), 2)
+
+
+class LicenceTests(unittest.TestCase):
+    def test_permissive_choices_are_accepted(self):
+        for expression in ("MIT", "MIT OR GPL-3.0", "Apache-2.0 WITH LLVM-exception", "MIT/Apache-2.0",
+                           "(MIT OR Apache-2.0) AND Unicode-3.0"):
+            self.assertTrue(notices.allowed(expression), expression)
+
+    def test_copyleft_and_unknown_are_refused(self):
+        for expression in ("", "GPL-3.0", "MIT AND GPL-2.0", "(GPL-3.0 OR LGPL-3.0) AND MIT", "Proprietary"):
+            self.assertFalse(notices.allowed(expression), expression)
+
+
+if __name__ == "__main__":
+    unittest.main()

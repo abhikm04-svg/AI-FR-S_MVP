@@ -114,8 +114,28 @@ provider/model/key panel.
 
 No sign-in with Claude or Google consumer subscriptions, and no reuse of their CLI tokens: their
 terms do not allow it. Tokens are stored like API keys. OAuth and provider servers are faked
-deterministically in tests. The open-source licence is the user's to choose (no LICENSE file is added
-here); dependencies must be compatible with a permissive licence.
+deterministically in tests.
+
+## Licence and distribution
+
+Apache License 2.0, copyright "FinAgents India contributors" (`LICENSE` and `NOTICE` at the repository
+root). `setup.exe` installs both, the disclaimer, and `THIRD-PARTY-NOTICES.txt`, which
+`scripts/notices.py` generates from what is actually shipped; the build fails on a licence that cannot be
+redistributed. Microsoft's Windows App SDK and C++ runtime ship under Microsoft's redistributable terms.
+
+Free for everyone: no key, account or server of anyone's is built in, no telemetry, ads, affiliate links
+or paid features. AI usage is billed only to an account the person connects. A test scans the installed
+files for credentials. CI uses standard GitHub-hosted runners with short artifact retention.
+
+## Legal safety
+
+The disclaimer is one file, `legal/DISCLAIMER.txt`, used by the installer, the app, the backend and the
+README. It is added to every report by code, never by the model. A disclaimer does not make a regulated
+activity unregulated (SEBI Investment Advisers Regulations 2013 and Research Analysts Regulations 2014),
+so the app is also designed around it: no buy/sell/hold calls, price targets or promised returns; neutral
+wording ("model portfolio", "highest-scoring in this screen"); the model is instructed the same way. The
+app never claims to be SEBI registered, approved, compliant or exempt. Whether offering it needs
+registration is a question for a lawyer, not for this code.
 
 ## Testing and gate
 
@@ -140,6 +160,18 @@ here); dependencies must be compatible with a permissive licence.
 | WinUI cannot be built on Linux | Keep the WinUI layer thin; put logic in `AIFRS.Core` |
 | UI Automation on a hosted runner may be flaky | Stable `AutomationId`s, explicit waits, screenshots uploaded on failure |
 | `setup.exe` is unsigned | Windows SmartScreen will warn ("More info" then "Run anyway"). No certificate is bought or created. |
+
+## Working notes
+
+- Branch: `aifrs-windows` (as the user asked). Nothing is merged to `main` and no Release is published.
+- The gate is `python scripts/gate.py` (in `AIFRS_Windows/`); the `windows` stage runs in CI.
+- Coverage floors: Rust 90% of lines, `AIFRS.Core` 85%. The Windows job object is excluded from the .NET
+  figure and checked by the installed-app test that kills the app.
+
+## Needs the user
+
+- Read the SmartScreen note: `setup.exe` is unsigned, so Windows will warn.
+- Test "Sign in with ChatGPT" with a real account before its button is released (M4).
 
 ## Deliberate differences from the web app
 

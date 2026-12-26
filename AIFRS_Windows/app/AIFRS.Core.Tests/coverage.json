@@ -1,0 +1,410 @@
+{
+  "AIFRS.Core.dll": {
+    "/home/user/AI-FR-S_MVP/AIFRS_Windows/app/AIFRS.Core/BackendProcess.cs": {
+      "AIFRS.Core.BackendStartException": {
+        "System.Void AIFRS.Core.BackendStartException::.ctor(System.String,System.Exception)": {
+          "Lines": {
+            "8": 3
+          },
+          "Branches": []
+        }
+      },
+      "AIFRS.Core.BackendProcess": {
+        "System.Int32 AIFRS.Core.BackendProcess::get_Port()": {
+          "Lines": {
+            "30": 2
+          },
+          "Branches": []
+        },
+        "System.Net.Http.HttpClient AIFRS.Core.BackendProcess::get_Client()": {
+          "Lines": {
+            "33": 6
+          },
+          "Branches": []
+        },
+        "System.Int32 AIFRS.Core.BackendProcess::get_ProcessId()": {
+          "Lines": {
+            "35": 2
+          },
+          "Branches": []
+        },
+        "System.Boolean AIFRS.Core.BackendProcess::get_HasExited()": {
+          "Lines": {
+            "37": 1
+          },
+          "Branches": []
+        },
+        "System.String AIFRS.Core.BackendProcess::NewToken()": {
+          "Lines": {
+            "39": 7
+          },
+          "Branches": []
+        },
+        "System.Void AIFRS.Core.BackendProcess::Kill(System.Diagnostics.Process)": {
+          "Lines": {
+            "139": 2,
+            "141": 2,
+            "142": 2,
+            "143": 2,
+            "144": 2,
+            "145": 0,
+            "146": 0,
+            "148": 0,
+            "149": 2
+          },
+          "Branches": []
+        },
+        "System.Void AIFRS.Core.BackendProcess::.ctor(System.Diagnostics.Process,System.IDisposable,System.Net.Http.HttpClient,System.Int32)": {
+          "Lines": {
+            "22": 2,
+            "23": 2,
+            "24": 2,
+            "25": 2,
+            "26": 2,
+            "27": 2,
+            "28": 2
+          },
+          "Branches": []
+        },
+        "System.Void AIFRS.Core.BackendProcess::.cctor()": {
+          "Lines": {
+            "17": 1
+          },
+          "Branches": []
+        }
+      },
+      "AIFRS.Core.BackendProcess/<DisposeAsync>d__18": {
+        "System.Void AIFRS.Core.BackendProcess/<DisposeAsync>d__18::MoveNext()": {
+          "Lines": {
+            "111": 2,
+            "113": 2,
+            "114": 2,
+            "115": 2,
+            "116": 1,
+            "117": 1,
+            "118": 1,
+            "120": 1,
+            "123": 2,
+            "124": 2,
+            "125": 2,
+            "126": 2,
+            "127": 2,
+            "128": 0,
+            "129": 0,
+            "130": 0,
+            "131": 0,
+            "133": 2,
+            "134": 2,
+            "135": 2,
+            "136": 2
+          },
+          "Branches": [
+            {
+              "Line": 135,
+              "Offset": 712,
+              "EndOffset": 714,
+              "Path": 0,
+              "Ordinal": 0,
+              "Hits": 2,
+              "IsReachable": true
+            },
+            {
+              "Line": 135,
+              "Offset": 712,
+              "EndOffset": 717,
+              "Path": 1,
+              "Ordinal": 1,
+              "Hits": 0,
+              "IsReachable": true
+            }
+          ]
+        }
+      },
+      "AIFRS.Core.BackendProcess/<ReadPortAsync>d__17": {
+        "System.Void AIFRS.Core.BackendProcess/<ReadPortAsync>d__17::MoveNext()": {
+          "Lines": {
+            "87": 4,
+            "88": 4,
+            "90": 4,
+            "91": 4,
+            "92": 2,
+            "93": 2,
+            "94": 2,
+            "95": 2,
+            "97": 2,
+            "98": 2,
+            "100": 0,
+            "101": 1,
+            "102": 1,
+            "103": 1,
+            "104": 1,
+            "107": 1,
+            "108": 2
+          },
+          "Branches": [
+            {
+              "Line": 91,
+              "Offset": 199,
+              "EndOffset": 201,
+              "Path": 0,
+              "Ordinal": 0,
+              "Hits": 2,
+              "IsReachable": true
+            },
+            {
+              "Line": 93,
+              "Offset": 226,
+              "EndOffset": 228,
+              "Path": 0,
+              "Ordinal": 2,
+              "Hits": 2,
+              "IsReachable": true
+            },
+            {
+              "Line": 93,
+              "Offset": 226,
+              "EndOffset": 262,
+              "Path": 1,
+              "Ordinal": 3,
+              "Hits": 0,
+              "IsReachable": true
+            },
+            {
+              "Line": 93,
+              "Offset": 267,
+              "EndOffset": 269,
+              "Path": 0,
+              "Ordinal": 4,
+              "Hits": 2,
+              "IsReachable": true
+            },
+            {
+              "Line": 93,
+              "Offset": 267,
+              "EndOffset": 311,
+              "Path": 1,
+              "Ordinal": 5,
+              "Hits": 0,
+              "IsReachable": true
+            },
+            {
+              "Line": 91,
+              "Offset": 199,
+              "EndOffset": 317,
+              "Path": 1,
+              "Ordinal": 1,
+              "Hits": 1,
+              "IsReachable": true
+            }
+          ]
+        }
+      },
+      "AIFRS.Core.BackendProcess/<StartAsync>d__16": {
+        "System.Void AIFRS.Core.BackendProcess/<StartAsync>d__16::MoveNext()": {
+          "Lines": {
+            "43": 5,
+            "44": 5,
+            "45": 5,
+            "46": 5,
+            "47": 5,
+            "48": 5,
+            "49": 5,
+            "50": 5,
+            "51": 5,
+            "53": 5,
+            "54": 17,
+            "55": 1,
+            "56": 1,
+            "57": 1,
+            "61": 5,
+            "62": 5,
+            "63": 4,
+            "64": 1,
+            "65": 1,
+            "66": 1,
+            "69": 4,
+            "71": 4,
+            "72": 4,
+            "73": 2,
+            "74": 2,
+            "75": 2,
+            "77": 2,
+            "78": 2,
+            "79": 2,
+            "80": 2,
+            "81": 2,
+            "82": 2,
+            "84": 2
+          },
+          "Branches": [
+            {
+              "Line": 54,
+              "Offset": 115,
+              "EndOffset": 117,
+              "Path": 0,
+              "Ordinal": 0,
+              "Hits": 4,
+              "IsReachable": true
+            },
+            {
+              "Line": 54,
+              "Offset": 115,
+              "EndOffset": 123,
+              "Path": 1,
+              "Ordinal": 1,
+              "Hits": 5,
+              "IsReachable": true
+            },
+            {
+              "Line": 54,
+              "Offset": 230,
+              "EndOffset": 135,
+              "Path": 1,
+              "Ordinal": 3,
+              "Hits": 1,
+              "IsReachable": true
+            },
+            {
+              "Line": 54,
+              "Offset": 230,
+              "EndOffset": 232,
+              "Path": 0,
+              "Ordinal": 2,
+              "Hits": 5,
+              "IsReachable": true
+            },
+            {
+              "Line": 72,
+              "Offset": 438,
+              "EndOffset": 440,
+              "Path": 0,
+              "Ordinal": 4,
+              "Hits": 3,
+              "IsReachable": true
+            },
+            {
+              "Line": 72,
+              "Offset": 438,
+              "EndOffset": 450,
+              "Path": 1,
+              "Ordinal": 5,
+              "Hits": 1,
+              "IsReachable": true
+            },
+            {
+              "Line": 81,
+              "Offset": 751,
+              "EndOffset": 753,
+              "Path": 0,
+              "Ordinal": 6,
+              "Hits": 2,
+              "IsReachable": true
+            },
+            {
+              "Line": 81,
+              "Offset": 751,
+              "EndOffset": 756,
+              "Path": 1,
+              "Ordinal": 7,
+              "Hits": 0,
+              "IsReachable": true
+            }
+          ]
+        }
+      }
+    },
+    "/home/user/AI-FR-S_MVP/AIFRS_Windows/app/AIFRS.Core/CredentialScanner.cs": {
+      "AIFRS.Core.CredentialScanner": {
+        "System.Collections.Generic.IReadOnlyList`1<System.String> AIFRS.Core.CredentialScanner::Scan(System.String)": {
+          "Lines": {
+            "23": 11,
+            "24": 11,
+            "25": 97,
+            "26": 32,
+            "27": 32,
+            "28": 32,
+            "29": 2,
+            "30": 2,
+            "31": 2,
+            "34": 30,
+            "36": 30,
+            "37": 30,
+            "38": 30,
+            "39": 30,
+            "40": 30,
+            "41": 30,
+            "42": 93,
+            "43": 27,
+            "44": 27,
+            "45": 27,
+            "46": 30,
+            "48": 11,
+            "49": 11
+          },
+          "Branches": [
+            {
+              "Line": 25,
+              "Offset": 257,
+              "EndOffset": 31,
+              "Path": 1,
+              "Ordinal": 5,
+              "Hits": 32,
+              "IsReachable": true
+            },
+            {
+              "Line": 28,
+              "Offset": 77,
+              "EndOffset": 79,
+              "Path": 0,
+              "Ordinal": 0,
+              "Hits": 2,
+              "IsReachable": true
+            },
+            {
+              "Line": 28,
+              "Offset": 77,
+              "EndOffset": 103,
+              "Path": 1,
+              "Ordinal": 1,
+              "Hits": 30,
+              "IsReachable": true
+            },
+            {
+              "Line": 42,
+              "Offset": 228,
+              "EndOffset": 230,
+              "Path": 0,
+              "Ordinal": 2,
+              "Hits": 27,
+              "IsReachable": true
+            },
+            {
+              "Line": 42,
+              "Offset": 228,
+              "EndOffset": 250,
+              "Path": 1,
+              "Ordinal": 3,
+              "Hits": 30,
+              "IsReachable": true
+            },
+            {
+              "Line": 25,
+              "Offset": 257,
+              "EndOffset": 262,
+              "Path": 0,
+              "Ordinal": 4,
+              "Hits": 11,
+              "IsReachable": true
+            }
+          ]
+        },
+        "System.Void AIFRS.Core.CredentialScanner::.cctor()": {
+          "Lines": {
+            "9": 1
+          },
+          "Branches": []
+        }
+      }
+    }
+  }
+}

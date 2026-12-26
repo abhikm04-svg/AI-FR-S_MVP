@@ -1,0 +1,87 @@
+name: AIFRS Windows
+
+on:
+  push:
+    branches: [aifrs-windows]
+    paths:
+      - "AIFRS_Windows/**"
+      - "backend/**"
+      - ".github/workflows/aifrs-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aifrs-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  # The portable stages of the gate, on Windows, side by side.
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        stage: [rust, dotnet, scripts]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            AIFRS_Windows/backend/target
+          key: cargo-${{ matrix.stage }}-${{ runner.os }}-${{ hashFiles('AIFRS_Windows/backend/Cargo.lock') }}
+      - if: matrix.stage == 'rust'
+        run: |
+          rustup component add clippy rustfmt llvm-tools-preview
+          cargo install cargo-llvm-cov --locked
+      - run: python scripts/gate.py ${{ matrix.stage }}
+        working-directory: AIFRS_Windows
+
+  # setup.exe: build, install silently, launch AIFRS.exe, check the backend, uninstall.
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            AIFRS_Windows/backend/target
+          key: cargo-release-${{ runner.os }}-${{ hashFiles('AIFRS_Windows/backend/Cargo.lock') }}
+      - name: Inno Setup
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+          }
+      - run: ./scripts/build_windows.ps1
+        working-directory: AIFRS_Windows
+      - run: ./scripts/test_installed.ps1
+        working-directory: AIFRS_Windows
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: AIFRS_Windows/dist/test-results
+          retention-days: 3
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: aifrs-setup
+          path: AIFRS_Windows/dist/setup.exe
+          retention-days: 7
+          if-no-files-found: error
