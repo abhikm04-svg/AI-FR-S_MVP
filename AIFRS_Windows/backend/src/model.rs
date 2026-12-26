@@ -1,0 +1,248 @@
+//! The data shapes of a run, with the field names the Python models use.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Percent by asset class ("equity", "debt", "gold").
+pub type Mix = BTreeMap<String, f64>;
+
+/// A candidate instrument before any metrics have been computed.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AssetRef {
+    pub ticker: String,
+    pub name: String,
+    pub instrument_type: String,
+    /// AMFI scheme category for mutual funds; drives asset-class mapping.
+    #[serde(default)]
+    pub category: Option<String>,
+}
+
+fn not_available() -> String {
+    "N/A".into()
+}
+
+fn equity() -> String {
+    "equity".into()
+}
+
+/// Technical and fundamental metrics for one instrument.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AssetMetrics {
+    pub ticker: String,
+    pub name: String,
+    pub last_price_inr: f64,
+    pub return_1y_pct: f64,
+    pub volatility_pct: f64,
+    pub sharpe_ratio: f64,
+    pub trend: String,
+    pub instrument_type: String,
+
+    #[serde(default = "not_available")]
+    pub market_cap_cr: String,
+    #[serde(default = "not_available")]
+    pub pe_ratio: String,
+    #[serde(default = "not_available")]
+    pub pb_ratio: String,
+    #[serde(default = "not_available")]
+    pub debt_to_equity: String,
+    #[serde(default = "not_available")]
+    pub roe: String,
+    #[serde(default = "not_available")]
+    pub eps_ttm: String,
+    #[serde(default = "not_available")]
+    pub dividend_yield: String,
+    #[serde(default = "not_available")]
+    pub expense_ratio: String,
+
+    #[serde(default = "equity")]
+    pub asset_class: String,
+    /// A sector or theme fund or ETF: concentrated by design.
+    #[serde(default)]
+    pub thematic: bool,
+
+    pub history_years: Option<f64>,
+    pub cagr_pct: Option<f64>,
+    pub sharpe_hist: Option<f64>,
+    pub sortino_ratio: Option<f64>,
+    pub calmar_ratio: Option<f64>,
+    pub max_drawdown_pct: Option<f64>,
+    pub vol_hist_pct: Option<f64>,
+    pub var_95_pct: Option<f64>,
+    pub rolling_1y_positive_pct: Option<f64>,
+    pub worst_rolling_1y_pct: Option<f64>,
+
+    /// 0-100 percentile blend within the asset class.
+    pub goal_score: Option<f64>,
+
+    pub benchmark: Option<String>,
+    pub alpha_pct: Option<f64>,
+    pub beta: Option<f64>,
+    pub tracking_error_pct: Option<f64>,
+    pub information_ratio: Option<f64>,
+    pub up_capture: Option<f64>,
+    pub down_capture: Option<f64>,
+}
+
+/// One risk level, or a range from a lower one to a higher one.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Risk {
+    One(String),
+    Range(String, String),
+}
+
+/// What the person asked for.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct UserPrefs {
+    pub instruments: Vec<String>,
+    pub risk: Risk,
+    pub target_return: String,
+    pub horizon: String,
+    pub goal: String,
+    #[serde(default)]
+    pub capital: Option<f64>,
+    #[serde(default)]
+    pub goal_type: Option<String>,
+    #[serde(default)]
+    pub horizon_years: Option<f64>,
+    #[serde(default)]
+    pub target_amount: Option<f64>,
+}
+
+/// How the goal shaped the screen: shown to the person and fed to the report.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct GoalAssessment {
+    pub goal_type: String,
+    pub goal_label: String,
+    pub horizon_years: f64,
+    pub ideal_mix: Mix,
+    /// After moving the share of classes with no eligible asset.
+    pub target_mix: Mix,
+    pub effective_max_volatility_pct: f64,
+    pub goal_volatility_cap_pct: f64,
+    pub user_volatility_cap_pct: f64,
+    pub max_drawdown_limit_pct: f64,
+    pub min_history_years: f64,
+    pub score_weights: BTreeMap<String, f64>,
+    pub candidates_considered: usize,
+    pub candidates_eligible: usize,
+    pub constraints: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PortfolioPosition {
+    pub ticker: String,
+    pub name: String,
+    pub instrument_type: String,
+    pub asset_class: String,
+    pub weight_pct: f64,
+    pub goal_score: Option<f64>,
+    pub amount_inr: Option<f64>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PortfolioStats {
+    pub total_return_pct: f64,
+    pub cagr_pct: f64,
+    pub volatility_pct: f64,
+    pub sharpe_ratio: f64,
+    pub sortino_ratio: f64,
+    pub calmar_ratio: f64,
+    pub max_drawdown_pct: f64,
+    pub max_drawdown_days: i64,
+    pub var_95_pct: f64,
+    pub cvar_95_pct: f64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RelativeStats {
+    pub alpha_pct: f64,
+    pub beta: f64,
+    pub tracking_error_pct: f64,
+    pub information_ratio: f64,
+    pub up_capture: Option<f64>,
+    pub down_capture: Option<f64>,
+    pub correlation: f64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CurvePoint {
+    pub date: String,
+    pub portfolio: f64,
+    pub benchmark: Option<f64>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct YearReturn {
+    pub year: i32,
+    pub portfolio_pct: f64,
+    pub benchmark_pct: Option<f64>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct GoalOutcome {
+    pub horizon_years: f64,
+    pub target_description: String,
+    pub probability_of_target: Option<f64>,
+    pub probability_of_loss: f64,
+    pub p10_multiple: f64,
+    pub p50_multiple: f64,
+    pub p90_multiple: f64,
+    pub start_value_inr: Option<f64>,
+    pub p10_inr: Option<f64>,
+    pub p50_inr: Option<f64>,
+    pub p90_inr: Option<f64>,
+    pub target_inr: Option<f64>,
+    pub paths: usize,
+    pub history_return_pct: Option<f64>,
+    pub assumed_return_pct: Option<f64>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RuleResult {
+    pub label: String,
+    pub mean_excess_return_pct: f64,
+    pub hit_rate_pct: f64,
+    pub rank_correlation: f64,
+    pub drawdown_edge_pct: Option<f64>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ScreenValidation {
+    pub periods: usize,
+    pub assets_per_period: usize,
+    pub goal_rule: RuleResult,
+    pub sharpe_rule: RuleResult,
+    pub top_group_size: usize,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct OutOfSampleResult {
+    pub periods: usize,
+    pub start: String,
+    pub end: String,
+    pub years: f64,
+    pub portfolio: PortfolioStats,
+    pub benchmark: Option<PortfolioStats>,
+    pub periods_beating_benchmark: usize,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct BacktestSummary {
+    pub start: String,
+    pub end: String,
+    pub years: f64,
+    pub rebalance: String,
+    pub benchmark_label: String,
+    pub portfolio: PortfolioStats,
+    pub benchmark: Option<PortfolioStats>,
+    pub relative: Option<RelativeStats>,
+    pub calendar_years: Vec<YearReturn>,
+    pub curve: Vec<CurvePoint>,
+    pub goal_outcome: Option<GoalOutcome>,
+    pub screen_validation: Option<ScreenValidation>,
+    pub out_of_sample: Option<OutOfSampleResult>,
+    pub portfolio_notes: Vec<String>,
+    pub limitations: Vec<String>,
+}

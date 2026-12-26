@@ -47,6 +47,23 @@ jobs:
       - run: python scripts/gate.py ${{ matrix.stage }}
         working-directory: AIFRS_Windows
 
+  # The golden fixtures the Rust code is tested against still come out of the Python code.
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r backend/requirements.txt
+        shell: bash
+      - run: python scripts/gate.py parity
+        shell: bash
+        working-directory: AIFRS_Windows
+
   # setup.exe: build, install silently, launch AIFRS.exe, check the backend, uninstall.
   installer:
     runs-on: windows-latest

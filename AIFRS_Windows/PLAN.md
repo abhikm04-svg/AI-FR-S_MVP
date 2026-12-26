@@ -10,9 +10,9 @@ _Updated at every milestone. Newest first._
 | Milestone | State |
 |---|---|
 | M0 Plan | done |
-| M1 Thin slice green in Windows CI (stub backend, window, setup.exe, install + launch check) | in progress |
+| M1 Thin slice green in Windows CI (stub backend, window, setup.exe, install + launch check) | **done** (26 Dec 2026, all CI jobs green) |
 | M2 Data sources, SQLite, ingestion | not started |
-| M3 Analysis and backtest with parity fixtures | not started |
+| M3 Analysis and backtest with parity fixtures | done: goals, screen, backtest, simulation, walk-forward, out-of-sample match Python |
 | M4 Pipeline, API, LLM providers, settings | not started |
 | M5 All screens | not started |
 | M6 Full gate and README | not started |
@@ -143,7 +143,9 @@ registration is a question for a lawyer, not for this code.
 - C#: xunit on `AIFRS.Core`, line coverage floor.
 - Parity: fixtures written by the real Python code; Rust must match to 1e-9 relative on floats before
   rounding and exactly on rounded values, text and choices. The Monte Carlo reproduces NumPy's
-  `default_rng` (SeedSequence + PCG64) bit for bit, checked by fixtures.
+  `default_rng` (SeedSequence + PCG64) bit for bit, checked by fixtures. One documented exception: a
+  capped `assumed_return_pct` sits exactly on a rounding boundary, where CPUs' `log1p`/`expm1` differ in
+  the last bit, so one unit in its second decimal is allowed. The CI `parity` job reruns the Python code.
 - Windows CI: build, all tests, build `setup.exe`, silent install, launch `AIFRS.exe`, check the
   backend comes up, rejects a missing token, listens only on loopback and exits with the app; UI
   journeys against a test backend with fake outside services; upload `setup.exe`.

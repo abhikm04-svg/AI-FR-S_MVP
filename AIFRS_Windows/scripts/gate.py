@@ -6,6 +6,7 @@ as a failing test does.
   rust    format, lint, tests with a line-coverage floor
   dotnet  AIFRS.Core tests with a line-coverage floor
   scripts the gate's and the build scripts' own tests
+  parity  the parity fixtures are still what the Python backend gives
   windows (Windows only) setup.exe, silent install, UI tests, uninstall
 
 With no stage named, every stage this system can run is run; the ones that do not
@@ -109,6 +110,13 @@ def scripts_stage() -> None:
         raise GateFailure("a script test was skipped")
 
 
+def parity_stage() -> None:
+    """The committed fixtures are what the Python code still gives.
+    Needs `pip install -r backend/requirements.txt` (the repository's Python backend)."""
+    os.environ.setdefault("GEMINI_API_KEY", "not-used-by-the-fixtures")
+    run([sys.executable, str(ROOT / "parity" / "generate.py"), "--check"])
+
+
 def windows_stage() -> None:
     if platform.system() != "Windows":
         raise GateFailure("the windows stage needs Windows (CI runs it)")
@@ -116,7 +124,8 @@ def windows_stage() -> None:
         run(["pwsh", "-NoProfile", "-File", str(ROOT / "scripts" / script)])
 
 
-STAGES = {"rust": rust_stage, "dotnet": dotnet_stage, "scripts": scripts_stage, "windows": windows_stage}
+STAGES = {"rust": rust_stage, "dotnet": dotnet_stage, "scripts": scripts_stage,
+          "parity": parity_stage, "windows": windows_stage}
 
 
 def attempt(name: str) -> str:
