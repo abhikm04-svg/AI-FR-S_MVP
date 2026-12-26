@@ -29,9 +29,24 @@ internal static class ShellActions
         }
         catch (Exception error)
         {
-            shell.Say(
-                error is ApiException ? error.Message : $"Something went wrong: {error.Message}",
-                InfoBarSeverity.Error);
+            shell.Say(Failures.Describe(error), InfoBarSeverity.Error);
+        }
+    }
+
+    /// <summary>Fills a page. If that fails the page says why and offers to try again.</summary>
+    public static async void Load(this IShell shell, UserControl page, string waiting, Func<Task> load)
+    {
+        page.Content = Ui.Page(Ui.Text(waiting));
+        try
+        {
+            await load();
+        }
+        catch (Exception error)
+        {
+            page.Content = Ui.Page(Ui.Column(
+                12,
+                Ui.Text(Failures.Describe(error)).Id("LoadError"),
+                Ui.Button("Try again", "TryLoadAgain", () => shell.Load(page, waiting, load))));
         }
     }
 

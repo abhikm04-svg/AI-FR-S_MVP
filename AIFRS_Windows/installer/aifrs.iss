@@ -21,6 +21,8 @@ LicenseFile=..\..\LICENSE
 InfoBeforeFile=..\legal\DISCLAIMER.txt
 UninstallDisplayIcon={app}\AIFRS.exe
 CloseApplications=yes
+; Setup and uninstall wait for AIFRS to be closed.
+AppMutex=AIFRS-running
 
 [Tasks]
 Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked

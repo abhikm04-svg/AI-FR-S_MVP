@@ -8,6 +8,9 @@ public static class Results
     private const int MinPeriodsForVerdict = 3;
     private const int TopPerGroup = 3;
     private const string HistoryNote = "CAGR, drawdown and Sortino use the full price history available.";
+    private const string GoalFitHelp = "0-100 fit with your goal, within the asset class";
+    public const string LoadingPrices = "Loading price history…";
+    public const string NoPrices = "No price history available for the top picks yet.";
 
     private static readonly Dictionary<string, string> WeightLabels = new()
     {
@@ -22,7 +25,7 @@ public static class Results
     };
 
     public static IReadOnlyList<Block> Build(
-        SessionDetail session, IReadOnlyDictionary<string, List<PricePoint>> history)
+        SessionDetail session, IReadOnlyDictionary<string, List<PricePoint>>? history)
     {
         var blocks = new List<Block>
         {
@@ -146,7 +149,9 @@ public static class Results
             rows.Add(["Total", "", "", Format.Inr(positions.Sum(p => p.AmountInr ?? 0)), ""]);
         }
 
-        blocks.Add(new Table(Row(amounts, "Holding", "Class", "Weight", "Amount", "Goal fit"), rows));
+        blocks.Add(new Table(
+            Row(amounts, "Holding", "Class", "Weight", "Amount", "Goal fit"), rows,
+            new Dictionary<string, string> { ["Goal fit"] = GoalFitHelp }));
     }
 
     /// <summary>The amount column is left out when no capital was given.</summary>
@@ -209,6 +214,7 @@ public static class Results
                 ("Down-market capture", Format.FractionPct(relative.DownCapture)),
                 ("Correlation", Format.Num(relative.Correlation)),
             ]));
+            blocks.Add(new Note("Alpha is the return per year beyond what the benchmark explains."));
         }
 
         var years = backtest.CalendarYears;
@@ -334,7 +340,14 @@ public static class Results
                 Format.Pct(r.HitRatePct, 0),
                 Format.Num(r.RankCorrelation),
                 Format.SignedPct(r.DrawdownEdgePct),
-            ])]));
+            ])],
+            new Dictionary<string, string>
+            {
+                ["Excess return"] = "Average return of the top group minus its asset-class average",
+                ["Beat average"] = "Share of years the top group beat its asset-class average",
+                ["Rank corr."] = "Rank correlation between score and next-year return",
+                ["Fall vs average"] = "How much shallower the top group's worst fall in the next year was than its asset-class average, in points. Positive means it fell less.",
+            }));
         blocks.Add(new Note(Verdict(validation)));
         if (validation.GoalRule.DrawdownEdgePct is { } edge)
         {
@@ -378,7 +391,7 @@ public static class Results
     }
 
     private static void Screened(
-        List<Block> blocks, SessionDetail session, IReadOnlyDictionary<string, List<PricePoint>> history)
+        List<Block> blocks, SessionDetail session, IReadOnlyDictionary<string, List<PricePoint>>? history)
     {
         var metrics = session.AnalyzedMetrics;
         var groups = Groups(metrics);
@@ -400,19 +413,7 @@ public static class Results
             }
         }
 
-        var names = metrics.Select(m => (m.Ticker, m.Name))
-            .Concat(session.Portfolio.Select(p => (p.Ticker, p.Name)))
-            .DistinctBy(n => n.Ticker)
-            .ToDictionary(n => n.Ticker, n => n.Name);
-        if (history.Count > 0)
-        {
-            blocks.Add(new Section(
-                session.Portfolio.Count > 0 ? "Largest holdings (normalised)" : "Comparative performance (normalised)",
-                "Growth of ₹100 invested at the start of the period."));
-            blocks.Add(new LineChart(
-                "Price history of the largest holdings",
-                [.. history.Select(h => (names.GetValueOrDefault(h.Key, h.Key), (IReadOnlyList<PricePoint>)h.Value))]));
-        }
+        blocks.Add(new PriceSection(PriceChart(session, history)));
 
         if (metrics.Count > 0)
         {
@@ -440,7 +441,40 @@ public static class Results
                     m.Trend,
                     m.PeRatio,
                     m.Roe,
-                ])]));
+                ])],
+                new Dictionary<string, string>
+                {
+                    ["CAGR"] = HistoryNote,
+                    ["Max DD"] = HistoryNote,
+                    ["Sortino"] = HistoryNote,
+                    ["Alpha"] = "Annualised excess return over the benchmark",
+                    ["Goal Fit"] = GoalFitHelp,
+                }));
         }
+    }
+
+    /// <summary>The price chart's part of the screen; no prices yet while they are being fetched.</summary>
+    public static IReadOnlyList<Block> PriceChart(
+        SessionDetail session, IReadOnlyDictionary<string, List<PricePoint>>? history)
+    {
+        var names = session.AnalyzedMetrics.Select(m => (m.Ticker, m.Name))
+            .Concat(session.Portfolio.Select(p => (p.Ticker, p.Name)))
+            .DistinctBy(n => n.Ticker)
+            .ToDictionary(n => n.Ticker, n => n.Name);
+        var title = new Section(
+            session.Portfolio.Count > 0 ? "Largest holdings (normalised)" : "Comparative performance (normalised)",
+            "Growth of ₹100 invested at the start of the period.");
+        if (history is null || history.Count == 0)
+        {
+            return [title, new Note(history is null ? LoadingPrices : NoPrices)];
+        }
+
+        return
+        [
+            title,
+            new LineChart(
+                "Price history of the largest holdings",
+                [.. history.Select(h => (names.GetValueOrDefault(h.Key, h.Key), (IReadOnlyList<PricePoint>)h.Value))]),
+        ];
     }
 }

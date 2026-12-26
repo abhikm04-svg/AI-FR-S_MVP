@@ -80,7 +80,8 @@ impl MfApi {
 
 fn parse(body: &str) -> Option<History> {
     let value: Value = serde_json::from_str(body).ok()?;
-    let entries = value["data"].as_array()?;
+    // No entries at all is a failure to be tried again, not an empty history.
+    let entries = value["data"].as_array().filter(|e| !e.is_empty())?;
     let navs = entries
         .iter()
         .filter_map(|entry| {
@@ -117,6 +118,7 @@ mod tests {
             vec![10.5, 11.0]
         );
         assert_eq!(parse("{}"), None);
+        assert_eq!(parse(r#"{"meta":{},"data":[]}"#), None);
     }
 
     proptest! {

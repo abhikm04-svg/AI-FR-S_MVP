@@ -14,8 +14,7 @@ internal sealed partial class ResultsPage : UserControl
     {
         _shell = shell;
         _id = id;
-        Content = Ui.Page(Ui.Text("Loading results…"));
-        Loaded += (_, _) => _shell.Do(Load);
+        Loaded += (_, _) => _shell.Load(this, "Loading results…", Load);
     }
 
     private async Task Load()
@@ -34,6 +33,28 @@ internal sealed partial class ResultsPage : UserControl
             return;
         }
 
+        var column = Ui.Column(10).Id("ResultsRoot");
+        column.Children.Add(Ui.Row(
+            8,
+            Ui.Muted($"Generated {Format.Ago(session.CreatedAt, DateTimeOffset.UtcNow)}"),
+            Ui.Button("Copy report", "CopyReport", () => _shell.Do(() => Copy(session))),
+            Ui.Button("Save report…", "SaveReport", () => _shell.Do(() => Save(session)))));
+        var prices = Ui.Column(10);
+        foreach (var block in Results.Build(session, history: null))
+        {
+            if (block is PriceSection section)
+            {
+                Fill(prices, section.Blocks);
+                column.Children.Add(prices);
+            }
+            else
+            {
+                column.Children.Add(BlockView.Draw(block));
+            }
+        }
+
+        // The report is on this PC and shows at once; the prices may need the market again.
+        Content = Ui.Page(column);
         Dictionary<string, List<PricePoint>> history;
         try
         {
@@ -41,31 +62,29 @@ internal sealed partial class ResultsPage : UserControl
         }
         catch (ApiException)
         {
-            // The report stands without the price chart, which needs the market again.
             history = [];
         }
 
-        var column = Ui.Column(10).Id("ResultsRoot");
-        column.Children.Add(Ui.Row(
-            8,
-            Ui.Muted($"Generated {Format.Ago(session.CreatedAt, DateTimeOffset.UtcNow)}"),
-            Ui.Button("Copy report", "CopyReport", () => Copy(session)),
-            Ui.Button("Save report…", "SaveReport", () => _shell.Do(() => Save(session)))));
-        foreach (var block in Results.Build(session, history))
-        {
-            column.Children.Add(BlockView.Draw(block));
-        }
-
-        Content = Ui.Page(column);
+        Fill(prices, Results.PriceChart(session, history));
     }
 
-    private void Copy(SessionDetail session)
+    private static void Fill(StackPanel panel, IReadOnlyList<AIFRS.Core.Block> blocks)
+    {
+        panel.Children.Clear();
+        foreach (var block in blocks)
+        {
+            panel.Children.Add(BlockView.Draw(block));
+        }
+    }
+
+    private Task Copy(SessionDetail session)
     {
         var data = new DataPackage();
         data.SetText(Results.Export(session));
         Clipboard.SetContent(data);
         Clipboard.Flush();
         _shell.Say("Report copied, with its disclaimer.", InfoBarSeverity.Success);
+        return Task.CompletedTask;
     }
 
     private async Task Save(SessionDetail session)

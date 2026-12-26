@@ -15,7 +15,10 @@ public sealed record Warning(string Text) : Block;
 
 public sealed record Bullets(IReadOnlyList<string> Items) : Block;
 
-public sealed record Table(IReadOnlyList<string> Headers, IReadOnlyList<IReadOnlyList<string>> Rows) : Block;
+/// <param name="Help">What a column means, by its heading.</param>
+public sealed record Table(
+    IReadOnlyList<string> Headers, IReadOnlyList<IReadOnlyList<string>> Rows,
+    IReadOnlyDictionary<string, string>? Help = null) : Block;
 
 public sealed record Facts(IReadOnlyList<(string Label, string Value)> Items) : Block;
 
@@ -24,6 +27,9 @@ public sealed record Cards(IReadOnlyList<(string Title, string Big, string Small
 public sealed record Allocation(IReadOnlyList<(string Class, double Percent)> Parts) : Block;
 
 public sealed record LineChart(string Description, IReadOnlyList<(string Name, IReadOnlyList<PricePoint> Points)> Series) : Block;
+
+/// <summary>Where the price chart goes. It is filled in once the prices have arrived.</summary>
+public sealed record PriceSection(IReadOnlyList<Block> Blocks) : Block;
 
 public sealed record ScatterChart(IReadOnlyList<AssetMetrics> Assets) : Block;
 
