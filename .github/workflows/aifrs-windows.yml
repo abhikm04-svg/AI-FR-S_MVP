@@ -1,9 +1,9 @@
 name: AIFRS Windows
 
 on:
-  # main and pull requests too, so the app stays tested once it is merged.
+  # develop, main and pull requests too, so the app stays tested once it is merged.
   push:
-    branches: [aifrs-windows, main]
+    branches: [aifrs-windows, develop, main]
     paths:
       - "AIFRS_Windows/**"
       - "backend/**"
