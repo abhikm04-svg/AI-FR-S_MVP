@@ -32,7 +32,8 @@ internal sealed class InstalledApp : IDisposable
 
     public static InstalledApp Launch()
     {
-        foreach (var stale in Process.GetProcessesByName(BackendName))
+        // A leftover app would be handed this launch, and a leftover backend holds the data folder.
+        foreach (var stale in Process.GetProcessesByName("AIFRS").Concat(Process.GetProcessesByName(BackendName)))
         {
             stale.Kill();
             stale.WaitForExit(5000);
@@ -95,6 +96,7 @@ internal sealed class InstalledApp : IDisposable
         if (!Application.HasExited)
         {
             Application.Kill();
+            Retry.WhileFalse(() => Application.HasExited, TimeSpan.FromSeconds(15));
         }
 
         Application.Dispose();

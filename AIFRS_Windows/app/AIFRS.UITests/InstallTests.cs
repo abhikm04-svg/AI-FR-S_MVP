@@ -55,6 +55,38 @@ public class InstallTests
     }
 
     [Fact]
+    public void OpeningItAgainKeepsToOneWindowAndOneEngine()
+    {
+        using var app = InstalledApp.Launch();
+        app.WaitForText("BackendStatus", "is running");
+        var backend = Backend();
+
+        using var second = Process.Start(InstalledApp.Executable);
+        Assert.True(second.WaitForExit(30_000), "the second launch ended");
+
+        Assert.False(app.Application.HasExited);
+        Assert.Equal(backend.Id, Backend().Id);
+    }
+
+    [Fact]
+    public void AnEngineThatStopsIsStartedAgain()
+    {
+        using var app = InstalledApp.Launch();
+        app.WaitForText("BackendStatus", "is running");
+        var first = Backend();
+
+        first.Kill();
+        Assert.True(first.WaitForExit(15_000), "the engine ended");
+
+        Assert.True(
+            Retry.WhileFalse(
+                () => Process.GetProcessesByName(InstalledApp.BackendName).Any(p => p.Id != first.Id),
+                TimeSpan.FromSeconds(30)).Success,
+            "another engine started");
+        app.WaitForText("BackendStatus", "is running");
+    }
+
+    [Fact]
     public void TheBackendDoesNotOutliveAKilledApp()
     {
         using var app = InstalledApp.Launch();

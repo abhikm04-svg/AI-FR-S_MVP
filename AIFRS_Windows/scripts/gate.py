@@ -30,10 +30,10 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend"
 APP = ROOT / "app"
 
-RUST_LINE_FLOOR = 90
+RUST_LINE_FLOOR = 95
 # Pinned, so that a new nightly cannot change what the gate means.
 NIGHTLY = "nightly-2026-12-25"
-DOTNET_LINE_FLOOR = 85
+DOTNET_LINE_FLOOR = 98
 
 # Ways a test can be switched off without failing.
 SILENCERS = {

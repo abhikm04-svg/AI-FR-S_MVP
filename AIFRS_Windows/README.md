@@ -29,7 +29,8 @@ Uninstalling leaves your runs and settings in `%LOCALAPPDATA%\AIFRS`; delete tha
 Every figure and a basic report work without AI. To have a model write the commentary, open
 **Settings** and either sign in with OpenRouter or paste your own key for Gemini, Claude, OpenAI or any
 OpenAI-compatible service. **The provider may charge you**; AIFRS charges nothing. Keys are encrypted
-with Windows for your account. To write a report, the figures of that analysis are sent to the provider
+with Windows for your account, and **Remove key** in Settings takes one off your PC (uninstalling does
+not). To write a report, the figures of that analysis are sent to the provider
 you chose.
 
 ## Where the data comes from

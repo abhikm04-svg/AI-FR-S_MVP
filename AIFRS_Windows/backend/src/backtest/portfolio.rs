@@ -344,7 +344,7 @@ fn relative_stats(s: &bm::BenchmarkStats) -> RelativeStats {
         information_ratio: num::round(s.information_ratio, 2),
         up_capture: s.up_capture.map(|v| num::round(v, 2)),
         down_capture: s.down_capture.map(|v| num::round(v, 2)),
-        correlation: num::round(s.correlation, 2),
+        correlation: s.correlation.map(|v| num::round(v, 2)),
     }
 }
 

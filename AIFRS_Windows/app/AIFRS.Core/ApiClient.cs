@@ -81,7 +81,8 @@ public sealed class ApiClient
             await Check(response);
             return (await response.Content.ReadFromJsonAsync<T>(Json.Options))!;
         }
-        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or JsonException)
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or JsonException
+            or ObjectDisposedException)
         {
             throw new ApiException("The analysis engine did not answer. Restart AIFRS and try again.");
         }

@@ -109,7 +109,8 @@ pub struct BenchmarkStats {
     pub information_ratio: f64,
     pub up_capture: Option<f64>,
     pub down_capture: Option<f64>,
-    pub correlation: f64,
+    /// None when the holding never moves.
+    pub correlation: Option<f64>,
 }
 
 fn forward_fill(column: &mut [Option<f64>]) {
@@ -195,7 +196,7 @@ pub fn benchmark_relative(
         information_ratio,
         up_capture: capture(|r| r > 0.0),
         down_capture: capture(|r| r < 0.0),
-        correlation: num::correlation(&asset, &bench),
+        correlation: Some(num::correlation(&asset, &bench)).filter(|c| c.is_finite()),
     })
 }
 
@@ -305,4 +306,27 @@ pub fn policy_benchmark(
         return None;
     }
     Some(rebalanced_curve(&frame, &weights))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::series::from_day_number;
+
+    #[test]
+    fn a_holding_that_never_moves_has_no_correlation() {
+        let series = |value: fn(i64) -> f64| {
+            Series::from_points(
+                (0..300)
+                    .map(|i| (from_day_number(19_000 + i), value(i)))
+                    .collect(),
+            )
+        };
+        let flat = series(|_| 100.0);
+        let moving = series(|i| 100.0 + (i % 7) as f64);
+        let stats = benchmark_relative(&flat, &moving, 0.06).unwrap();
+        // Stored as NaN it would read back as nothing, and the run with it.
+        assert_eq!(stats.correlation, None);
+        assert_eq!(stats.beta, 0.0);
+    }
 }

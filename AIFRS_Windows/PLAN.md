@@ -223,7 +223,13 @@ The live probe of the data sources now gates like every other job.
 - Branch: `aifrs-windows`. Finished work merges into `develop` (the user's instruction, 26 Dec 2026), not
   `main`. No Release is published.
 - The gate is `python scripts/gate.py` (in `AIFRS_Windows/`); the `windows` stage runs in CI.
-- Coverage floors: Rust 90% of lines, `AIFRS.Core` 85%. The Windows job object is excluded from the .NET
+- Coverage floors: Rust 95% of lines, `AIFRS.Core` 98%, set at what is reached. What the floors leave
+  uncovered is mostly error branches that need a failing disk, database or operating system to reach
+  (run `cargo llvm-cov --show-missing-lines` for the list). The WinUI project is not measured; the
+  installed-app journeys exercise it.
+- One AIFRS runs at a time for each data folder (a second launch brings the first forward, and the
+  backend locks the folder). A backend that stops is started again, up to three times. Its error output
+  is kept in `engine.log` beside the database. The Windows job object is excluded from the .NET
   figure and checked by the installed-app test that kills the app.
 
 ## Needs the user

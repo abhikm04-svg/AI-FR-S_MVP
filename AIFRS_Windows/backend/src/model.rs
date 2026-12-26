@@ -163,7 +163,7 @@ pub struct RelativeStats {
     pub information_ratio: f64,
     pub up_capture: Option<f64>,
     pub down_capture: Option<f64>,
-    pub correlation: f64,
+    pub correlation: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
