@@ -1,0 +1,60 @@
+# AIFRS for Windows
+
+Screens Indian stocks, ETFs and mutual funds against your goal and risk limits, builds an illustrative
+portfolio, backtests it and writes a report. It runs on your own PC. Free and open source (Apache 2.0).
+
+## Disclaimer
+
+AIFRS produces an automatically generated, AI-assisted overview for information and education only. It is not investment advice, a research report or a recommendation to buy, sell or hold any security under the regulations of the Securities and Exchange Board of India (SEBI). AIFRS and its contributors are not registered with SEBI as investment advisers or research analysts. AIFRS does not know your full financial situation. AI output and market data can be wrong, incomplete or out of date. Scores, illustrative portfolios, backtests and simulations are hypothetical, and past performance does not guarantee future results. Investments in securities are subject to market risks, including loss of capital. Consult a SEBI-registered investment adviser before investing.
+
+## Install
+
+You need 64-bit Windows 10 (1809 or later) or Windows 11. No administrator rights are needed.
+
+1. Get `setup.exe`. There is no published release yet: open the repository's **Actions** tab, choose the
+   latest successful "AIFRS Windows" run on the `aifrs-windows` branch, and download the `aifrs-setup`
+   artifact (GitHub asks you to sign in, and keeps it for 7 days).
+2. Run it. **`setup.exe` is not code-signed**, so Windows SmartScreen will warn that the publisher is
+   unknown: choose **More info**, then **Run anyway**. Only do this for a copy you got from this
+   repository.
+3. Start **AIFRS** from the Start menu. Read and acknowledge the disclaimer.
+
+On first start it downloads ten years of mutual fund prices, which takes several minutes. Stocks can be
+screened in the meantime; funds are included once the download has finished.
+
+Uninstalling leaves your runs and settings in `%LOCALAPPDATA%\AIFRS`; delete that folder to remove them.
+
+## AI reports (optional)
+
+Every figure and a basic report work without AI. To have a model write the commentary, open
+**Settings** and either sign in with OpenRouter or paste your own key for Gemini, Claude, OpenAI or any
+OpenAI-compatible service. **The provider may charge you**; AIFRS charges nothing. Keys are encrypted
+with Windows for your account. To write a report, the figures of that analysis are sent to the provider
+you chose.
+
+## Where the data comes from
+
+Your PC fetches prices directly from Yahoo Finance, NSE, AMFI and mfapi.in; nothing is redistributed by
+this project. Some of these sites' terms restrict automated access (see "Data sources and their terms"
+in [PLAN.md](PLAN.md)). Read them and decide whether your use is allowed. AIFRS is not affiliated with
+or endorsed by any of them.
+
+## Build from source
+
+Needs Rust (MSVC toolchain), the .NET 10 SDK, Python 3 and Inno Setup 6.
+
+```powershell
+cd AIFRS_Windows
+./scripts/build_windows.ps1     # makes dist\setup.exe
+./scripts/test_installed.ps1    # installs it, drives the app, uninstalls it
+```
+
+## Tests
+
+```bash
+python scripts/gate.py          # every stage this system can run
+```
+
+`rust` needs `cargo-llvm-cov`; `parity` needs `pip install -r ../backend/requirements.txt`; `windows`
+(installer and app) needs Windows. The Rust code and `AIFRS.Core` also build and test on Linux. No test
+may fail or be skipped. Design, decisions and status are in [PLAN.md](PLAN.md).

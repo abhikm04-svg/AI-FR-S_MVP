@@ -1,0 +1,277 @@
+//! Turns the shortlist into a portfolio and puts it through the backtest: history
+//! against the policy benchmark, the goal simulation, the walk-forward check of the
+//! screen and the out-of-sample run of the whole rule. Every number the report quotes
+//! comes from here.
+
+use crate::analysis::goals::{self, resolve_goal};
+use crate::analysis::scoring::{g, score_rows, screen_for_goal};
+use crate::backtest::benchmark::{self as bm, Benchmarks};
+use crate::backtest::metrics::elapsed_years;
+use crate::backtest::oos::walk_forward_portfolio;
+use crate::backtest::portfolio::{self as pf, Prices};
+use crate::backtest::simulation::{self, GoalInputs};
+use crate::backtest::walkforward::walk_forward;
+use crate::model::{
+    AssetMetrics, AssetRef, BacktestSummary, GoalAssessment, OutOfSampleResult, PortfolioPosition,
+    ScreenValidation, UserPrefs,
+};
+use crate::num;
+use crate::pipeline::analyst::{shortlist as pick_shortlist, volatility_cap};
+use crate::pipeline::researcher::{MF_INSTRUMENT, asset_class_of, asset_metrics};
+use crate::series::Series;
+use std::collections::{BTreeMap, HashMap};
+
+const TARGET_REALISM_MARGIN_PCT: f64 = 1.0;
+
+// S&P's SPIVA India scorecards report that roughly a quarter of funds are merged or
+// closed within ten years, which is the bias a survivors-only universe carries.
+pub const SURVIVORSHIP_LIMITATION: &str = "Only funds and stocks that exist today are tested, so ones that closed or merged are missing. S&P's SPIVA India scorecards find roughly a quarter of funds disappear within ten years, so every result here looks better than a real investor's would have. Free data sources cannot remove this.";
+pub const IN_SAMPLE_LIMITATION: &str = "The holdings in the headline backtest were chosen using the same history they are tested on, so it is optimistic about them. The out-of-sample test re-runs the whole rule as it would have run in each past year, which is the fairer guide.";
+pub const FIXED_LIMITATIONS: [&str; 4] = [
+    "The first and last calendar years in the table are partial years.",
+    "Sharpe and Sortino ratios use a flat 6% a year risk-free rate for the whole period.",
+    "Trading costs, exit loads and taxes are not modelled. Fund returns come from NAVs, which are already net of running costs, but no free source lists each fund's expense ratio, so costs are not part of the score.",
+    "Past performance does not predict future returns. This is analysis, not investment advice.",
+];
+
+pub fn simulation_limitation() -> String {
+    format!(
+        "The goal-outcome simulation resamples this window's monthly returns, so its swings are no worse than the window's. Its average return is capped at long-run assumptions (equity {}%, debt {}%, gold {}% a year), which are judgement calls, not forecasts.",
+        g(goals::LONG_RUN_EQUITY_PCT),
+        g(goals::LONG_RUN_DEBT_PCT),
+        g(goals::LONG_RUN_GOLD_PCT)
+    )
+}
+
+fn benchmark_limitation(benchmarks: &Benchmarks) -> String {
+    let equity = if benchmarks.equity_key == bm::EQUITY_TR_PROXY {
+        "the equity benchmark is the Nifty 50 total return, taken from the NAV of a Nifty 50 index fund (dividends reinvested, net of its roughly 0.2% fee, so it slightly understates the index)"
+    } else {
+        "the equity benchmark is the Nifty 50 price index, which leaves out dividends and so understates what the market paid"
+    };
+    let debt = if benchmarks.debt.is_some() {
+        "the debt benchmark is the median return of today's open-ended debt funds, because no free debt index series exists (it includes longer-duration funds that take more risk than a short-horizon goal would)"
+    } else {
+        "the debt benchmark is a flat 6% a year accrual, because no free debt index series exists"
+    };
+    format!("Benchmarks: {equity}; {debt}.")
+}
+
+fn limitations(benchmarks: &Benchmarks, notes: Vec<String>) -> Vec<String> {
+    let mut out = notes;
+    out.push(SURVIVORSHIP_LIMITATION.into());
+    out.push(IN_SAMPLE_LIMITATION.into());
+    out.push(benchmark_limitation(benchmarks));
+    out.push(simulation_limitation());
+    out.extend(FIXED_LIMITATIONS.map(String::from));
+    out
+}
+
+/// The shortlist could not be turned into a tested portfolio; the message is safe to
+/// show to the person.
+#[derive(Debug, PartialEq)]
+pub struct BacktestError(pub String);
+
+pub struct Outcome {
+    pub shortlist: Vec<AssetMetrics>,
+    pub assessment: GoalAssessment,
+    pub positions: Vec<PortfolioPosition>,
+    pub summary: BacktestSummary,
+}
+
+/// The analyst's rule as it would have run at a past date: the same gates and score
+/// weights, on the trailing year only.
+fn goal_scores(
+    assessment: &GoalAssessment,
+    rows: &[BTreeMap<&str, f64>],
+    groups: &[&str],
+) -> Vec<Option<f64>> {
+    score_rows(rows, groups, &assessment.score_weights)
+        .into_iter()
+        .zip(rows)
+        .map(|(score, row)| {
+            let too_volatile = row
+                .get("vol_hist_pct")
+                .is_some_and(|v| *v > assessment.effective_max_volatility_pct);
+            let too_deep = row
+                .get("max_drawdown_pct")
+                .is_some_and(|v| *v < assessment.max_drawdown_limit_pct);
+            score.filter(|_| !(too_volatile || too_deep))
+        })
+        .collect()
+}
+
+fn validate_screen(
+    universe: &[AssetRef],
+    universe_prices: &Prices,
+    assessment: &GoalAssessment,
+) -> Result<ScreenValidation, &'static str> {
+    let groups: Vec<(String, String)> = universe
+        .iter()
+        .filter(|a| universe_prices.contains_key(&a.ticker))
+        .filter_map(|a| {
+            let class = asset_class_of(a);
+            assessment
+                .target_mix
+                .contains_key(class)
+                .then(|| (a.ticker.clone(), class.to_string()))
+        })
+        .collect();
+    walk_forward(universe_prices, &groups, &|rows, labels| {
+        goal_scores(assessment, rows, labels)
+    })
+    .ok_or("Screen validation was skipped: too few assets had enough history to test the screen.")
+}
+
+/// What the median open-ended debt fund returned: the debt leg of the benchmark.
+fn debt_peer_curve(universe: &[AssetRef], universe_prices: &Prices) -> Option<Series> {
+    let peers: Vec<&Series> = universe
+        .iter()
+        .filter(|a| a.instrument_type == MF_INSTRUMENT && asset_class_of(a) == goals::DEBT)
+        .filter_map(|a| universe_prices.get(&a.ticker))
+        .collect();
+    bm::peer_median_curve(&peers)
+}
+
+/// Runs the whole rule (gates, goal score, shortlist, portfolio) on the history known
+/// at each past year-end and holds the result for a year.
+fn out_of_sample(
+    universe: &[AssetRef],
+    universe_prices: &Prices,
+    prefs: &UserPrefs,
+    benchmarks: &Benchmarks,
+) -> Result<OutOfSampleResult, String> {
+    let resolved = resolve_goal(prefs);
+    let user_cap = volatility_cap(&prefs.risk);
+    let min_history = resolved.profile.min_history_years(resolved.horizon_years);
+    let assets: HashMap<&str, &AssetRef> =
+        universe.iter().map(|a| (a.ticker.as_str(), a)).collect();
+    let tickers: Vec<&str> = universe.iter().map(|a| a.ticker.as_str()).collect();
+    walk_forward_portfolio(
+        universe_prices,
+        &tickers,
+        &|ticker, window| {
+            if elapsed_years(window) < min_history {
+                return None; // the gate would drop it: skip the maths
+            }
+            asset_metrics(assets[ticker], window)
+        },
+        &|metrics| {
+            let screen = screen_for_goal(metrics, resolved, user_cap, &prefs.instruments);
+            (!screen.eligible.is_empty())
+                .then(|| (pick_shortlist(&screen.eligible), screen.assessment.target_mix))
+        },
+        benchmarks,
+    )
+    .ok_or_else(|| {
+        format!(
+            "The out-of-sample test was skipped: the stored history is too short to pick holdings with {} years of data at least two years before today.",
+            g(min_history)
+        )
+    })
+}
+
+pub struct Inputs<'a> {
+    pub shortlist: &'a [AssetMetrics],
+    pub assessment: &'a GoalAssessment,
+    pub prefs: &'a UserPrefs,
+    /// Seeds the simulation, so a run repeats exactly.
+    pub seed: &'a str,
+    /// Histories of the candidates, at least those of the shortlist.
+    pub prices: &'a Prices,
+    /// The benchmark downloads.
+    pub downloaded: &'a BTreeMap<String, Series>,
+    pub universe: &'a [AssetRef],
+}
+
+/// CPU-bound.
+pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
+    let Inputs {
+        assessment,
+        prefs,
+        prices,
+        universe,
+        ..
+    } = *inputs;
+    let benchmarks = bm::select_benchmarks(inputs.downloaded, debt_peer_curve(universe, prices));
+    let shortlist = pf::attach_benchmark_stats(inputs.shortlist, prices, &benchmarks);
+
+    let build = pf::build_portfolio(&shortlist, prices, &assessment.target_mix, prefs.capital)
+        .ok_or_else(|| {
+            BacktestError("None of the shortlisted assets have enough price history to build a portfolio from.".into())
+        })?;
+    let backtest = pf::backtest_portfolio(&build, prices, &assessment.target_mix, &benchmarks)
+        .ok_or_else(|| {
+            BacktestError("The illustrative portfolio's holdings do not share enough overlapping price history to backtest.".into())
+        })?;
+
+    let target_return = goals::target_return_pct(&prefs.target_return);
+    let weight_total = num::py_sum(build.positions.iter().map(|p| p.weight_pct));
+    let long_run_pct = num::py_sum(
+        build
+            .positions
+            .iter()
+            .map(|p| p.weight_pct * goals::long_run_return_pct(&p.asset_class)),
+    ) / weight_total;
+    let outcome = simulation::goal_outcome(
+        &backtest.curve_series,
+        &GoalInputs {
+            horizon_years: assessment.horizon_years,
+            seed_text: inputs.seed,
+            capital: prefs.capital,
+            target_amount: prefs.target_amount,
+            target_return_pct: target_return,
+            return_ceiling_pct: Some(long_run_pct),
+        },
+    );
+    let validation = validate_screen(universe, prices, assessment);
+    let oos = out_of_sample(universe, prices, prefs, &benchmarks);
+
+    let mut assessment = assessment.clone();
+    let cagr = backtest.portfolio.cagr_pct;
+    if let Some(target) = target_return {
+        if target > cagr + TARGET_REALISM_MARGIN_PCT {
+            assessment.warnings.push(format!(
+                "Your target of {}% a year is above this portfolio's historical {}% a year; reaching it would need a better market than the one tested, or more risk than your goal allows.",
+                g(target),
+                g(cagr)
+            ));
+        } else if target > long_run_pct + TARGET_REALISM_MARGIN_PCT {
+            assessment.warnings.push(format!(
+                "Your target of {}% a year is above the {long_run_pct:.1}% this mix is assumed to earn over the long run, even though the tested years did better.",
+                g(target)
+            ));
+        }
+    }
+
+    let notes: Vec<String> = validation
+        .as_ref()
+        .err()
+        .map(|n| n.to_string())
+        .into_iter()
+        .chain(oos.as_ref().err().cloned())
+        .collect();
+
+    Ok(Outcome {
+        shortlist,
+        assessment,
+        positions: build.positions,
+        summary: BacktestSummary {
+            start: backtest.start,
+            end: backtest.end,
+            years: backtest.years,
+            rebalance: "Annual".into(),
+            benchmark_label: backtest.benchmark_label,
+            portfolio: backtest.portfolio,
+            benchmark: backtest.benchmark,
+            relative: backtest.relative,
+            calendar_years: backtest.calendar_years,
+            curve: backtest.curve,
+            goal_outcome: outcome,
+            screen_validation: validation.ok(),
+            out_of_sample: oos.ok(),
+            portfolio_notes: build.notes,
+            limitations: limitations(&benchmarks, notes),
+        },
+    })
+}

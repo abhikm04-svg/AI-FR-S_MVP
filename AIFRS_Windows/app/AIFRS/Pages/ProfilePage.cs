@@ -1,0 +1,159 @@
+using AIFRS.Core;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+namespace AIFRS.Pages;
+
+internal sealed partial class ProfilePage : UserControl
+{
+    private readonly IShell _shell;
+    private readonly ProfileForm _form = new();
+    private readonly TextBlock _errors = Ui.Text("").Id("FormErrors");
+    private readonly Button _submit;
+
+    public ProfilePage(IShell shell)
+    {
+        _shell = shell;
+        _errors.Foreground = Ui.Brush(255, 0xFF, 0x8A, 0x8A);
+        _submit = Ui.Button("Start analysis", "Submit", Submit, accent: true);
+
+        var instruments = Ui.Row(16);
+        foreach (var option in ProfileForm.InstrumentOptions)
+        {
+            var box = new CheckBox { Content = option, IsChecked = _form.Instruments.Contains(option) }.Id("Instrument-" + option);
+            box.Checked += (_, _) => Change(() => _form.Toggle(option, true));
+            box.Unchecked += (_, _) => Change(() => _form.Toggle(option, false));
+            instruments.Children.Add(box);
+        }
+
+        var single = Choice("Risk appetite", "Risk", ProfileForm.RiskOptions, _form.Risk, v => _form.Risk = v);
+        var range = Ui.Row(
+            12,
+            Choice("From", "RiskFrom", ProfileForm.RiskOptions, _form.RiskFrom, v => _form.RiskFrom = v),
+            Choice("To", "RiskTo", ProfileForm.RiskOptions, _form.RiskTo, v => _form.RiskTo = v));
+        range.Visibility = Visibility.Collapsed;
+        var useRange = new CheckBox { Content = "Allow a range of risk levels" }.Id("RiskRange");
+        useRange.Checked += (_, _) => Change(() => Range(true));
+        useRange.Unchecked += (_, _) => Change(() => Range(false));
+
+        void Range(bool on)
+        {
+            _form.RiskIsRange = on;
+            single.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+            range.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        var hint = Ui.Muted(_form.GoalHint);
+        var goal = Choice(
+            "Financial goal", "Goal", ProfileForm.GoalOptions.Select(g => g.Label).ToArray(),
+            ProfileForm.GoalOptions.First(g => g.Value == _form.GoalType).Label,
+            label =>
+            {
+                _form.GoalType = ProfileForm.GoalOptions.First(g => g.Label == label).Value;
+                hint.Text = _form.GoalHint;
+            });
+
+        var data = Ui.Muted("").Id("DataStatus");
+        Content = Ui.Page(Ui.Column(
+            16,
+            Ui.Heading("Your goal and limits", 28),
+            Ui.Muted("These set which instruments are screened and how the illustrative portfolio is built."),
+            Ui.Muted("Investment types"),
+            instruments,
+            single,
+            useRange,
+            range,
+            Ui.Row(
+                12,
+                Choice("Target return (CAGR %)", "TargetReturn", ProfileForm.ReturnOptions, _form.TargetReturn, v => _form.TargetReturn = v),
+                Input("Time horizon (years)", "Horizon", _form.Horizon, v => _form.Horizon = v)),
+            goal,
+            hint,
+            Ui.Row(
+                12,
+                Input("Capital to deploy (₹, optional)", "Capital", _form.Capital, v => _form.Capital = v),
+                Input("Target amount (₹, optional)", "TargetAmount", _form.TargetAmount, v => _form.TargetAmount = v)),
+            _errors,
+            _submit,
+            data));
+
+        Loaded += (_, _) => ShowData(data);
+    }
+
+    private async void ShowData(TextBlock data)
+    {
+        // The engine may still be starting; this line is only for information.
+        for (var attempt = 0; attempt < 600 && IsLoaded; attempt++)
+        {
+            try
+            {
+                var info = await _shell.Api.Ingestion();
+                if (info.Run is not { Status: "running" } run)
+                {
+                    data.Text = info.Schemes > 0
+                        ? ""
+                        : "Mutual fund prices have not been downloaded yet; a run started now will not include funds.";
+                    return;
+                }
+
+                data.Text = $"Downloading mutual fund prices: {run.Succeeded + run.Failed} of {run.Total}. A run started now may miss some funds.";
+            }
+            catch (ApiException)
+            {
+            }
+
+            await Task.Delay(2000);
+        }
+    }
+
+    private void Change(Action change)
+    {
+        change();
+        var errors = _form.Errors();
+        _errors.Text = string.Join("\n", errors);
+        _submit.IsEnabled = errors.Count == 0;
+    }
+
+    private ComboBox Choice(string header, string id, IReadOnlyList<string> options, string selected, Action<string> set)
+    {
+        var box = new ComboBox { Header = header, MinWidth = 260 }.Id(id);
+        foreach (var option in options)
+        {
+            box.Items.Add(option);
+        }
+
+        box.SelectedItem = selected;
+        box.SelectionChanged += (_, _) => Change(() => set((string)box.SelectedItem));
+        return box;
+    }
+
+    private TextBox Input(string header, string id, string value, Action<string> set)
+    {
+        var box = new TextBox { Header = header, Text = value, Width = 260 }.Id(id);
+        box.TextChanged += (_, _) => Change(() => set(box.Text));
+        return box;
+    }
+
+    private void Submit()
+    {
+        if (_form.Errors().Count > 0)
+        {
+            return;
+        }
+
+        _submit.IsEnabled = false;
+        _shell.Do(async () =>
+        {
+            try
+            {
+                var id = await _shell.Api.CreateSession(_form.Request());
+                await _shell.Api.Run(id);
+                _shell.Go(new RunPage(_shell, id));
+            }
+            finally
+            {
+                _submit.IsEnabled = true;
+            }
+        });
+    }
+}

@@ -1,0 +1,319 @@
+//! The report: the prompt for the AI provider, the plain report used without
+//! one, and the disclaimer that code puts on both.
+
+use crate::analysis::scoring::g;
+use crate::model::{
+    AssetMetrics, BacktestSummary, GoalAssessment, PortfolioPosition, Risk, UserPrefs,
+};
+use chrono::NaiveDate;
+use regex::Regex;
+use serde::Serialize;
+use serde_json::{Value, json};
+use std::sync::LazyLock;
+
+/// The same file the installer, the app and the README show.
+pub const DISCLAIMER: &str = include_str!("../../legal/DISCLAIMER.txt");
+pub const SHORT_NOTICE: &str = include_str!("../../legal/SHORT_NOTICE.txt");
+
+const TOP_SCREENED_IN_PROMPT: usize = 5;
+const DISCLAIMER_HEADING: &str = "# **Disclaimer**";
+
+/// Everything a report is written from.
+pub struct Facts<'a> {
+    pub metrics: &'a [AssetMetrics],
+    pub prefs: &'a UserPrefs,
+    pub assessment: &'a GoalAssessment,
+    pub portfolio: &'a [PortfolioPosition],
+    pub backtest: &'a BacktestSummary,
+    pub date: NaiveDate,
+}
+
+fn profile_line(facts: &Facts) -> String {
+    let risk = match &facts.prefs.risk {
+        Risk::One(level) => level.clone(),
+        Risk::Range(low, high) => format!("{low} to {high}"),
+    };
+    format!(
+        "{risk} risk | Target: {}% a year | {} years | Goal: {}",
+        facts.prefs.target_return,
+        g(facts.assessment.horizon_years),
+        facts.assessment.goal_label
+    )
+}
+
+fn date_line(date: NaiveDate) -> String {
+    format!("**Date:** {}", date.format("%B %d, %Y"))
+}
+
+/// Drops absent values, so the model is not told about them.
+fn without_nulls(value: impl Serialize) -> Value {
+    fn strip(value: &mut Value) {
+        match value {
+            Value::Object(map) => {
+                map.retain(|_, v| !v.is_null());
+                map.values_mut().for_each(strip);
+            }
+            Value::Array(items) => items.iter_mut().for_each(strip),
+            _ => {}
+        }
+    }
+    let mut value = serde_json::to_value(value).unwrap_or(Value::Null);
+    strip(&mut value);
+    value
+}
+
+pub fn fact_sheet(facts: &Facts) -> Value {
+    let mut backtest = without_nulls(facts.backtest);
+    if let Some(map) = backtest.as_object_mut() {
+        map.remove("curve");
+    }
+    let top = &facts.metrics[..facts.metrics.len().min(TOP_SCREENED_IN_PROMPT)];
+    json!({
+        "goal": {
+            "type": facts.assessment.goal_label,
+            "horizon_years": facts.assessment.horizon_years,
+            "target_return": facts.prefs.target_return,
+            "target_amount_inr": facts.prefs.target_amount,
+            "capital_inr": facts.prefs.capital,
+        },
+        "target_asset_class_mix_pct": facts.assessment.target_mix,
+        "limits_applied": facts.assessment.constraints,
+        "warnings": facts.assessment.warnings,
+        "illustrative_portfolio": without_nulls(facts.portfolio),
+        "backtest": backtest,
+        "highest_scoring_in_screen": without_nulls(top),
+    })
+}
+
+pub fn prompt(facts: &Facts) -> String {
+    format!(
+        r#"You write plain-language summaries of the results of a screening and backtesting tool for the Indian market, for information and education.
+
+**Fact Sheet (JSON) -- the goal, the limits applied, the illustrative portfolio and its backtest:**
+{sheet}
+
+**Task:**
+Write a structured report following the EXACT format below. The app separately shows the portfolio table, the backtest charts and the highest-scoring instruments, so do NOT list individual holdings or rank them yourself -- explain what the numbers mean for this goal.
+
+**Required Output Format:**
+
+{date}
+**Profile:** {profile}
+
+---
+
+# **Summary**
+(Max 120 words: how the target mix relates to this goal and horizon, and what the backtest shows about it.)
+
+# **How the Illustrative Portfolio Is Built**
+(Max 120 words: how the asset classes fit together, and why the mix differs from a list of the highest past returns.)
+
+# **What the Backtest Shows**
+(Max 120 words: illustrative portfolio against its benchmark, the worst fall, and the simulated chance of reaching the goal if one is given. The headline backtest holds today's picks over history they were chosen from, so it flatters them. If the fact sheet has an out_of_sample result (the whole rule re-run as it would have run each past year), give those figures against their benchmark and say how many years the rule beat it; treat that as the fairer guide.)
+
+# **Indian Market Context**
+(Max 50 words: general factors such as inflation, RBI policy and sector growth. No forecasts.)
+
+# **Risk Factors**
+(Max 80 words: volatility, drawdown, and every item in the fact sheet's warnings and limitations that matters here.)
+
+**Constraints:**
+- **You are not an investment adviser or research analyst.** Never tell the reader to buy, sell, hold or invest in anything. Do not recommend, suggest or advise any action. Give no price targets, and promise or predict no returns.
+- **Do not write a disclaimer.** The app adds its own.
+- **Tone:** formal, factual and honest about limits.
+- **Currency:** use the ₹ symbol.
+- **Data:** use only numbers that appear in the fact sheet, quoted as given. Never invent, estimate or recompute figures. Describe the backtest as historical and the goal probability as a simulation, not a promise. If the fact sheet has warnings, reflect them.
+"#,
+        sheet = fact_sheet(facts),
+        date = date_line(facts.date),
+        profile = profile_line(facts),
+    )
+}
+
+/// The figures restated without commentary. `notice` says why there is none.
+pub fn plain(facts: &Facts, notice: &str) -> String {
+    let assessment = facts.assessment;
+    let backtest = facts.backtest;
+    let stats = &backtest.portfolio;
+    let mix: Vec<String> = assessment
+        .target_mix
+        .iter()
+        .map(|(name, pct)| format!("{}% {name}", g(*pct)))
+        .collect();
+    let mut lines = vec![
+        date_line(facts.date),
+        format!("**Profile:** {}", profile_line(facts)),
+        String::new(),
+        format!("> {notice}"),
+        String::new(),
+        "---".into(),
+        String::new(),
+        "# **Summary**".into(),
+        format!(
+            "For a {}-year {} goal the target mix is {}, with each holding limited to {}% volatility and a worst fall no deeper than {}%.",
+            g(assessment.horizon_years),
+            assessment.goal_label.to_lowercase(),
+            mix.join(", "),
+            g(assessment.effective_max_volatility_pct),
+            g(assessment.max_drawdown_limit_pct.abs()),
+        ),
+        String::new(),
+        "# **Illustrative Portfolio**".into(),
+    ];
+    lines.extend(
+        facts
+            .portfolio
+            .iter()
+            .map(|p| format!("- {}: {}% ({})", p.name, g(p.weight_pct), p.asset_class)),
+    );
+    lines.push(String::new());
+    lines.push("# **What the Backtest Shows**".into());
+    let benchmark = backtest.benchmark.as_ref().map_or(".".into(), |b| {
+        format!(", which returned {}% a year.", g(b.cagr_pct))
+    });
+    lines.push(format!(
+        "Over {} years ({} to {}) this portfolio returned {}% a year with {}% volatility and a worst fall of {}%. Benchmark: {}{benchmark}",
+        g(backtest.years),
+        backtest.start,
+        backtest.end,
+        g(stats.cagr_pct),
+        g(stats.volatility_pct),
+        g(stats.max_drawdown_pct.abs()),
+        backtest.benchmark_label,
+    ));
+    if let Some(outcome) = &backtest.goal_outcome
+        && let Some(probability) = outcome.probability_of_target
+    {
+        lines.push(format!(
+            "Simulated chance of reaching the goal ({}): {:.0}%.",
+            outcome.target_description,
+            probability * 100.0
+        ));
+    }
+    if let Some(oos) = &backtest.out_of_sample {
+        let against = oos.benchmark.as_ref().map_or(".".into(), |b| {
+            format!(
+                " against {}% for the benchmark and beat the benchmark in {} of them.",
+                g(b.cagr_pct),
+                oos.periods_beating_benchmark
+            )
+        });
+        lines.push(format!(
+            "Re-running the whole rule as it would have run in each of {} past years, it returned {}% a year{against}",
+            oos.periods,
+            g(oos.portfolio.cagr_pct),
+        ));
+    }
+    lines.push(String::new());
+    lines.push("# **Risk Factors**".into());
+    lines.extend(
+        assessment
+            .warnings
+            .iter()
+            .chain(&backtest.limitations)
+            .map(|w| format!("- {w}")),
+    );
+    with_disclaimer(&lines.join("\n"))
+}
+
+static ADVICE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?ix)
+        \b(?:we|i)\s+(?:strongly\s+)?(?:recommend|advise|suggest)\b
+        | \b(?:you|investors?)\s+(?:should|must|ought\s+to)\s+(?:consider\s+)?(?:buy|sell|hold|invest|allocat|purchas|exit|accumulat)
+        | \b(?:strong\s+)?(?:buy|sell|hold)\s+(?:rating|call|recommendation)\b
+        | \bstrong\s+(?:buy|sell)\b
+        | \b(?:price\s+target|target\s+price)s?\b
+        | \bguaranteed\s+(?:returns?|profits?|income|gains?)\b
+        | \b(?:is|are)\s+recommended\b
+        ",
+    )
+    .expect("a valid pattern")
+});
+
+/// The first words in `text` that read as advice, a price target or a promise.
+pub fn advice_wording(text: &str) -> Option<&str> {
+    ADVICE.find(text).map(|found| found.as_str())
+}
+
+/// Removes any disclaimer the text carries and appends ours.
+pub fn with_disclaimer(text: &str) -> String {
+    let mut kept = Vec::new();
+    let mut inside = false;
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        let heading = trimmed.starts_with('#') || trimmed.starts_with("**");
+        if heading {
+            let title = trimmed.trim_matches(['#', '*', ' ', ':']).to_lowercase();
+            inside = title.starts_with("disclaimer");
+        }
+        if !inside {
+            kept.push(line);
+        }
+    }
+    let body = kept.join("\n");
+    let body = body.trim_end().trim_end_matches("---").trim_end();
+    format!(
+        "{body}\n\n---\n\n{DISCLAIMER_HEADING}\n{}\n",
+        DISCLAIMER.trim()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_disclaimer_is_appended_and_a_models_own_one_replaced() {
+        let report =
+            with_disclaimer("# **Summary**\nFine.\n\n---\n# **Disclaimer**\n\"Trust me.\"");
+        assert!(!report.contains("Trust me"));
+        assert_eq!(report.matches(DISCLAIMER_HEADING).count(), 1);
+        assert!(report.contains(DISCLAIMER.trim()));
+        assert_eq!(with_disclaimer(&report), report);
+        let inline = with_disclaimer("Text\n**Disclaimer:** nothing here\nmore\n# Risks\nx");
+        assert!(inline.contains("# Risks") && !inline.contains("nothing here"));
+        assert!(with_disclaimer("").contains(DISCLAIMER.trim()));
+    }
+
+    #[test]
+    fn advice_wording_is_recognised() {
+        for text in [
+            "We recommend this fund.",
+            "Investors should buy now",
+            "You should consider investing more",
+            "A strong buy",
+            "Our 12-month price target is higher",
+            "This offers guaranteed returns",
+            "A SIP is recommended",
+        ] {
+            assert!(advice_wording(text).is_some(), "{text}");
+        }
+        for text in [
+            "The illustrative portfolio held 60% equity.",
+            "Past performance does not guarantee future results.",
+            "Annual rebalancing would sell part of the winners.",
+        ] {
+            assert_eq!(advice_wording(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_disclaimer_says_what_it_must() {
+        for required in [
+            "information and education only",
+            "not investment advice",
+            "buy, sell or hold",
+            "not registered with SEBI",
+            "past performance does not guarantee",
+            "market risks",
+            "SEBI-registered investment adviser",
+        ] {
+            assert!(DISCLAIMER.contains(required), "{required}");
+        }
+        for claim in ["compliant", "approved", "exempt"] {
+            assert!(!DISCLAIMER.contains(claim), "{claim}");
+        }
+        assert!(SHORT_NOTICE.contains("Not investment advice"));
+    }
+}

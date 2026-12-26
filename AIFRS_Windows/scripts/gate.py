@@ -1,0 +1,173 @@
+"""The gate for AIFRS for Windows: `python scripts/gate.py [stage ...]`.
+
+A change is done only when every stage passes. A skipped test fails a stage just
+as a failing test does.
+
+  rust    format, lint, tests with a line-coverage floor
+  dotnet  AIFRS.Core tests with a line-coverage floor
+  scripts the gate's and the build scripts' own tests
+  parity  the parity fixtures are still what the Python backend gives
+  windows (Windows only) setup.exe, silent install, UI tests, uninstall
+
+With no stage named, every stage this system can run is run; the ones that do not
+build on the same output run side by side.
+"""
+from __future__ import annotations
+
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from xml.etree import ElementTree
+
+ROOT = Path(__file__).resolve().parents[1]
+BACKEND = ROOT / "backend"
+APP = ROOT / "app"
+
+RUST_LINE_FLOOR = 90
+DOTNET_LINE_FLOOR = 85
+
+# Ways a test can be switched off without failing.
+SILENCERS = {
+    ".rs": re.compile(r"#\[ignore|cfg_attr\([^)]*\bignore\b"),
+    ".cs": re.compile(r"\bSkip(Unless|When)?\s*=|Assert\.Skip"),
+}
+
+
+class GateFailure(Exception):
+    pass
+
+
+def run(argv: list[str], cwd: Path = ROOT) -> str:
+    """Runs a command, prints its output in one piece and returns it."""
+    program = shutil.which(argv[0]) or argv[0]
+    done = subprocess.run([program, *argv[1:]], cwd=cwd, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace")
+    output = done.stdout + done.stderr
+    print(f"\n$ {' '.join(argv)}\n{output}", flush=True)
+    if done.returncode != 0:
+        raise GateFailure(f"`{' '.join(argv)}` exited with {done.returncode}")
+    return output
+
+
+def silenced(root: Path = ROOT) -> list[str]:
+    found = []
+    for path in root.rglob("*"):
+        pattern = SILENCERS.get(path.suffix)
+        if not pattern or {"target", "bin", "obj", "dist"} & set(path.relative_to(root).parts):
+            continue
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if pattern.search(line):
+                found.append(f"{path.relative_to(root)}:{number}")
+    return found
+
+
+def check_cargo_output(output: str) -> None:
+    for ignored in re.findall(r"(\d+) ignored", output):
+        if int(ignored):
+            raise GateFailure(f"{ignored} Rust test(s) were ignored")
+
+
+def check_trx(path: Path) -> None:
+    """Every test in a .NET result file ran and passed."""
+    counters = ElementTree.parse(path).getroot().find(".//{*}Counters")
+    if counters is None:
+        raise GateFailure(f"{path}: no test counters")
+    total, passed = int(counters.get("total", 0)), int(counters.get("passed", 0))
+    if total == 0 or passed != total:
+        raise GateFailure(f"{path}: {passed} of {total} tests passed; none may fail or be skipped")
+    print(f"{path.name}: all {total} tests passed")
+
+
+def rust_stage() -> None:
+    run(["cargo", "fmt", "--check"], BACKEND)
+    run(["cargo", "clippy", "--all-targets", "--locked", "--", "-D", "warnings"], BACKEND)
+    check_cargo_output(run(
+        ["cargo", "llvm-cov", "--locked", "--fail-under-lines", str(RUST_LINE_FLOOR)], BACKEND))
+
+
+def dotnet_stage() -> None:
+    run(["cargo", "build", "--locked", "--bins", "--examples"], BACKEND)  # the .NET tests start the real backend and fakes
+    results = ROOT / "app" / "AIFRS.Core.Tests" / "TestResults"
+    shutil.rmtree(results, ignore_errors=True)
+    run(["dotnet", "test", str(APP / "AIFRS.Core.Tests" / "AIFRS.Core.Tests.csproj"),
+         "--logger", "trx;LogFileName=core.trx", "--results-directory", str(results),
+         "-p:CollectCoverage=true", f"-p:Threshold={DOTNET_LINE_FLOOR}", "-p:ThresholdType=line",
+         "-p:ExcludeByAttribute=GeneratedCodeAttribute"])
+    check_trx(results / "core.trx")
+
+
+def scripts_stage() -> None:
+    found = silenced()
+    if found:
+        raise GateFailure("tests are switched off at " + ", ".join(found))
+    output = run([sys.executable, "-m", "unittest", "discover", "-s", "scripts", "-v"])
+    if "skipped=" in output:
+        raise GateFailure("a script test was skipped")
+
+
+def parity_stage() -> None:
+    """The committed fixtures are what the Python code still gives.
+    Needs `pip install -r backend/requirements.txt` (the repository's Python backend)."""
+    os.environ.setdefault("GEMINI_API_KEY", "not-used-by-the-fixtures")
+    run([sys.executable, str(ROOT / "parity" / "generate.py"), "--check"])
+
+
+def windows_stage() -> None:
+    if platform.system() != "Windows":
+        raise GateFailure("the windows stage needs Windows (CI runs it)")
+    for script in ("build_windows.ps1", "test_installed.ps1"):
+        run(["pwsh", "-NoProfile", "-File", str(ROOT / "scripts" / script)])
+
+
+STAGES = {"rust": rust_stage, "dotnet": dotnet_stage, "scripts": scripts_stage,
+          "parity": parity_stage, "windows": windows_stage}
+
+
+def attempt(name: str) -> str:
+    try:
+        STAGES[name]()
+        return "PASS"
+    except (GateFailure, OSError, ElementTree.ParseError) as failure:
+        return f"FAIL: {failure}"
+
+
+def main(argv: list[str]) -> int:
+    if argv[:1] == ["check-trx"] and len(argv) == 2:
+        try:
+            check_trx(Path(argv[1]))
+        except (GateFailure, OSError, ElementTree.ParseError) as failure:
+            print(failure, file=sys.stderr)
+            return 1
+        return 0
+
+    names = argv or [n for n in STAGES if n != "windows" or platform.system() == "Windows"]
+    unknown = [n for n in names if n not in STAGES]
+    if unknown:
+        print(f"Unknown stage(s): {', '.join(unknown)}. Choose from: {', '.join(STAGES)}", file=sys.stderr)
+        return 2
+
+    # rust and dotnet share cargo's target folder (cargo locks it); windows rebuilds everything.
+    together = [n for n in names if n != "windows"]
+    workers = max(1, min(len(together), (os.cpu_count() or 2) // 2))
+    with ThreadPoolExecutor(workers) as pool:
+        results = dict(zip(together, pool.map(attempt, together)))
+    if "windows" in names:
+        results["windows"] = attempt("windows")
+
+    print("\n===== gate =====")
+    for name, result in results.items():
+        print(f"  {name:<8} {result}")
+    if "windows" not in results:
+        print("  windows  not run here (needs Windows; CI runs it)")
+    passed = all(r == "PASS" for r in results.values())
+    print("GATE PASSED" if passed else "GATE FAILED")
+    return 0 if passed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

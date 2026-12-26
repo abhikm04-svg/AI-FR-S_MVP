@@ -1,0 +1,65 @@
+namespace AIFRS.Core;
+
+public enum StepState
+{
+    Pending,
+    Active,
+    Done,
+    Error,
+}
+
+public sealed record Agent(string Step, string Name, string Role, string Description);
+
+/// <summary>The four steps of a run, shown as progress cards.</summary>
+public static class Agents
+{
+    public static IReadOnlyList<Agent> All { get; } =
+    [
+        new("researcher", "Chanakya", "Market Researcher", "Scanning NSE stocks, ETFs and mutual funds…"),
+        new("analyst", "Aryabhata", "Financial Analyst", "Screening candidates against your goal, horizon and risk limits…"),
+        new("backtester", "Ramanujan", "Backtest Analyst", "Building the illustrative portfolio and testing it against its history…"),
+        new("reporter", "Tagore", "Report Writer", "Writing the report…"),
+    ];
+
+    private static readonly Dictionary<string, int> Active = new()
+    {
+        ["researching"] = 0,
+        ["analyzing"] = 1,
+        ["backtesting"] = 2,
+        ["reporting"] = 3,
+    };
+
+    /// <summary>One state for each of <see cref="All"/>.</summary>
+    public static IReadOnlyList<StepState> States(Progress? progress)
+    {
+        var status = progress?.SessionStatus ?? "pending";
+        if (status == "pending")
+        {
+            return [.. All.Select(_ => StepState.Pending)];
+        }
+
+        if (status == "completed" || progress!.NodeStatus == "done")
+        {
+            return [.. All.Select(_ => StepState.Done)];
+        }
+
+        int at;
+        StepState current;
+        if (status == "failed" || progress.NodeStatus == "error")
+        {
+            at = All.ToList().FindIndex(a => a.Step == progress.FailedStep);
+            current = StepState.Error;
+            if (at < 0)
+            {
+                return [.. All.Select(_ => StepState.Pending)];
+            }
+        }
+        else
+        {
+            at = Active.GetValueOrDefault(progress.NodeStatus ?? "");
+            current = StepState.Active;
+        }
+
+        return [.. All.Select((_, i) => i < at ? StepState.Done : i == at ? current : StepState.Pending)];
+    }
+}

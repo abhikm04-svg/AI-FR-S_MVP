@@ -1,0 +1,638 @@
+//! The whole backend over HTTP, with every outside service faked.
+
+mod common;
+
+use aifrs_backend::report::DISCLAIMER;
+use aifrs_backend::secrets::Vault;
+use aifrs_backend::server::{AppState, router};
+use chrono::Utc;
+use common::fakes::{Fake, GOOD_KEY};
+use reqwest::{Method, StatusCode};
+use serde_json::{Value, json};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+const TOKEN: &str = "test-token-test-token-test-token-0123456789";
+const USER: &str = "user-one-0001";
+
+/// Reversible but not readable, standing in for Windows' protection.
+struct FakeVault;
+
+impl Vault for FakeVault {
+    fn protect(&self, plain: &[u8]) -> Option<Vec<u8>> {
+        Some(plain.iter().map(|b| b ^ 0x5a).collect())
+    }
+
+    fn unprotect(&self, sealed: &[u8]) -> Option<Vec<u8>> {
+        Some(sealed.iter().map(|b| b ^ 0x5a).collect())
+    }
+}
+
+struct World {
+    fake: Arc<Fake>,
+    stand_in: String,
+    base: String,
+    folder: PathBuf,
+    client: reqwest::Client,
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+
+async fn serve(folder: &std::path::Path, stand_in: &str) -> String {
+    let app = aifrs_backend::assemble(folder, Some(stand_in), Box::new(FakeVault)).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let routes = router(AppState::new(TOKEN, app));
+    tokio::spawn(async move { axum::serve(listener, routes).await.unwrap() });
+    base
+}
+
+async fn world() -> World {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let folder = std::env::temp_dir().join(format!(
+        "aifrs-api-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let fake = Arc::new(Fake::default());
+    let stand_in = fake.serve().await;
+    let base = serve(&folder, &stand_in).await;
+    World {
+        fake,
+        stand_in,
+        base,
+        folder,
+        client: reqwest::Client::new(),
+    }
+}
+
+impl World {
+    async fn call(&self, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+        self.call_as(USER, method, path, body).await
+    }
+
+    async fn call_as(
+        &self,
+        user: &str,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let mut request = self
+            .client
+            .request(method, format!("{}{path}", self.base))
+            .bearer_auth(TOKEN)
+            .header("X-User-Id", user);
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        let response = request.send().await.unwrap();
+        let status = response.status();
+        let text = response.text().await.unwrap();
+        (status, serde_json::from_str(&text).unwrap_or(Value::Null))
+    }
+
+    async fn get(&self, path: &str) -> Value {
+        let (status, body) = self.call(Method::GET, path, None).await;
+        assert_eq!(status, StatusCode::OK, "{path}: {body}");
+        body
+    }
+
+    async fn post(&self, path: &str, body: Value) -> Value {
+        let (status, answer) = self.call(Method::POST, path, Some(body)).await;
+        assert!(status.is_success(), "{path}: {status} {answer}");
+        answer
+    }
+
+    async fn settle(&self, change: Value) -> Value {
+        let (status, body) = self.call(Method::PUT, "/api/settings", Some(change)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body
+    }
+
+    /// Downloads the fund prices and waits for it to finish.
+    async fn ingest(&self) {
+        self.post("/api/ingestion", json!({})).await;
+        for _ in 0..500 {
+            if self.get("/api/ingestion").await["run"]["status"] == "completed" {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the download did not finish");
+    }
+
+    /// Creates a run, waits for its end and returns the detail.
+    async fn analyse(&self, request: Value) -> Value {
+        let id = self.post("/api/sessions", request).await["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        self.post(&format!("/api/sessions/{id}/run"), json!({}))
+            .await;
+        // The stream ends when the run does.
+        let events = self.events(&id).await;
+        assert!(events.len() > 1 || events[0]["session_status"] != "running");
+        self.get(&format!("/api/sessions/{id}")).await
+    }
+
+    async fn events(&self, id: &str) -> Vec<Value> {
+        let text = tokio::time::timeout(
+            Duration::from_secs(60),
+            self.client
+                .get(format!("{}/api/sessions/{id}/stream", self.base))
+                .bearer_auth(TOKEN)
+                .header("X-User-Id", USER)
+                .send()
+                .await
+                .unwrap()
+                .text(),
+        )
+        .await
+        .expect("the run ends")
+        .unwrap();
+        text.lines()
+            .filter_map(|line| line.strip_prefix("data: "))
+            .map(|data| serde_json::from_str(data).unwrap())
+            .collect()
+    }
+}
+
+fn request() -> Value {
+    json!({
+        "instruments": ["Stocks", "Mutual Funds/ETFs", "Gold/Commodities"],
+        "risk": "Moderate",
+        "target_return": "12",
+        "goal_type": "wealth_creation",
+        "horizon_years": 5,
+        "capital": 500000,
+    })
+}
+
+fn report(detail: &Value) -> &str {
+    detail["final_thesis"].as_str().unwrap()
+}
+
+/// Every report ends with the disclaimer, whoever wrote it.
+fn assert_disclaimed(detail: &Value) {
+    assert!(
+        report(detail).trim_end().ends_with(DISCLAIMER.trim()),
+        "{}",
+        report(detail)
+    );
+}
+
+#[tokio::test]
+async fn a_run_without_ai_gives_every_number_and_the_plain_report() {
+    let w = world().await;
+    w.ingest().await;
+    let detail = w.analyse(request()).await;
+    assert_eq!(detail["status"], "completed", "{detail}");
+    assert_disclaimed(&detail);
+    assert!(report(&detail).contains("No AI provider is connected"));
+    assert_eq!(detail["report_source"], "");
+    assert!(!detail["portfolio"].as_array().unwrap().is_empty());
+    assert!(detail["backtest"]["portfolio"]["cagr_pct"].is_number());
+    assert_eq!(detail["disclaimer"], DISCLAIMER.trim());
+    let stock = detail["analyzed_metrics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["instrument_type"] == "Stocks")
+        .expect("a stock passed the screen");
+    assert_eq!(stock["pe_ratio"], "25.00");
+
+    let id = detail["id"].as_str().unwrap();
+    let history = w.get(&format!("/api/sessions/{id}/price-history")).await;
+    let first = history.as_object().unwrap().values().next().unwrap();
+    assert_eq!(first[0]["value"], 100.0);
+    assert_eq!(w.get("/api/sessions").await[0]["id"], id);
+
+    // A new process forgets the cached prices and reads the same history.
+    let again = serve(&w.folder, &w.stand_in).await;
+    let other = World {
+        base: again,
+        folder: PathBuf::from("/nonexistent"),
+        fake: w.fake.clone(),
+        stand_in: w.stand_in.clone(),
+        client: w.client.clone(),
+    };
+    assert_eq!(
+        other
+            .get(&format!("/api/sessions/{id}/price-history"))
+            .await,
+        history
+    );
+    w.fake.fail("/yahoo-query2", 500);
+    let fourth = serve(&w.folder, &w.stand_in).await;
+    let broken = World {
+        base: fourth,
+        folder: PathBuf::from("/nonexistent"),
+        fake: w.fake.clone(),
+        stand_in: w.stand_in.clone(),
+        client: w.client.clone(),
+    };
+    let (status, body) = broken
+        .call(
+            Method::GET,
+            &format!("/api/sessions/{id}/price-history"),
+            None,
+        )
+        .await;
+    // Funds come from the database; only a portfolio of symbols alone would fail.
+    assert!(
+        status == StatusCode::OK || status == StatusCode::BAD_GATEWAY,
+        "{body}"
+    );
+}
+
+#[tokio::test]
+async fn each_provider_writes_the_report_and_code_adds_the_disclaimer() {
+    let w = world().await;
+    w.ingest().await;
+    let custom = format!("{}/llm/custom", w.stand_in);
+    for (id, key, model, by) in [
+        ("gemini", GOOD_KEY, "", "Gemini gemini-3.5-flash"),
+        ("claude", GOOD_KEY, "", "Claude claude-sonnet-5-6"),
+        ("openai", GOOD_KEY, "", "OpenAI gpt-6.3-astra"),
+        ("openrouter", GOOD_KEY, "", "OpenRouter openrouter/auto"),
+        ("custom", "", "local-model", "custom provider local-model"),
+    ] {
+        if id == "custom" {
+            w.settle(json!({"update": {"id": id, "base_url": custom}}))
+                .await;
+        }
+        w.settle(json!({"provider": id, "update": {"id": id, "key": key, "model": model}}))
+            .await;
+        // The model leaves the disclaimer out and writes its own heading.
+        *w.fake.reply.lock().unwrap() =
+            "# **Summary**\nA steady mix.\n# **Disclaimer**\nTrust me.".into();
+        let detail = w.analyse(request()).await;
+        assert_eq!(detail["report_source"], by, "{}", report(&detail));
+        assert!(report(&detail).contains("A steady mix."));
+        assert!(!report(&detail).contains("Trust me"));
+        assert_disclaimed(&detail);
+    }
+    let prompt = w.fake.prompt.lock().unwrap().clone();
+    assert!(prompt.contains("not an investment adviser"));
+    assert!(prompt.contains("target_asset_class_mix_pct"));
+}
+
+#[tokio::test]
+async fn a_failing_or_advising_model_gives_the_plain_report() {
+    let w = world().await;
+    w.ingest().await;
+    w.settle(json!({"provider": "claude"})).await;
+    let detail = w.analyse(request()).await;
+    assert!(report(&detail).contains("Claude is chosen but not set up"));
+    assert_disclaimed(&detail);
+
+    w.settle(json!({"update": {"id": "claude", "key": "wrong-key"}}))
+        .await;
+    let detail = w.analyse(request()).await;
+    assert!(report(&detail).contains("the Claude API key was rejected"));
+    assert_disclaimed(&detail);
+
+    w.settle(json!({"update": {"id": "claude", "key": GOOD_KEY}}))
+        .await;
+    *w.fake.reply.lock().unwrap() = "We recommend you buy these.".into();
+    let detail = w.analyse(request()).await;
+    assert!(report(&detail).contains("read as advice"));
+    assert!(!report(&detail).contains("We recommend"));
+    assert_disclaimed(&detail);
+
+    *w.fake.reply.lock().unwrap() = "  ".into();
+    let detail = w.analyse(request()).await;
+    assert!(report(&detail).contains("the Claude request was refused"));
+    assert_disclaimed(&detail);
+}
+
+#[tokio::test]
+async fn a_run_that_cannot_work_fails_with_the_reason_and_the_step() {
+    let w = world().await;
+    let mut impossible = request();
+    impossible["instruments"] = json!(["Gold/Commodities"]);
+    impossible["risk"] = json!("Ultra Conservative");
+    let detail = w.analyse(impossible).await;
+    assert_eq!(detail["status"], "failed");
+    let events = w.events(detail["id"].as_str().unwrap()).await;
+    assert_eq!(events[0]["failed_step"], "analyst", "{events:?}");
+    assert_eq!(events[0]["error_message"], detail["error_message"]);
+
+    w.fake.fail("/yahoo-query2", 403);
+    let detail = w.analyse(request()).await;
+    assert_eq!(
+        detail["error_message"],
+        "Yahoo Finance price download failed: HTTP 403"
+    );
+    let events = w.events(detail["id"].as_str().unwrap()).await;
+    assert_eq!(events[0]["failed_step"], "researcher");
+}
+
+#[tokio::test]
+async fn requests_are_checked() {
+    let w = world().await;
+    for (field, value) in [
+        ("instruments", json!([])),
+        ("instruments", json!(["Stocks", "Stocks"])),
+        ("instruments", json!(["Bonds"])),
+        ("risk", json!("Reckless")),
+        ("risk", json!(["Moderate", "Conservative"])),
+        ("target_return", json!("40")),
+        ("goal_type", json!("lottery")),
+        ("horizon_years", json!(0.1)),
+        ("capital", json!(-1)),
+        ("target_amount", json!(2e12)),
+        ("horizon_years", json!("ten")),
+    ] {
+        let mut bad = request();
+        bad[field] = value;
+        let (status, body) = w.call(Method::POST, "/api/sessions", Some(bad)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{field}: {body}");
+        assert!(body["detail"].is_string());
+    }
+    let mut range = request();
+    range["risk"] = json!(["Conservative", "Moderate"]);
+    range["target_return"] = json!("30+");
+    let id = w.post("/api/sessions", range).await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let (status, _) = w.call_as("short", Method::GET, "/api/sessions", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    // Another installation's run reads as absent.
+    for path in ["", "/stream", "/price-history"] {
+        let path = format!("/api/sessions/{id}{path}");
+        let (status, _) = w.call_as("user-two-0002", Method::GET, &path, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+    }
+    let pending = w.get(&format!("/api/sessions/{id}")).await;
+    assert_eq!(pending["status"], "pending");
+    assert!(pending["final_thesis"].is_null());
+    assert_eq!(
+        w.client
+            .get(format!("{}/api/sessions", w.base))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn runs_and_streams_are_limited() {
+    let w = world().await;
+    w.ingest().await;
+    let mut ids = Vec::new();
+    for _ in 0..3 {
+        let created = w.post("/api/sessions", request()).await;
+        ids.push(created["id"].as_str().unwrap().to_string());
+    }
+    // A provider that does not answer keeps the runs going.
+    let hold = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}", hold.local_addr().unwrap());
+    w.settle(json!({"provider": "custom",
+                    "update": {"id": "custom", "base_url": address, "model": "m"}}))
+        .await;
+    let mut codes = Vec::new();
+    for id in &ids {
+        let path = format!("/api/sessions/{id}/run");
+        codes.push(w.call(Method::POST, &path, None).await.0.as_u16());
+    }
+    assert_eq!(codes, [202, 202, 429]);
+    let again = format!("/api/sessions/{}/run", ids[0]);
+    assert_eq!(
+        w.call(Method::POST, &again, None).await.0,
+        StatusCode::CONFLICT
+    );
+
+    let open = |id: String| {
+        w.client
+            .get(format!("{}/api/sessions/{id}/stream", w.base))
+            .bearer_auth(TOKEN)
+            .header("X-User-Id", USER)
+            .send()
+    };
+    let mut streams = Vec::new();
+    for _ in 0..5 {
+        streams.push(open(ids[0].clone()).await.unwrap());
+    }
+    assert_eq!(
+        open(ids[0].clone()).await.unwrap().status(),
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    drop(streams);
+
+    // A restart marks what was running as interrupted.
+    let restarted = serve(&w.folder, &w.stand_in).await;
+    let detail: Value = w
+        .client
+        .get(format!("{restarted}/api/sessions/{}", ids[0]))
+        .bearer_auth(TOKEN)
+        .header("X-User-Id", USER)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(detail["status"], "failed");
+    assert!(
+        detail["error_message"]
+            .as_str()
+            .unwrap()
+            .contains("app was closed")
+    );
+    drop(hold);
+}
+
+#[tokio::test]
+async fn keys_are_stored_protected_and_never_returned() {
+    let w = world().await;
+    let settings = w
+        .settle(json!({"provider": "openai", "update": {"id": "openai", "key": "sk-very-secret"}}))
+        .await;
+    assert_eq!(settings["provider"], "openai");
+    let openai = settings["providers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "openai")
+        .unwrap()
+        .clone();
+    assert_eq!(openai["has_key"], true);
+    assert!(!settings.to_string().contains("sk-very-secret"));
+    for entry in std::fs::read_dir(&w.folder).unwrap() {
+        let bytes = std::fs::read(entry.unwrap().path()).unwrap();
+        assert!(!bytes.windows(14).any(|b| b == b"sk-very-secret"));
+    }
+
+    // A new address forgets the key, so it is only sent where it was meant.
+    let settings = w
+        .settle(json!({"update": {"id": "openai", "base_url": "https://example.com/"}}))
+        .await;
+    assert!(!settings.to_string().contains("\"has_key\":true"));
+    for bad in [
+        "http://example.com",
+        "ftp://x",
+        "nonsense",
+        "https://u:p@example.com",
+    ] {
+        let change = json!({"update": {"id": "openai", "base_url": bad}});
+        let (status, _) = w.call(Method::PUT, "/api/settings", Some(change)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+    }
+    let (status, _) = w
+        .call(
+            Method::PUT,
+            "/api/settings",
+            Some(json!({"provider": "nobody"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let settings = w
+        .settle(json!({"provider": "", "update": {"id": "openai", "base_url": ""}}))
+        .await;
+    assert!(settings["provider"].is_null());
+}
+
+#[tokio::test]
+async fn a_provider_can_be_tested_and_its_models_listed() {
+    let w = world().await;
+    for id in ["gemini", "claude", "openai", "openrouter"] {
+        let answer = w.post("/api/settings/test", json!({"id": id})).await;
+        assert_eq!(answer["ok"], false, "{id}");
+        assert!(
+            answer["message"]
+                .as_str()
+                .unwrap()
+                .contains("key was rejected")
+        );
+        let (status, _) = w
+            .call(Method::GET, &format!("/api/settings/models?id={id}"), None)
+            .await;
+        assert_eq!(status, StatusCode::BAD_GATEWAY);
+        w.settle(json!({"update": {"id": id, "key": GOOD_KEY}}))
+            .await;
+        let answer = w.post("/api/settings/test", json!({"id": id})).await;
+        assert_eq!(answer["ok"], true, "{answer}");
+        let models = w.get(&format!("/api/settings/models?id={id}")).await;
+        assert!(!models["models"].as_array().unwrap().is_empty());
+    }
+    assert_eq!(
+        w.get("/api/settings/models?id=gemini").await["models"],
+        json!(["gemini-3.5-flash"])
+    );
+    w.settle(json!({"update": {"id": "openai", "model": "gone-model"}}))
+        .await;
+    let answer = w.post("/api/settings/test", json!({"id": "openai"})).await;
+    assert!(
+        answer["message"]
+            .as_str()
+            .unwrap()
+            .contains("model was not found")
+    );
+    let (status, _) = w
+        .call(
+            Method::POST,
+            "/api/settings/test",
+            Some(json!({"id": "custom"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn signing_in_with_openrouter_stores_a_key() {
+    let w = world().await;
+    assert_eq!(w.get("/api/connect/openrouter").await["state"], "idle");
+
+    // What the browser would do: open the page, then follow the redirect back.
+    let callback = |url: &str| {
+        let url = reqwest::Url::parse(url).unwrap();
+        assert!(url.as_str().starts_with(&w.stand_in));
+        let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+        assert_eq!(query["code_challenge_method"], "S256");
+        assert_eq!(query["code_challenge"].len(), 43);
+        query["callback_url"].replace("localhost", "127.0.0.1")
+    };
+    let wait_for = |state: &'static str| {
+        let w = &w;
+        async move {
+            for _ in 0..200 {
+                let status = w.get("/api/connect/openrouter").await;
+                if status["state"] == state {
+                    return status;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            panic!("never {state}");
+        }
+    };
+    let url = w.post("/api/connect/openrouter", json!({})).await["url"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let abandoned = callback(&url);
+    let url = w.post("/api/connect/openrouter", json!({})).await["url"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    wait_for("waiting").await;
+    let page = w
+        .client
+        .get(format!("{}?code=wrong", callback(&url)))
+        .send()
+        .await
+        .unwrap();
+    assert!(page.text().await.unwrap().contains("did not work"));
+    assert!(wait_for("failed").await["message"].is_string());
+    // The earlier attempt's listener is gone.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(w.client.get(&abandoned).send().await.is_err());
+
+    let url = w.post("/api/connect/openrouter", json!({})).await["url"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let page = w
+        .client
+        .get(format!("{}?code=good-code", callback(&url)))
+        .send()
+        .await
+        .unwrap();
+    assert!(page.text().await.unwrap().contains("Connected"));
+    wait_for("connected").await;
+    let settings = w.get("/api/settings").await;
+    assert_eq!(settings["provider"], "openrouter");
+    assert_eq!(settings["providers"][0]["has_key"], true);
+
+    let url = w.post("/api/connect/openrouter", json!({})).await["url"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    w.client.get(callback(&url)).send().await.unwrap();
+    assert!(
+        wait_for("failed").await["message"]
+            .as_str()
+            .unwrap()
+            .contains("cancelled")
+    );
+}
+
+#[tokio::test]
+async fn a_second_download_is_refused_while_one_runs() {
+    let w = world().await;
+    let db = aifrs_backend::db::Db::open(&w.folder.join("aifrs.sqlite")).unwrap();
+    db.start_run(Utc::now()).unwrap();
+    let (status, _) = w.call(Method::POST, "/api/ingestion", None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+}

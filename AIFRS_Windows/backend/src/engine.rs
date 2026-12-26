@@ -1,0 +1,336 @@
+//! One analysis from start to finish: researcher, analyst, backtester, reporter.
+
+use crate::analysis::goals::resolve_goal;
+use crate::analysis::scoring::{is_investable_fund, no_match_message};
+use crate::backtest::portfolio::Prices;
+use crate::db::Db;
+use crate::llm::Provider;
+use crate::market::{FUNDS, Market, STOCKS};
+use crate::model::{AssetMetrics, AssetRef, UserPrefs};
+use crate::pipeline::{analyst, backtester, researcher};
+use crate::report;
+use crate::sessions::RunState;
+use crate::settings::Settings;
+use chrono::{Local, NaiveDate};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::task::{JoinSet, spawn_blocking};
+
+const RUN_TIMEOUT: Duration = Duration::from_secs(900);
+const FUNDAMENTALS_CONCURRENCY: usize = 8;
+/// Runs whose prices are kept for the result screen's chart.
+const CACHED_RUNS: usize = 4;
+const UNEXPECTED: &str = "The analysis failed unexpectedly. Please try again.";
+const TOO_LONG: &str = "The analysis took too long and was stopped. Please try again.";
+
+pub struct Engine {
+    pub db: Arc<Db>,
+    pub market: Market,
+    pub settings: Arc<Settings>,
+    /// Price series by session, never stored.
+    prices: Mutex<Vec<(String, Arc<Prices>)>>,
+}
+
+/// A failure with its message for the person.
+struct Stop(String);
+
+impl<E: std::error::Error> From<E> for Stop {
+    fn from(error: E) -> Self {
+        // Source errors are written for the person; anything else is not.
+        eprintln!("run: {error}");
+        Stop(UNEXPECTED.into())
+    }
+}
+
+fn source(error: crate::sources::SourceError) -> Stop {
+    Stop(error.0)
+}
+
+fn settings_failed(error: crate::settings::SettingsError) -> Stop {
+    eprintln!("run: {error}");
+    Stop(UNEXPECTED.into())
+}
+
+fn with_facts(mut m: AssetMetrics, facts: &BTreeMap<&str, String>) -> AssetMetrics {
+    let take = |key: &str, slot: &mut String| {
+        if let Some(value) = facts.get(key) {
+            slot.clone_from(value);
+        }
+    };
+    take("market_cap_cr", &mut m.market_cap_cr);
+    take("pe_ratio", &mut m.pe_ratio);
+    take("pb_ratio", &mut m.pb_ratio);
+    take("debt_to_equity", &mut m.debt_to_equity);
+    take("roe", &mut m.roe);
+    take("eps_ttm", &mut m.eps_ttm);
+    take("dividend_yield", &mut m.dividend_yield);
+    take("expense_ratio", &mut m.expense_ratio);
+    m
+}
+
+impl Engine {
+    pub fn new(db: Arc<Db>, market: Market, settings: Arc<Settings>) -> Self {
+        Self {
+            db,
+            market,
+            settings,
+            prices: Mutex::default(),
+        }
+    }
+
+    pub fn cached_prices(&self, session: &str) -> Option<Arc<Prices>> {
+        let cache = self.prices.lock().unwrap_or_else(|p| p.into_inner());
+        cache.iter().find(|c| c.0 == session).map(|c| c.1.clone())
+    }
+
+    fn keep_prices(&self, session: &str, prices: Arc<Prices>) {
+        let mut cache = self.prices.lock().unwrap_or_else(|p| p.into_inner());
+        cache.push((session.to_string(), prices));
+        if cache.len() > CACHED_RUNS {
+            cache.remove(0);
+        }
+    }
+
+    /// Runs a claimed session to its end and records how it went.
+    pub async fn run(self: Arc<Self>, session: String, prefs: UserPrefs) {
+        let engine = self.clone();
+        let id = session.clone();
+        // Its own task, so that a panic ends this run and not the program.
+        let mut task = tokio::spawn(async move { engine.pipeline(&id, &prefs).await });
+        let error = match tokio::time::timeout(RUN_TIMEOUT, &mut task).await {
+            Ok(Ok(Ok(()))) => None,
+            Ok(Ok(Err(Stop(message)))) => Some(message),
+            Ok(Err(_)) => Some(UNEXPECTED.to_string()),
+            Err(_) => {
+                task.abort();
+                Some(TOO_LONG.to_string())
+            }
+        };
+        if let Err(e) = self.db.end_session(&session, error.as_deref()) {
+            eprintln!("run: {e}");
+        }
+    }
+
+    async fn pipeline(&self, session: &str, prefs: &UserPrefs) -> Result<(), Stop> {
+        let today = Local::now().date_naive();
+        let mut state = RunState {
+            node_status: "researching".into(),
+            ..RunState::default()
+        };
+        self.db.save_state(session, &state)?;
+
+        let (universe, prices, metrics, warnings) = self.research(prefs, today).await?;
+        state.node_status = "analyzing".into();
+        state.analyzed_metrics = metrics;
+        // The universe's metrics are too many to store at every step.
+        let scanned = std::mem::take(&mut state.analyzed_metrics);
+        self.db.save_state(session, &state)?;
+
+        let screen = analyst::screen(&scanned, prefs, &warnings);
+        state.goal_assessment = Some(screen.assessment.clone());
+        if screen.eligible.is_empty() {
+            state.node_status = "error".into();
+            self.db.save_state(session, &state)?;
+            return Err(Stop(no_match_message(&screen.assessment)));
+        }
+        state.analyzed_metrics = self
+            .with_fundamentals(analyst::shortlist(&screen.eligible))
+            .await?;
+        state.node_status = "backtesting".into();
+        self.db.save_state(session, &state)?;
+
+        let benchmarks = self.market.benchmarks(today).await;
+        let prices = Arc::new(prices);
+        self.keep_prices(session, prices.clone());
+        let shortlist = state.analyzed_metrics.clone();
+        let (assessment, owned_prefs, seed) =
+            (screen.assessment, prefs.clone(), session.to_string());
+        let outcome = spawn_blocking(move || {
+            backtester::analyse(&backtester::Inputs {
+                shortlist: &shortlist,
+                assessment: &assessment,
+                prefs: &owned_prefs,
+                seed: &seed,
+                prices: &prices,
+                downloaded: &benchmarks,
+                universe: &universe,
+            })
+        })
+        .await?;
+        let outcome = match outcome {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                state.node_status = "error".into();
+                self.db.save_state(session, &state)?;
+                return Err(Stop(error.0));
+            }
+        };
+        state.analyzed_metrics = outcome.shortlist;
+        state.goal_assessment = Some(outcome.assessment);
+        state.portfolio = outcome.positions;
+        state.backtest = Some(outcome.summary);
+        state.node_status = "reporting".into();
+        self.db.save_state(session, &state)?;
+
+        let (thesis, by) = self.write_report(&state, prefs, today).await?;
+        state.final_thesis = thesis;
+        state.report_source = by;
+        state.node_status = "done".into();
+        Ok(self.db.save_state(session, &state)?)
+    }
+
+    async fn research(
+        &self,
+        prefs: &UserPrefs,
+        today: NaiveDate,
+    ) -> Result<(Vec<AssetRef>, Prices, Vec<AssetMetrics>, Vec<String>), Stop> {
+        let mut warnings = Vec::new();
+        if prefs.instruments.iter().any(|i| i == FUNDS) && self.db.active_schemes()?.is_empty() {
+            warnings.push(
+                "Mutual-fund prices have not been downloaded yet, so only exchange-traded funds \
+                 were considered. The download runs in the background; try again when it has \
+                 finished."
+                    .to_string(),
+            );
+        }
+        let found = self
+            .market
+            .universe(&prefs.instruments, today)
+            .await
+            .map_err(source)?;
+        warnings.extend(found.warnings);
+        let horizon = resolve_goal(prefs).horizon_years;
+        let universe: Vec<AssetRef> = found
+            .assets
+            .into_iter()
+            .filter(|a| {
+                a.instrument_type == STOCKS
+                    || is_investable_fund(&a.name, a.category.as_deref(), horizon)
+            })
+            .collect();
+        if universe.is_empty() {
+            return Err(Stop(
+                "No candidate assets were found for the selected instruments.".into(),
+            ));
+        }
+        let tickers: Vec<String> = universe.iter().map(|a| a.ticker.clone()).collect();
+        let prices: Prices = self
+            .market
+            .prices(&tickers, today)
+            .await
+            .map_err(source)?
+            .into_iter()
+            .collect();
+        if prices.is_empty() {
+            return Err(Stop(
+                "No price history could be loaded for the selected instruments.".into(),
+            ));
+        }
+        let (universe, prices, metrics) = spawn_blocking(move || {
+            let metrics = researcher::universe_metrics(&universe, &prices);
+            (universe, prices, metrics)
+        })
+        .await?;
+        Ok((universe, prices, metrics, warnings))
+    }
+
+    async fn with_fundamentals(&self, picks: Vec<AssetMetrics>) -> Result<Vec<AssetMetrics>, Stop> {
+        let mut facts = HashMap::new();
+        let mut waiting = picks.iter().map(|m| m.ticker.clone());
+        let mut running = JoinSet::new();
+        loop {
+            while running.len() < FUNDAMENTALS_CONCURRENCY {
+                let Some(ticker) = waiting.next() else { break };
+                let lookup = self.market.fundamentals_task(ticker.clone());
+                running.spawn(async move { (ticker, lookup.await) });
+            }
+            let Some(done) = running.join_next().await else {
+                break;
+            };
+            let (ticker, found) = done?;
+            facts.insert(ticker, found);
+        }
+        Ok(picks
+            .into_iter()
+            .map(|m| match facts.get(&m.ticker) {
+                Some(found) => with_facts(m, found),
+                None => m,
+            })
+            .collect())
+    }
+
+    /// The report with its disclaimer, and who wrote it.
+    async fn write_report(
+        &self,
+        state: &RunState,
+        prefs: &UserPrefs,
+        today: NaiveDate,
+    ) -> Result<(String, String), Stop> {
+        let (Some(assessment), Some(backtest)) = (&state.goal_assessment, &state.backtest) else {
+            return Err(Stop(UNEXPECTED.into()));
+        };
+        let facts = report::Facts {
+            metrics: &state.analyzed_metrics,
+            prefs,
+            assessment,
+            portfolio: &state.portfolio,
+            backtest,
+            date: today,
+        };
+        let plain = |notice: &str| Ok((report::plain(&facts, notice), String::new()));
+        let Some(provider) = self.settings.provider().map_err(settings_failed)? else {
+            return plain(
+                "No AI provider is connected, so this report restates the analysis figures \
+                 without commentary.",
+            );
+        };
+        if !self
+            .settings
+            .describe(provider)
+            .map_err(settings_failed)?
+            .ready
+        {
+            return plain(&format!(
+                "{} is chosen but not set up, so this report restates the analysis figures \
+                 without commentary.",
+                provider.name()
+            ));
+        }
+        match self.ask(provider, &report::prompt(&facts)).await? {
+            Ok((text, model)) => {
+                if report::advice_wording(&text).is_some() {
+                    return plain(
+                        "The AI-written commentary read as advice, which this app does not give, \
+                         so this report restates the analysis figures instead.",
+                    );
+                }
+                Ok((
+                    report::with_disclaimer(&text),
+                    format!("{} {model}", provider.name()),
+                ))
+            }
+            Err(reason) => plain(&format!(
+                "The AI-written commentary was unavailable ({reason}), so this report restates \
+                 the analysis figures without interpretation."
+            )),
+        }
+    }
+
+    /// The model's text and name, or why there is none.
+    async fn ask(
+        &self,
+        provider: Provider,
+        prompt: &str,
+    ) -> Result<Result<(String, String), String>, Stop> {
+        let llm = self.settings.llm(provider).map_err(settings_failed)?;
+        let mut model = self.settings.model(provider).map_err(settings_failed)?;
+        if model.is_empty() {
+            model = llm.automatic_model().await.unwrap_or_default();
+        }
+        Ok(match llm.generate(&model, prompt).await {
+            Ok(text) => Ok((text, model)),
+            Err(error) => Err(error.reason(provider)),
+        })
+    }
+}

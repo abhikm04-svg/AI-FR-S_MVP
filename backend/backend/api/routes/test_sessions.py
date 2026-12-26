@@ -1,9 +1,11 @@
+import asyncio
 import datetime
 import json
 import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pandas as pd
 import pytest
 from fastapi import FastAPI
@@ -20,6 +22,7 @@ USER = "test-user"
 def _build_app(graph=None) -> FastAPI:
     app = FastAPI()
     app.state.background_tasks = set()
+    app.state.run_start_lock = asyncio.Lock()
     app.include_router(sessions_route.router, prefix="/api")
     app.dependency_overrides[get_pool] = lambda: object()
     app.dependency_overrides[get_user_id] = lambda: USER
@@ -170,6 +173,48 @@ def test_start_run_503_when_the_server_is_at_capacity():
         response = TestClient(app).post(f"/api/sessions/{uuid.uuid4()}/run")
     assert response.status_code == 503
     assert response.headers["Retry-After"] == "60"
+
+
+@pytest.mark.parametrize(
+    "counts_runs, allowed, refusal",
+    [(False, sessions_route.MAX_CONCURRENT_RUNS, 503), (True, sessions_route.MAX_RUNS_PER_USER, 429)],
+    ids=["server limit", "per-user limit"],
+)
+async def test_a_burst_of_start_requests_cannot_exceed_a_run_limit(counts_runs, allowed, refusal):
+    claimed, release = [], asyncio.Event()
+
+    async def database(result):
+        await asyncio.sleep(0.01)  # a round trip, during which the other requests arrive
+        return result
+
+    async def get_session(*_):
+        return await database(_row())
+
+    async def count_running(*_):
+        return await database(len(claimed) if counts_runs else 0)
+
+    async def claim_run(*_):
+        await database(None)
+        claimed.append(1)
+        return _row("running")
+
+    async def run_graph(*_):
+        await release.wait()  # every run that was started is still going
+
+    app = _build_app()
+    repo = sessions_route.sessions_repo
+    requests = allowed + 2
+    with patch.multiple(repo, get_session=get_session, count_running=count_running, claim_run=claim_run):
+        with patch.object(sessions_route, "_run_graph", run_graph):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                responses = await asyncio.gather(
+                    *(client.post(f"/api/sessions/{uuid.uuid4()}/run") for _ in range(requests))
+                )
+            release.set()
+            await asyncio.gather(*app.state.background_tasks)
+
+    assert sorted(r.status_code for r in responses) == [202] * allowed + [refusal] * 2
+    assert len(claimed) == allowed
 
 
 def test_start_run_claims_the_session_and_launches_the_graph():
