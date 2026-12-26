@@ -56,7 +56,8 @@ internal sealed partial class RunPage : UserControl
         try
         {
             await foreach (var progress in Follower.Follow(
-                () => _shell.Api, _id, TimeSpan.FromSeconds(3), TimeSpan.FromMinutes(20), _left.Token))
+                () => _shell.Api, _id, TimeSpan.FromSeconds(3), TimeSpan.FromMinutes(20),
+                () => _shell.EngineGone, _left.Token))
             {
                 Show(progress);
                 if (progress.SessionStatus == "completed")
@@ -68,6 +69,12 @@ internal sealed partial class RunPage : UserControl
                     _end.Children.Clear();
                     _end.Children.Add(Ui.Text(progress.ErrorMessage ?? "The analysis could not be completed.").Id("RunError"));
                     _end.Children.Add(Ui.Button("Adjust your profile and try again", "TryAgain", () => _shell.Go(new ProfilePage(_shell))));
+                }
+                else if (progress.SessionStatus == Follower.Lost)
+                {
+                    _end.Children.Clear();
+                    _end.Children.Add(Ui.Text(progress.ErrorMessage!));
+                    _end.Children.Add(Ui.Button("Check again", "CheckAgain", () => _shell.Go(new RunPage(_shell, _id))));
                 }
             }
         }

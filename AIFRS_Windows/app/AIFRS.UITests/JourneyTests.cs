@@ -190,24 +190,41 @@ public class JourneyTests
 
         Assert.False(app.Application.HasExited);
 
-        var readOut = app.Find("ChartReadOut");
+        PointAtTheChart(app);
+        InstalledApp.Screenshot("chart-read-out");
+    }
+
+    /// <summary>Scrolls until the line under the first chart is in the window, with room for the
+    /// chart above it, then moves the pointer up into the chart.</summary>
+    private static void PointAtTheChart(InstalledApp app)
+    {
         var page = app.Window.FindAllDescendants()
-            .First(e => e.Patterns.Scroll.PatternOrDefault is { VerticallyScrollable.Value: true })
-            .Patterns.Scroll.Pattern;
-        for (var percent = 0; percent <= 100 && readOut.IsOffscreen; percent += 2)
+            .First(e => e.Patterns.Scroll.PatternOrDefault is { VerticallyScrollable.Value: true });
+        var scroll = page.Patterns.Scroll.Pattern;
+        var view = page.BoundingRectangle;
+        bool InView()
         {
-            page.SetScrollPercent(-1, percent);
-            Thread.Sleep(100);
+            var line = app.Find("ChartReadOut").BoundingRectangle;
+            return line.Height > 0 && line.Top > view.Top + 120 && line.Bottom < view.Bottom;
         }
 
-        // A little further, so the chart above the line is in view too.
-        page.SetScrollPercent(-1, Math.Min(100, page.VerticalScrollPercent.Value + 8));
-        Thread.Sleep(300);
+        for (var percent = 0.0; percent <= 100 && !InView(); percent += 1)
+        {
+            scroll.SetScrollPercent(-1, percent);
+            Thread.Sleep(50);
+        }
+
+        Thread.Sleep(500);
         var at = app.Find("ChartReadOut").BoundingRectangle;
-        Mouse.MoveTo(at.Left + 200, at.Top - 60);
-        Mouse.MoveBy(10, 0);
-        app.WaitForText("ChartReadOut", "Illustrative portfolio:");
-        InstalledApp.Screenshot("chart-read-out");
+        var read = Retry.WhileFalse(
+            () =>
+            {
+                Mouse.MoveTo(at.Left + 300, at.Top - 80);
+                Mouse.MoveBy(20, 5);
+                return app.Find("ChartReadOut").Name.Contains("Illustrative portfolio:", StringComparison.Ordinal);
+            },
+            TimeSpan.FromSeconds(30)).Success;
+        Assert.True(read, $"the chart was read: line at {at}, page at {view}, window at {app.Window.BoundingRectangle}");
     }
 
     [Fact]

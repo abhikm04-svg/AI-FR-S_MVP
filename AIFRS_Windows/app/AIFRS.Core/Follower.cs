@@ -7,15 +7,20 @@ namespace AIFRS.Core;
 public static class Follower
 {
     public const string NotFound = "This analysis could not be found.";
+    public const string LostTouch = "AIFRS stopped checking on this analysis. It may still be running.";
+
+    /// <summary>The status given when the run's end was not seen.</summary>
+    public const string Lost = "lost";
 
     /// <summary>
     /// A run's progress until it ends. When the stream stops short (the engine restarted, or the
     /// stream reached its time limit) the run is asked about every so often instead.
     /// </summary>
     /// <param name="api">The client for the engine now running; it changes when the engine restarts.</param>
+    /// <param name="givenUp">Why the engine will not run again, once that is so.</param>
     public static async IAsyncEnumerable<Progress> Follow(
         Func<ApiClient> api, string id, TimeSpan every, TimeSpan limit,
-        [EnumeratorCancellation] CancellationToken cancel = default)
+        Func<string?>? givenUp = null, [EnumeratorCancellation] CancellationToken cancel = default)
     {
         IAsyncEnumerator<Progress>? stream = null;
         try
@@ -53,7 +58,7 @@ public static class Follower
         }
 
         var waited = Stopwatch.StartNew();
-        while (waited.Elapsed < limit)
+        while (waited.Elapsed < limit && givenUp?.Invoke() is null)
         {
             await Task.Delay(every, cancel);
             Progress progress;
@@ -78,6 +83,8 @@ public static class Follower
                 yield break;
             }
         }
+
+        yield return new(Lost, null, null, givenUp?.Invoke() ?? LostTouch);
     }
 
     private static bool Ended(string status) => status is "completed" or "failed";

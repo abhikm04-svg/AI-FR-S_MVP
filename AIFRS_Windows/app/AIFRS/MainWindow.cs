@@ -54,6 +54,8 @@ public sealed partial class MainWindow : Window, IShell
 
     public ApiClient Api => _api ?? throw new ApiException($"The analysis engine is not ready. {_status.Text}");
 
+    public string? EngineGone { get; private set; }
+
     public Window Window => this;
 
     public XamlRoot Root => _root.XamlRoot;
@@ -142,6 +144,7 @@ public sealed partial class MainWindow : Window, IShell
             {
                 _api = backend is null ? null : new ApiClient(backend.Client, AppData.UserId(folder));
                 _status.Text = status;
+                EngineGone = backend is null && status != BackendSupervisor.Restarting ? status : null;
                 log.Write(status);
             });
         return _engine.RunAsync();

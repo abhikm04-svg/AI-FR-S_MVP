@@ -73,7 +73,23 @@ public sealed class GapTests
         var done = Client(path => Ok("data: {\"session_status\":\"completed\"}\n"));
         Assert.Equal("completed", Assert.Single(await Follow(() => done)).SessionStatus);
 
-        Assert.Empty(await Follow(() => throw new ApiException("not ready"), TimeSpan.FromMilliseconds(30)));
+        var lost = Assert.Single(await Follow(() => throw new ApiException("not ready"), TimeSpan.FromMilliseconds(30)));
+        Assert.Equal((Follower.Lost, Follower.LostTouch), (lost.SessionStatus, lost.ErrorMessage));
+        Assert.All(Agents.States(lost), s => Assert.NotEqual(StepState.Active, s));
+
+        // An engine that has given up is not waited for.
+        var gone = Assert.Single(await Task.Run(async () =>
+        {
+            var seen = new List<Progress>();
+            await foreach (var item in Follower.Follow(
+                () => throw new ApiException("not ready"), "run", Every, TimeSpan.FromHours(1), () => BackendSupervisor.GaveUp))
+            {
+                seen.Add(item);
+            }
+
+            return seen;
+        }).WaitAsync(Limit));
+        Assert.Equal((Follower.Lost, BackendSupervisor.GaveUp), (gone.SessionStatus, gone.ErrorMessage));
     }
 
     [Fact]

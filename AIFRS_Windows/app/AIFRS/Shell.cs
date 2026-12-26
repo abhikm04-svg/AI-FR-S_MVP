@@ -9,6 +9,9 @@ internal interface IShell
 {
     ApiClient Api { get; }
 
+    /// <summary>Why the engine will not run again, or null while it runs or is being started.</summary>
+    string? EngineGone { get; }
+
     Window Window { get; }
 
     XamlRoot Root { get; }

@@ -33,7 +33,7 @@ public static class Agents
     public static IReadOnlyList<StepState> States(Progress? progress)
     {
         var status = progress?.SessionStatus ?? "pending";
-        if (status == "pending")
+        if (status is "pending" or Follower.Lost)
         {
             return [.. All.Select(_ => StepState.Pending)];
         }
