@@ -44,6 +44,13 @@ class GateTests(unittest.TestCase):
 
 
 class LicenceTests(unittest.TestCase):
+    def test_a_package_manifest_gives_its_licence_or_link(self):
+        folder = Path(tempfile.mkdtemp())
+        (folder / "x.nuspec").write_text(
+            '<package xmlns="urn:x"><metadata><license type="expression">MIT</license>'
+            "<licenseUrl>https://example.test/terms</licenseUrl></metadata></package>", encoding="utf-8")
+        self.assertEqual(notices.nuget_licence(folder), ("MIT", "https://example.test/terms"))
+
     def test_permissive_choices_are_accepted(self):
         for expression in ("MIT", "MIT OR GPL-3.0", "Apache-2.0 WITH LLVM-exception", "MIT/Apache-2.0",
                            "(MIT OR Apache-2.0) AND Unicode-3.0"):

@@ -94,15 +94,19 @@ def rust_packages() -> list[tuple[str, str, Path]]:
     return sorted(result)
 
 
-def nuget_licence(folder: Path) -> str:
+def nuget_licence(folder: Path) -> tuple[str, str]:
+    """(SPDX expression, licence URL) from the package's manifest; either may be empty."""
     nuspec = next(folder.glob("*.nuspec"))
+    expression = url = ""
     for element in ElementTree.parse(nuspec).getroot().iter():
-        if element.tag.endswith("}license") and element.get("type") == "expression":
-            return (element.text or "").strip()
-    return ""
+        if element.tag.endswith("license") and element.get("type") == "expression":
+            expression = (element.text or "").strip()
+        elif element.tag.endswith("licenseUrl"):
+            url = (element.text or "").strip()
+    return expression, url
 
 
-def nuget_packages(app: Path) -> list[tuple[str, str, Path]]:
+def nuget_packages(app: Path) -> list[tuple[str, tuple[str, str], Path]]:
     cache = Path(os.environ.get("NUGET_PACKAGES", Path.home() / ".nuget" / "packages"))
     libraries = json.loads((app / "AIFRS.deps.json").read_text(encoding="utf-8-sig"))["libraries"]
     result = []
@@ -128,10 +132,12 @@ def main() -> int:
         if not allowed(licence):
             refused.append(f"crate {name}: {licence or 'no licence stated'}")
         sections.append("\n".join([f"=== {name} ({licence}) ===", *licence_texts(folder)]))
-    for name, licence, folder in nuget_packages(args.app) if args.app else []:
+    for name, (licence, url), folder in nuget_packages(args.app) if args.app else []:
         texts = licence_texts(folder)
-        # Microsoft ships its own redistributable terms as a file instead of an SPDX name.
-        microsoft = name.lower().startswith("microsoft.") and texts
+        # Microsoft ships its own redistributable terms, as a file or a link, instead of an SPDX name.
+        microsoft = name.lower().startswith("microsoft.") and bool(texts or url)
+        if url and not texts and not licence:
+            texts = [f"Licence terms: {url}"]
         if not (allowed(licence) or microsoft):
             refused.append(f"package {name}: {licence or 'no licence stated'}")
         sections.append("\n".join([f"=== {name} ({licence or 'see the licence text'}) ===", *texts]))
