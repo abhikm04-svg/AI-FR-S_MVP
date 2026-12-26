@@ -55,6 +55,8 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("aifrs-rate-{}", std::process::id()));
         let app = assemble(&folder, None, Box::new(secrets::SystemVault)).unwrap();
         let interval = app.ingestion.mfapi.interval();
+        // Windows cannot remove a database that is still open.
+        drop(app);
         std::fs::remove_dir_all(folder).unwrap();
         // The service refuses more than 300 a minute.
         assert!(interval >= Duration::from_secs(60) / 300);
