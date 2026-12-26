@@ -73,8 +73,10 @@ internal sealed partial class ProfilePage : UserControl
                 12,
                 Input("Capital to deploy (₹, optional)", "Capital", _form.Capital, v => _form.Capital = v),
                 Input("Target amount (₹, optional)", "TargetAmount", _form.TargetAmount, v => _form.TargetAmount = v)),
+            Ui.Muted("Target amount: the sum you need by the end of the horizon. Used to estimate your chance of getting there."),
             _errors,
             _submit,
+            Ui.Muted("A run screens the market, backtests the picks and compiles the report, which takes a few minutes."),
             data));
 
         Loaded += (_, _) => ShowData(data);

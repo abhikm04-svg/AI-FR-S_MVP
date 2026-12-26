@@ -30,6 +30,8 @@ pub struct Fake {
     pub hang: AtomicBool,
     /// AI providers stop mid-sentence, out of room.
     pub cut_off: AtomicBool,
+    /// Path prefixes that are accepted and never answered.
+    pub stalled: Mutex<Vec<String>>,
 }
 
 /// The only key the fake providers accept.
@@ -46,6 +48,11 @@ impl Fake {
     /// Ends every failure switched on with `fail`.
     pub fn heal(&self) {
         self.failing.lock().unwrap().clear();
+        self.stalled.lock().unwrap().clear();
+    }
+
+    pub fn stall(&self, prefix: &str) {
+        self.stalled.lock().unwrap().push(prefix.to_string());
     }
 
     pub fn hits(&self, prefix: &str) -> usize {
@@ -157,6 +164,15 @@ async fn answer(State(fake): State<Arc<Fake>>, request: Request) -> Response {
     let path = decode(request.uri().path());
     let query = request.uri().query().unwrap_or_default().to_string();
     *fake.hits.lock().unwrap().entry(path.clone()).or_default() += 1;
+    let stalled = fake
+        .stalled
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|p| path.starts_with(p));
+    if stalled {
+        std::future::pending::<()>().await;
+    }
     let failing = fake.failing.lock().unwrap().clone();
     if let Some((_, status)) = failing.iter().find(|(p, _)| path.starts_with(p)) {
         return StatusCode::from_u16(*status).unwrap().into_response();

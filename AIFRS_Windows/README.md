@@ -22,7 +22,7 @@ You need 64-bit Windows 10 (1809 or later) or Windows 11. No administrator right
 On first start it downloads ten years of mutual fund prices, which takes several minutes. Stocks can be
 screened in the meantime; funds are included once the download has finished.
 
-Uninstalling leaves your runs and settings in `%LOCALAPPDATA%\AIFRS`; delete that folder to remove them.
+Close AIFRS before updating or uninstalling it; setup asks you to. Uninstalling leaves your runs and settings in `%LOCALAPPDATA%\AIFRS`; delete that folder to remove them.
 
 ## AI reports (optional)
 

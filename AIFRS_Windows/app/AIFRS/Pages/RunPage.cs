@@ -55,7 +55,8 @@ internal sealed partial class RunPage : UserControl
     {
         try
         {
-            await foreach (var progress in _shell.Api.Watch(_id, _left.Token))
+            await foreach (var progress in Follower.Follow(
+                () => _shell.Api, _id, TimeSpan.FromSeconds(3), TimeSpan.FromMinutes(20), _left.Token))
             {
                 Show(progress);
                 if (progress.SessionStatus == "completed")

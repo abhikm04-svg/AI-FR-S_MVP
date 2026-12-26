@@ -13,8 +13,12 @@ internal sealed partial class SettingsPage : UserControl
     public SettingsPage(IShell shell)
     {
         _shell = shell;
-        Content = Ui.Page(_column);
-        Loaded += (_, _) => _shell.Do(async () => Show(await _shell.Api.Settings()));
+        var page = Ui.Page(_column);
+        Loaded += (_, _) => _shell.Load(this, "Loading settings…", async () =>
+        {
+            Show(await _shell.Api.Settings());
+            Content = page;
+        });
     }
 
     private void Show(SettingsInfo settings)

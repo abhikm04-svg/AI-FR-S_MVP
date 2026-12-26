@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using AIFRS.Core;
 using AIFRS.TestSupport;
 using FlaUI.Core.AutomationElements;
@@ -134,6 +135,106 @@ public class JourneyTests
         app.Press("Nav-about");
         Assert.Equal(Flat(Legal.Disclaimer), Flat(app.Find("FullDisclaimer").Name));
         Check(app, "about");
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool OpenClipboard(IntPtr owner);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseClipboard();
+
+    [Fact]
+    public void AFailureInAButtonIsShownAndTheAppStays()
+    {
+        var folder = IsolatedData.Fresh(IsolatedData.Nowhere);
+        // A folder where the acknowledgement is to be written, so writing it fails.
+        var blocked = Directory.CreateDirectory(Path.Combine(folder, "acknowledged.txt"));
+        using var app = InstalledApp.Launch();
+
+        app.Press("Acknowledge");
+        Assert.True(
+            Retry.WhileFalse(() => app.ScreenText().Contains("Your past analyses are safe."), TimeSpan.FromSeconds(30)).Success,
+            "the failure was said: " + app.ScreenText());
+        Assert.False(app.Application.HasExited);
+
+        blocked.Delete();
+        app.Press("Acknowledge");
+        app.Find("Submit");
+    }
+
+    [Fact]
+    public void TheClipboardInUseIsSaidAndTheChartCanBeRead()
+    {
+        using var fakes = new FakeServices(Fakes);
+        IsolatedData.Fresh(fakes.Address);
+        using var app = InstalledApp.Launch();
+        app.Press("Acknowledge");
+        app.WaitForText("BackendStatus", "is running");
+        RunAnalysis(app);
+
+        // Another program holds the clipboard, as clipboard managers do.
+        Assert.True(Retry.WhileFalse(() => OpenClipboard(IntPtr.Zero), TimeSpan.FromSeconds(30)).Success);
+        try
+        {
+            app.Press("CopyReport");
+            Assert.True(
+                Retry.WhileFalse(() => app.ScreenText().Contains("Something went wrong"), TimeSpan.FromSeconds(30)).Success,
+                "the failure was said: " + app.ScreenText());
+        }
+        finally
+        {
+            CloseClipboard();
+        }
+
+        Assert.False(app.Application.HasExited);
+
+        var readOut = app.Find("ChartReadOut");
+        var page = app.Window.FindAllDescendants()
+            .First(e => e.Patterns.Scroll.PatternOrDefault is { VerticallyScrollable.Value: true })
+            .Patterns.Scroll.Pattern;
+        for (var percent = 0; percent <= 100 && readOut.IsOffscreen; percent += 2)
+        {
+            page.SetScrollPercent(-1, percent);
+            Thread.Sleep(100);
+        }
+
+        // A little further, so the chart above the line is in view too.
+        page.SetScrollPercent(-1, Math.Min(100, page.VerticalScrollPercent.Value + 8));
+        Thread.Sleep(300);
+        var at = app.Find("ChartReadOut").BoundingRectangle;
+        Mouse.MoveTo(at.Left + 200, at.Top - 60);
+        Mouse.MoveBy(10, 0);
+        app.WaitForText("ChartReadOut", "Illustrative portfolio:");
+        InstalledApp.Screenshot("chart-read-out");
+    }
+
+    [Fact]
+    public void APageThatCannotLoadSaysSoAndOffersToTryAgain()
+    {
+        IsolatedData.Fresh(IsolatedData.Nowhere);
+        var engine = Path.Combine(InstalledApp.Folder, InstalledApp.BackendName + ".exe");
+        InstalledApp.KillLeftovers();
+        File.Move(engine, engine + ".away");
+        try
+        {
+            using var app = InstalledApp.Launch();
+            app.Press("Acknowledge");
+            foreach (var page in new[] { "Nav-history", "Nav-settings" })
+            {
+                app.Press(page);
+                Assert.Contains("not ready", app.Find("LoadError").Name, StringComparison.Ordinal);
+                app.Press("TryLoadAgain");
+                app.Find("TryLoadAgain");
+            }
+
+            Check(app, "page-load-failed");
+        }
+        finally
+        {
+            File.Move(engine + ".away", engine);
+        }
     }
 
     [Fact]

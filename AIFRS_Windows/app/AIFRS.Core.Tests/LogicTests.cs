@@ -85,7 +85,7 @@ public class LogicTests
         Assert.Equal("one", Assert.Single(chart.Lines).Name);
         Assert.All(chart.Lines[0].Points, q => Assert.True(q.X is >= 0 and <= 100 && q.Y is >= 0 and <= 50));
         Assert.Equal(5, chart.Y.Count);
-        Assert.Equal(["2026-01-01", "2026-01-03"], chart.X.Select(t => t.Label));
+        Assert.Equal(["2026-01-01", "2026-01-02", "2026-01-03"], chart.X.Select(t => t.Label));
         Assert.Empty(Charts.Lines([], 100, 50).Lines);
         Assert.Equal(50, Charts.Lines([("flat", [new("2026-01-01", 7)])], 100, 50).Lines[0].Points[0].X);
 
