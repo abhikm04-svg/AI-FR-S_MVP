@@ -8,7 +8,7 @@ use aifrs_backend::backtest::random::Pcg64;
 use aifrs_backend::model::{AssetRef, UserPrefs};
 use aifrs_backend::pipeline::{analyst, backtester, researcher};
 use aifrs_backend::series::Series;
-use chrono::{Days, NaiveDate};
+use aifrs_backend::series::from_day_number;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -75,10 +75,9 @@ fn assert_matches(what: &str, expected: &Value, actual: &Value) {
 }
 
 fn series(entry: &Value) -> Series {
-    let epoch = NaiveDate::from_ymd_opt(1970, 1, 1).unwrap();
     let days: Vec<u64> = serde_json::from_value(entry[0].clone()).unwrap();
     let values: Vec<f64> = serde_json::from_value(entry[1].clone()).unwrap();
-    let points = days.iter().map(|d| epoch + Days::new(*d)).zip(values);
+    let points = days.iter().map(|d| from_day_number(*d as i64)).zip(values);
     adjust_unit_changes(&Series::from_points(points.collect()))
 }
 

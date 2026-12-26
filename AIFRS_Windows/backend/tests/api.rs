@@ -5,8 +5,8 @@ mod common;
 use aifrs_backend::report::DISCLAIMER;
 use aifrs_backend::secrets::Vault;
 use aifrs_backend::server::{AppState, router};
-use chrono::Utc;
 use common::fakes::{Fake, GOOD_KEY};
+use jiff::Timestamp;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -632,7 +632,7 @@ async fn signing_in_with_openrouter_stores_a_key() {
 async fn a_second_download_is_refused_while_one_runs() {
     let w = world().await;
     let db = aifrs_backend::db::Db::open(&w.folder.join("aifrs.sqlite")).unwrap();
-    db.start_run(Utc::now()).unwrap();
+    db.start_run(Timestamp::now()).unwrap();
     let (status, _) = w.call(Method::POST, "/api/ingestion", None).await;
     assert_eq!(status, StatusCode::CONFLICT);
 }

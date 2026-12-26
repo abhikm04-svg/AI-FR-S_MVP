@@ -1,7 +1,7 @@
 //! NAV history per scheme from api.mfapi.in, kept inside its rate limit.
 
 use super::{Endpoints, SourceError, get_text};
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use serde_json::Value;
 use std::time::Duration;
 use tokio::sync::Mutex;
@@ -16,7 +16,7 @@ const ATTEMPTS: u32 = 3;
 pub struct History {
     pub category: Option<String>,
     /// As published, newest first; unreadable entries are left out.
-    pub navs: Vec<(NaiveDate, f64)>,
+    pub navs: Vec<(Date, f64)>,
 }
 
 pub struct MfApi {
@@ -79,7 +79,7 @@ fn parse(body: &str) -> Option<History> {
     let navs = entries
         .iter()
         .filter_map(|entry| {
-            let day = NaiveDate::parse_from_str(entry["date"].as_str()?, "%d-%m-%Y").ok()?;
+            let day = Date::strptime("%d-%m-%Y", entry["date"].as_str()?).ok()?;
             let nav = match &entry["nav"] {
                 Value::String(text) => text.trim().parse().ok()?,
                 other => other.as_f64()?,

@@ -1,11 +1,12 @@
 //! A local stand-in for every outside data source, with deterministic answers
 //! and switches that make a source fail.
 
+use aifrs_backend::series::{date_at, day_number, today_utc};
 use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, Datelike, NaiveDate, Weekday};
+use jiff::civil::{Date, Weekday};
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -93,9 +94,9 @@ pub const SCHEMES: [(&str, &str, &str, &str); 4] = [
 ];
 
 /// Weekdays up to and including `end`, oldest first.
-pub fn weekdays(end: NaiveDate, count: usize) -> Vec<NaiveDate> {
-    let mut days: Vec<NaiveDate> = std::iter::successors(Some(end), |d| d.pred_opt())
-        .filter(|d| !matches!(d.weekday(), Weekday::Sat | Weekday::Sun))
+pub fn weekdays(end: Date, count: usize) -> Vec<Date> {
+    let mut days: Vec<Date> = std::iter::successors(Some(end), |d| d.yesterday().ok())
+        .filter(|d| !matches!(d.weekday(), Weekday::Saturday | Weekday::Sunday))
         .take(count)
         .collect();
     days.reverse();
@@ -119,8 +120,8 @@ pub fn seed_of(symbol: &str) -> u64 {
 }
 
 /// The last day with data: today, as the engine asks about today.
-pub fn last_day() -> NaiveDate {
-    weekdays(chrono::Utc::now().date_naive(), 1)[0]
+pub fn last_day() -> Date {
+    weekdays(today_utc(), 1)[0]
 }
 
 fn text(body: String) -> Response {
@@ -170,8 +171,8 @@ async fn answer(State(fake): State<Arc<Fake>>, request: Request) -> Response {
     }
     if let Some(day) = last.strip_prefix("sec_bhavdata_full_") {
         // Nothing for the weekend or for the days after the data ends.
-        let day = NaiveDate::parse_from_str(day.trim_end_matches(".csv"), "%d%m%Y").unwrap();
-        if day > last_day() || matches!(day.weekday(), Weekday::Sat | Weekday::Sun) {
+        let day = Date::strptime("%d%m%Y", day.trim_end_matches(".csv")).unwrap();
+        if day > last_day() || matches!(day.weekday(), Weekday::Saturday | Weekday::Sunday) {
             return StatusCode::NOT_FOUND.into_response();
         }
         return text(
@@ -206,14 +207,9 @@ async fn answer(State(fake): State<Arc<Fake>>, request: Request) -> Response {
         let days = weekdays(last_day(), 1500);
         let times: Vec<i64> = days
             .iter()
-            .map(|d| d.and_hms_opt(3, 45, 0).unwrap().and_utc().timestamp())
+            .map(|d| day_number(*d) * 86_400 + 3 * 3600 + 45 * 60)
             .collect();
-        assert_eq!(
-            DateTime::from_timestamp(times[0] + 19800, 0)
-                .unwrap()
-                .date_naive(),
-            days[0]
-        );
+        assert_eq!(date_at(times[0] + 19800).unwrap(), days[0]);
         let closes: Vec<f64> = (0..days.len()).map(|i| price(seed_of(last), i)).collect();
         return json_body(json!({"chart": {"result": [{
             "meta": {"gmtoffset": 19800},
@@ -253,7 +249,7 @@ async fn answer(State(fake): State<Arc<Fake>>, request: Request) -> Response {
             .enumerate()
             .rev()
             .map(|(i, d)| {
-                json!({"date": d.format("%d-%m-%Y").to_string(),
+                json!({"date": d.strftime("%d-%m-%Y").to_string(),
                        "nav": format!("{:.4}", price(seed_of(last), i))})
             })
             .collect();

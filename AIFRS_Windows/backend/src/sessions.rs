@@ -2,7 +2,7 @@
 
 use crate::db::{Db, Result};
 use crate::model::{AssetMetrics, BacktestSummary, GoalAssessment, PortfolioPosition, UserPrefs};
-use chrono::Utc;
+use jiff::Timestamp;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
@@ -52,7 +52,13 @@ impl Db {
         self.lock().execute(
             "INSERT INTO analysis_sessions (id, user_id, goal, user_prefs, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![id, user, prefs.goal, json, Utc::now().to_rfc3339()],
+            params![
+                id,
+                user,
+                prefs.goal,
+                json,
+                format!("{:.9}", Timestamp::now())
+            ],
         )?;
         Ok(())
     }

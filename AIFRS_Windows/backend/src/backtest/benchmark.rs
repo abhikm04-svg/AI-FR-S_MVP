@@ -9,7 +9,7 @@ use crate::backtest::metrics::{clean_prices, elapsed_years};
 use crate::model::Mix;
 use crate::num;
 use crate::series::{Frame, Series, add_months, days_between, outer_join};
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use std::collections::BTreeMap;
 
 pub const EQUITY_BENCHMARK: &str = "^NSEI";
@@ -237,7 +237,7 @@ pub fn rebalanced_curve(frame: &Frame, weights: &[f64]) -> Series {
     }
 }
 
-fn accrual(window: &[NaiveDate], rate: f64) -> Vec<Option<f64>> {
+fn accrual(window: &[Date], rate: f64) -> Vec<Option<f64>> {
     window
         .iter()
         .map(|d| Some(100.0 * (1.0 + rate).powf(days_between(window[0], *d) as f64 / 365.0)))
@@ -246,7 +246,7 @@ fn accrual(window: &[NaiveDate], rate: f64) -> Vec<Option<f64>> {
 
 /// `series` on the dates of `window`: the last known value, carried over at most
 /// `MAX_GAP` of the window's dates.
-fn reindex_forward(series: &Series, window: &[NaiveDate]) -> Vec<Option<f64>> {
+fn reindex_forward(series: &Series, window: &[Date]) -> Vec<Option<f64>> {
     let mut source = None;
     let mut filled = 0;
     window
@@ -274,7 +274,7 @@ fn reindex_forward(series: &Series, window: &[NaiveDate]) -> Vec<Option<f64>> {
 pub fn policy_benchmark(
     mix: &Mix,
     benchmarks: &Benchmarks,
-    window: &[NaiveDate],
+    window: &[Date],
     risk_free: f64,
 ) -> Option<Series> {
     if window.len() < MIN_ALIGNED_OBSERVATIONS {

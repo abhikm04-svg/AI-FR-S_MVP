@@ -3,13 +3,14 @@
 
 use super::{Endpoints, SourceError, failed, get_text};
 use crate::series::Series;
-use chrono::{DateTime, Days, NaiveDate, Utc};
+use crate::series::{add_days, date_at, day_number};
+use jiff::civil::Date;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::time::Duration;
 use tokio::sync::Mutex;
 
-const HISTORY_DAYS: u64 = 3652;
+const HISTORY_DAYS: i64 = 3652;
 const ATTEMPTS: u32 = 3;
 const FUNDAMENTAL_MODULES: &str =
     "financialData,quoteType,defaultKeyStatistics,assetProfile,summaryDetail";
@@ -34,11 +35,11 @@ impl Yahoo {
 
     /// Ten years of daily closes, adjusted for splits and dividends. A symbol
     /// Yahoo does not know gives an empty series.
-    pub async fn history(&self, symbol: &str, today: NaiveDate) -> Result<Series, SourceError> {
+    pub async fn history(&self, symbol: &str, today: Date) -> Result<Series, SourceError> {
         let what = "Yahoo Finance price download";
-        let seconds = |day: NaiveDate| day.and_hms_opt(0, 0, 0).map(|t| t.and_utc().timestamp());
-        let from = seconds(today - Days::new(HISTORY_DAYS)).unwrap_or(0);
-        let to = seconds(today + Days::new(1)).unwrap_or(0);
+        let seconds = |day: Date| day_number(day) * 86_400;
+        let from = seconds(add_days(today, -HISTORY_DAYS));
+        let to = seconds(add_days(today, 1));
         let url = with_symbol(&self.endpoints.yahoo_query2, "v8/finance/chart", symbol)?;
         let mut wait = self.backoff;
         for attempt in 1.. {
@@ -160,8 +161,8 @@ fn parse_chart(body: &Value) -> Series {
         .iter()
         .zip(closes)
         .filter_map(|(time, close)| {
-            let at = DateTime::<Utc>::from_timestamp(time.as_i64()? + offset, 0)?;
-            Some((at.date_naive(), close.as_f64().filter(|v| v.is_finite())?))
+            let day = date_at(time.as_i64()?.checked_add(offset)?)?;
+            Some((day, close.as_f64().filter(|v| v.is_finite())?))
         })
         .collect();
     Series::from_points(points)

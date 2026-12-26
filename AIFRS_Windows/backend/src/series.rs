@@ -1,18 +1,21 @@
 //! Daily price series and the few pandas operations the analysis needs from them.
 
-use chrono::{Datelike, Months, NaiveDate};
+use jiff::civil::Date;
+use jiff::{SignedDuration, Timestamp, ToSpan, Zoned, tz::TimeZone};
+
+const EPOCH: Date = Date::constant(1970, 1, 1);
 
 /// Values by date. Dates are unique and ascending.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Series {
-    pub dates: Vec<NaiveDate>,
+    pub dates: Vec<Date>,
     pub values: Vec<f64>,
 }
 
 impl Series {
     /// Builds a series from points in any order; a later point wins over an earlier
     /// one for the same date.
-    pub fn from_points(mut points: Vec<(NaiveDate, f64)>) -> Self {
+    pub fn from_points(mut points: Vec<(Date, f64)>) -> Self {
         points.sort_by_key(|p| p.0); // stable, so the last of equal dates stays last
         let mut series = Self::default();
         for (date, value) in points {
@@ -34,16 +37,16 @@ impl Series {
         self.dates.is_empty()
     }
 
-    pub fn first_date(&self) -> Option<NaiveDate> {
+    pub fn first_date(&self) -> Option<Date> {
         self.dates.first().copied()
     }
 
-    pub fn last_date(&self) -> Option<NaiveDate> {
+    pub fn last_date(&self) -> Option<Date> {
         self.dates.last().copied()
     }
 
     /// The part with dates in `from..=to`.
-    pub fn between(&self, from: Option<NaiveDate>, to: Option<NaiveDate>) -> Self {
+    pub fn between(&self, from: Option<Date>, to: Option<Date>) -> Self {
         let start = from.map_or(0, |d| self.dates.partition_point(|x| *x < d));
         let end = to.map_or(self.len(), |d| self.dates.partition_point(|x| *x <= d));
         let end = end.max(start);
@@ -54,7 +57,7 @@ impl Series {
     }
 
     /// The last value on or before `date`.
-    pub fn asof(&self, date: NaiveDate) -> Option<f64> {
+    pub fn asof(&self, date: Date) -> Option<f64> {
         let after = self.dates.partition_point(|x| *x <= date);
         after.checked_sub(1).map(|i| self.values[i])
     }
@@ -85,37 +88,60 @@ impl Series {
     pub fn weekly(&self) -> Self {
         let mut points = Vec::new();
         for (date, value) in self.dates.iter().zip(&self.values) {
-            let to_sunday = 6 - u64::from(date.weekday().num_days_from_monday());
-            points.push((*date + chrono::Days::new(to_sunday), *value));
+            let to_sunday = 6 - i64::from(date.weekday().to_monday_zero_offset());
+            points.push((add_days(*date, to_sunday), *value));
         }
         Self::from_points(points)
     }
 }
 
 /// Whole days from `from` to `to`.
-pub fn days_between(from: NaiveDate, to: NaiveDate) -> i64 {
-    (to - from).num_days()
+pub fn days_between(from: Date, to: Date) -> i64 {
+    from.duration_until(to).as_hours() / 24
 }
 
-pub fn iso(date: NaiveDate) -> String {
-    date.format("%Y-%m-%d").to_string()
+/// `date` moved by whole days; it stops at the calendar's limits.
+pub fn add_days(date: Date, days: i64) -> Date {
+    date.saturating_add(SignedDuration::from_secs(days.saturating_mul(86_400)))
+}
+
+/// Days since 1970, and back.
+pub fn day_number(date: Date) -> i64 {
+    days_between(EPOCH, date)
+}
+
+pub fn from_day_number(day: i64) -> Date {
+    add_days(EPOCH, day)
+}
+
+/// The date in UTC at a count of seconds since 1970, if the calendar has it.
+pub fn date_at(seconds: i64) -> Option<Date> {
+    let at = Timestamp::from_second(seconds).ok()?;
+    Some(at.to_zoned(TimeZone::UTC).date())
+}
+
+pub fn today_utc() -> Date {
+    Timestamp::now().to_zoned(TimeZone::UTC).date()
+}
+
+/// Today where this PC is.
+pub fn today_local() -> Date {
+    Zoned::now().date()
+}
+
+pub fn iso(date: Date) -> String {
+    date.strftime("%Y-%m-%d").to_string()
 }
 
 /// `date` moved by whole months, keeping the day where the month has it and the
 /// month's last day where it does not.
-pub fn add_months(date: NaiveDate, months: i32) -> NaiveDate {
-    let step = Months::new(months.unsigned_abs());
-    if months < 0 {
-        date.checked_sub_months(step)
-    } else {
-        date.checked_add_months(step)
-    }
-    .expect("dates of market data are far from the calendar's limits")
+pub fn add_months(date: Date, months: i32) -> Date {
+    date.saturating_add(i64::from(months).clamp(-200_000, 200_000).months())
 }
 
 /// Series side by side on the union of their dates; `None` where one has no value.
-pub fn outer_join(series: &[&Series]) -> (Vec<NaiveDate>, Vec<Vec<Option<f64>>>) {
-    let mut dates: Vec<NaiveDate> = series
+pub fn outer_join(series: &[&Series]) -> (Vec<Date>, Vec<Vec<Option<f64>>>) {
+    let mut dates: Vec<Date> = series
         .iter()
         .flat_map(|s| s.dates.iter().copied())
         .collect();
@@ -144,7 +170,7 @@ pub fn outer_join(series: &[&Series]) -> (Vec<NaiveDate>, Vec<Vec<Option<f64>>>)
 /// Columns of values on one shared index, without gaps.
 #[derive(Clone, Debug, Default)]
 pub struct Frame {
-    pub dates: Vec<NaiveDate>,
+    pub dates: Vec<Date>,
     pub columns: Vec<Vec<f64>>,
 }
 
@@ -158,7 +184,7 @@ impl Frame {
     }
 
     /// Keeps the rows where every column has a value.
-    pub fn complete_rows(dates: &[NaiveDate], columns: &[Vec<Option<f64>>]) -> Self {
+    pub fn complete_rows(dates: &[Date], columns: &[Vec<Option<f64>>]) -> Self {
         let mut frame = Self {
             dates: Vec::new(),
             columns: vec![Vec::new(); columns.len()],
@@ -186,8 +212,8 @@ impl Frame {
 mod tests {
     use super::*;
 
-    fn d(y: i32, m: u32, day: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, day).unwrap()
+    fn d(y: i16, m: i8, day: i8) -> Date {
+        Date::new(y, m, day).unwrap()
     }
 
     #[test]

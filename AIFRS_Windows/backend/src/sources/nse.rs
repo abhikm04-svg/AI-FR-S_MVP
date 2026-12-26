@@ -2,7 +2,8 @@
 //! daily bhavcopy, the exchange-traded funds.
 
 use super::{Endpoints, SourceError, get_text};
-use chrono::{Days, NaiveDate};
+use crate::series::add_days;
+use jiff::civil::Date;
 use std::collections::{BTreeMap, BTreeSet};
 use tokio::sync::OnceCell;
 
@@ -13,7 +14,7 @@ const NIFTY500_PARTS: [(&str, &str); 4] = [
     ("old", "ind_niftymidcap150list.csv"),
     ("old", "ind_niftysmallcap250list.csv"),
 ];
-const BHAVCOPY_DAYS: u64 = 5;
+const BHAVCOPY_DAYS: i64 = 5;
 
 pub struct Nse {
     client: reqwest::Client,
@@ -103,15 +104,15 @@ impl Nse {
     pub async fn etfs(
         &self,
         equities: &BTreeMap<String, String>,
-        today: NaiveDate,
+        today: Date,
     ) -> Result<BTreeSet<String>, SourceError> {
         let mut last_error = SourceError("NSE ETF list failed: no trading day found".into());
         for back in 0..BHAVCOPY_DAYS {
-            let day = today - Days::new(back);
+            let day = add_days(today, -back);
             let url = format!(
                 "{}/products/content/sec_bhavdata_full_{}.csv",
                 self.endpoints.nse_new_archives,
-                day.format("%d%m%Y")
+                day.strftime("%d%m%Y")
             );
             match self.csv(url, "NSE ETF list").await {
                 Ok(rows) => {

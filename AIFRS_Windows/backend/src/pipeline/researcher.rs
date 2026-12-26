@@ -7,11 +7,11 @@ use crate::backtest::portfolio::Prices;
 use crate::model::{AssetMetrics, AssetRef};
 use crate::num;
 use crate::series::Series;
-use chrono::Days;
+use crate::series::add_days;
 
 pub const MF_INSTRUMENT: &str = "Mutual Funds/ETFs";
 const MIN_EQUITY_VOLATILITY_PCT: f64 = 5.0;
-const TRAILING_DAYS: Days = Days::new(365);
+const TRAILING_DAYS: i64 = 365;
 
 fn mean_of_last(values: &[f64], window: usize) -> f64 {
     if values.len() < window {
@@ -33,7 +33,7 @@ pub fn technical_metrics(
     asset_class: &str,
 ) -> Option<AssetMetrics> {
     let last = close.last_date()?;
-    let recent = close.between(Some(last - TRAILING_DAYS), None);
+    let recent = close.between(Some(add_days(last, -TRAILING_DAYS)), None);
     if recent.len() < 2 {
         return None;
     }

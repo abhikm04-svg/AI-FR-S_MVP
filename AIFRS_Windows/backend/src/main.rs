@@ -19,7 +19,7 @@ const STOP_GRACE: Duration = Duration::from_millis(200);
 #[tokio::main]
 async fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("probe") {
-        let today = chrono::Utc::now().date_naive();
+        let today = aifrs_backend::series::today_utc();
         let endpoints = stand_in().map_or_else(Endpoints::live, |b| Endpoints::all_at(&b));
         let (report, all_ok) = probe(endpoints, today).await;
         print!("{report}");

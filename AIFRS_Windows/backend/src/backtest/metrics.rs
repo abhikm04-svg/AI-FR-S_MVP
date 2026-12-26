@@ -5,8 +5,8 @@
 //! fixed 252: stocks trade about 250 days a year, NAVs are published on most days.
 
 use crate::num;
-use crate::series::{Series, days_between, iso};
-use chrono::{Datelike, Days, NaiveDate};
+use crate::series::{Series, add_days, days_between, iso};
+use jiff::civil::Date;
 use std::collections::BTreeMap;
 
 pub const RISK_FREE_RATE: f64 = 0.06;
@@ -17,8 +17,8 @@ const EPS: f64 = 1e-12;
 
 #[derive(Clone, Debug)]
 pub struct RiskStats {
-    pub start: NaiveDate,
-    pub end: NaiveDate,
+    pub start: Date,
+    pub end: Date,
     pub years: f64,
     pub periods_per_year: f64,
     pub total_return: f64,
@@ -124,7 +124,7 @@ pub fn drawdowns(values: &[f64]) -> Vec<f64> {
 
 /// From the first day under water to the day of recovery (or to the last day under
 /// water, if it never recovered).
-fn longest_underwater_days(dates: &[NaiveDate], drawdown: &[f64]) -> i64 {
+fn longest_underwater_days(dates: &[Date], drawdown: &[f64]) -> i64 {
     let mut longest = 0;
     let mut start = None;
     for (i, fall) in drawdown.iter().enumerate() {
@@ -208,14 +208,14 @@ pub fn rolling_returns(close: &Series) -> Vec<f64> {
     if close.len() < 2 {
         return Vec::new();
     }
-    let window = Days::new(365); // round(1.0 * 365.25)
-    let cutoff = close.dates[0] + window;
+    let window = 365; // round(1.0 * 365.25)
+    let cutoff = add_days(close.dates[0], window);
     close
         .dates
         .iter()
         .zip(&close.values)
         .filter(|(date, _)| **date >= cutoff)
-        .filter_map(|(date, value)| Some(value / close.asof(*date - window)? - 1.0))
+        .filter_map(|(date, value)| Some(value / close.asof(add_days(*date, -window))? - 1.0))
         .collect()
 }
 
@@ -246,7 +246,7 @@ pub fn calendar_year_returns(close: &Series) -> BTreeMap<i32, f64> {
     }
     let mut year_ends = BTreeMap::new();
     for (date, value) in close.dates.iter().zip(&close.values) {
-        year_ends.insert(date.year(), *value);
+        year_ends.insert(i32::from(date.year()), *value);
     }
     let mut previous = close.values[0];
     year_ends

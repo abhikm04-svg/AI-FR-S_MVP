@@ -6,12 +6,13 @@ use aifrs_backend::db::Db;
 use aifrs_backend::ingest::{IngestError, Ingestion};
 use aifrs_backend::market::{FUNDS, GOLD, Market, STOCKS};
 use aifrs_backend::probe::probe;
+use aifrs_backend::series::{add_days, day_number};
 use aifrs_backend::sources::Endpoints;
 use aifrs_backend::sources::mfapi::MfApi;
 use aifrs_backend::sources::nse::Nse;
 use aifrs_backend::sources::yahoo::Yahoo;
-use chrono::{TimeDelta, Utc};
 use common::fakes::{Fake, SCHEMES, last_day};
+use jiff::{SignedDuration, Timestamp};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -50,8 +51,8 @@ impl World {
 }
 
 /// A moment after the fake data ends.
-fn now() -> chrono::DateTime<Utc> {
-    last_day().and_hms_opt(12, 0, 0).unwrap().and_utc()
+fn now() -> Timestamp {
+    Timestamp::from_second(day_number(last_day()) * 86_400 + 12 * 3600).unwrap()
 }
 
 fn all() -> Vec<String> {
@@ -82,7 +83,10 @@ async fn ingestion_stores_direct_growth_funds_once() {
         ("completed", 3, 3)
     );
     assert!(!w.db.needs_ingestion(now()).unwrap());
-    assert!(w.db.needs_ingestion(now() + TimeDelta::hours(25)).unwrap());
+    assert!(
+        w.db.needs_ingestion(now() + SignedDuration::from_hours(25))
+            .unwrap()
+    );
 }
 
 #[tokio::test]
@@ -93,8 +97,15 @@ async fn a_scheme_that_cannot_be_fetched_is_counted_not_fatal() {
     assert_eq!((summary.succeeded, summary.failed), (2, 1));
     assert_eq!(w.fake.hits("/mfapi/mf/200001"), 3);
     // One in three missing is not fresh data: try again after the pause.
-    assert!(!w.db.needs_ingestion(now() + TimeDelta::hours(5)).unwrap());
-    assert!(w.db.needs_ingestion(now() + TimeDelta::hours(7)).unwrap());
+    assert!(
+        !w.db
+            .needs_ingestion(now() + SignedDuration::from_hours(5))
+            .unwrap()
+    );
+    assert!(
+        w.db.needs_ingestion(now() + SignedDuration::from_hours(7))
+            .unwrap()
+    );
 }
 
 #[tokio::test]
@@ -280,7 +291,7 @@ async fn an_empty_or_partial_nse_answer_is_an_error() {
     let nse = Nse::new(w.endpoints.clone());
     let names = nse.equities().await.unwrap();
     // A week after the data ends there is no bhavcopy.
-    let later = last_day() + TimeDelta::days(20);
+    let later = add_days(last_day(), 20);
     assert!(nse.etfs(&names, later).await.is_err());
     w.fake
         .fail("/nse-archives/content/indices/ind_niftymidcap150list", 404);

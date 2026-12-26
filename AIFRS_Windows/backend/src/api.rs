@@ -18,7 +18,7 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use chrono::{Local, Utc};
+use jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -36,7 +36,7 @@ const MAX_STREAMS_PER_USER: usize = 5;
 const STREAM_MAX: Duration = Duration::from_secs(960);
 const STREAM_POLL: Duration = Duration::from_millis(500);
 const PRICE_HISTORY_TOP_N: usize = 5;
-const PRICE_HISTORY_DAYS: u64 = 365 * 5;
+const PRICE_HISTORY_DAYS: i64 = 365 * 5;
 
 /// Everything the routes work on.
 pub struct App {
@@ -428,8 +428,8 @@ async fn price_history(
     }
     tickers.truncate(PRICE_HISTORY_TOP_N);
 
-    let today = Local::now().date_naive();
-    let since = today - chrono::Days::new(PRICE_HISTORY_DAYS);
+    let today = crate::series::today_local();
+    let since = crate::series::add_days(today, -PRICE_HISTORY_DAYS);
     let cached = state.app.engine.cached_prices(&session.id);
     let mut series: BTreeMap<String, crate::series::Series> = tickers
         .iter()
@@ -462,7 +462,7 @@ async fn price_history(
                 .zip(&weekly.values)
                 .map(|(date, value)| {
                     json!({
-                        "date": date.format("%Y-%m-%d").to_string(),
+                        "date": date.strftime("%Y-%m-%d").to_string(),
                         "value": crate::num::round(value / start * 100.0, 2),
                     })
                 })
@@ -615,7 +615,7 @@ async fn ingest_now(State(state): State<AppState>) -> Reply {
         ));
     }
     tokio::spawn(async move {
-        if let Err(e) = ingestion.run(Utc::now()).await {
+        if let Err(e) = ingestion.run(Timestamp::now()).await {
             eprintln!("ingestion: {e}");
         }
     });

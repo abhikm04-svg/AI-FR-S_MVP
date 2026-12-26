@@ -5,7 +5,7 @@ use crate::analysis::scoring::g;
 use crate::model::{
     AssetMetrics, BacktestSummary, GoalAssessment, PortfolioPosition, Risk, UserPrefs,
 };
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use regex::Regex;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -25,7 +25,7 @@ pub struct Facts<'a> {
     pub assessment: &'a GoalAssessment,
     pub portfolio: &'a [PortfolioPosition],
     pub backtest: &'a BacktestSummary,
-    pub date: NaiveDate,
+    pub date: Date,
 }
 
 fn profile_line(facts: &Facts) -> String {
@@ -41,8 +41,8 @@ fn profile_line(facts: &Facts) -> String {
     )
 }
 
-fn date_line(date: NaiveDate) -> String {
-    format!("**Date:** {}", date.format("%B %d, %Y"))
+fn date_line(date: Date) -> String {
+    format!("**Date:** {}", date.strftime("%B %d, %Y"))
 }
 
 /// Drops absent values, so the model is not told about them.

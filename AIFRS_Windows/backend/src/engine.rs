@@ -11,7 +11,7 @@ use crate::pipeline::{analyst, backtester, researcher};
 use crate::report;
 use crate::sessions::RunState;
 use crate::settings::Settings;
-use chrono::{Local, NaiveDate};
+use jiff::civil::Date;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -113,7 +113,7 @@ impl Engine {
     }
 
     async fn pipeline(&self, session: &str, prefs: &UserPrefs) -> Result<(), Stop> {
-        let today = Local::now().date_naive();
+        let today = crate::series::today_local();
         let mut state = RunState {
             node_status: "researching".into(),
             ..RunState::default()
@@ -183,7 +183,7 @@ impl Engine {
     async fn research(
         &self,
         prefs: &UserPrefs,
-        today: NaiveDate,
+        today: Date,
     ) -> Result<(Vec<AssetRef>, Prices, Vec<AssetMetrics>, Vec<String>), Stop> {
         let mut warnings = Vec::new();
         if prefs.instruments.iter().any(|i| i == FUNDS) && self.db.active_schemes()?.is_empty() {
@@ -265,7 +265,7 @@ impl Engine {
         &self,
         state: &RunState,
         prefs: &UserPrefs,
-        today: NaiveDate,
+        today: Date,
     ) -> Result<(String, String), Stop> {
         let (Some(assessment), Some(backtest)) = (&state.goal_assessment, &state.backtest) else {
             return Err(Stop(UNEXPECTED.into()));
