@@ -125,8 +125,9 @@ pub fn tata(date: &str, schemes: &[(&str, &str, Holdings)]) -> Vec<u8> {
     let mut sheets: Vec<Sheet> = vec![("Index", index)];
     for (code, scheme, holdings) in schemes {
         let mut rows = vec![
-            row(&["", &scheme.to_uppercase()]),
-            row(&[]),
+            // A link back to the index sits before the name.
+            row(&["Index", &scheme.to_uppercase()]),
+            row(&["", "A segregated portfolio was created on 26-04-2024."]),
             row(&["", scheme]),
             row(&["", &format!("Portfolio as on {date}")]),
             row(&[

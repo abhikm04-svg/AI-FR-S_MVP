@@ -286,9 +286,10 @@ unknown. Only company shares count (Indian and foreign ISINs; not bonds, fund un
 scheme whose shares come to under 20% is treated as not read. Old means a month-end over 75 days ago. Not
 done: overlap for an imported statement portfolio.
 
-**6.c is still open:** the reader has only been run on invented files. The coordinating session will run
-`cargo run --example read_holdings -- <ppfas|tata> <file.xlsx>` (in `backend/`) on the two real November
-files and compare the largest holdings with a factsheet, before any release.
+**6.c, real files** (run by the coordinating session on the November 2026 files with
+`cargo run --example read_holdings -- <ppfas|tata> <file.xlsx>`): PPFAS matches its factsheet's ten largest
+holdings. Tata's first run showed two faults, now fixed (every scheme read as "Index", and three dated by a
+note); a second run on the fixed code is awaited.
 
 ### Phase 7: import your own portfolio from a CAS statement
 

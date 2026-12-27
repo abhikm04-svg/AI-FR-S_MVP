@@ -105,9 +105,18 @@ fn header(rows: &Rows) -> Option<(usize, usize, usize, usize)> {
 
 fn scheme(rows: &Rows, scale: f64) -> Option<Scheme> {
     let (at, isin, name, share) = header(rows)?;
-    let title = rows.first()?.iter().find(|c| !c.trim().is_empty())?;
+    // Tata's first cell is a link back to its index sheet.
+    let title = rows.first()?.iter().find(|c| {
+        let c = c.trim();
+        !c.is_empty() && !c.eq_ignore_ascii_case("index")
+    })?;
     let title = title.split('(').next().unwrap_or_default().trim();
-    let as_of = rows[..at].iter().flatten().find_map(|c| date_in(c));
+    // Only the statement's own date: notes above the table carry others.
+    let as_of = rows[..at]
+        .iter()
+        .flatten()
+        .filter(|c| c.to_lowercase().contains(" as on "))
+        .find_map(|c| date_in(c));
     let mut securities: Vec<Security> = Vec::new();
     for row in &rows[at + 1..] {
         let ends = row.iter().any(|c| {

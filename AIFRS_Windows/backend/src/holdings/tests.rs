@@ -126,6 +126,8 @@ fn both_houses_layouts_are_read() {
     );
     let found = schemes(&file, House::Tata.scale()).unwrap();
     assert_eq!(found.len(), 2, "the index sheet holds no scheme");
+    // Neither the link in the first cell nor a note's date is taken.
+    assert_eq!(found[0].name, "TATA FLEXI CAP FUND");
     assert_eq!(found[0].as_of, Some(date(2026, 11, 30)));
     assert_eq!(found[0].securities[0].name, "ALPHA & CO");
     assert!((found[0].securities[0].weight - 0.0719).abs() < 1e-12);
