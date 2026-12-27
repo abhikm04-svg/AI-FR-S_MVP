@@ -23,6 +23,30 @@ look, sign-in and AI providers against the real services, and saving a report th
 
 The web app's Cancel, Share and Export PDF buttons were disabled placeholders and are not carried over.
 
+## New features (asked for on 27 Dec 2026)
+
+One at a time, each in its own pull request into `develop`, started only after the one before is merged
+with CI green and no open review finding. The Python app has none of these, so they are checked against
+worked examples and closed-form results, and a run that uses none of the new inputs gives the same figures.
+
+| Feature | State |
+|---|---|
+| 1 Monthly SIPs with a yearly step-up, and the monthly amount needed for a target | in review |
+| 2 Inflation-adjusted goals | not started |
+| 3 Tax, exit loads and trading costs | not started |
+| 4 "What if" sliders | not started |
+| 5 Goal check-ins | not started |
+| 6 Fund overlap | not started: needs a holdings source that is reliable, free and allowed |
+
+### How monthly investing is computed
+
+Instalments are made at the start of each month and rise once a year by the step-up. The simulation adds
+them along the same resampled months as the one-time amount. "Money put in" is the capital plus every
+instalment; a loss is ending below it. With a target amount, each simulated future has one smallest first-year
+monthly amount that reaches it; the figures shown are the 50th and 80th percentiles of those. The
+backtest of the past still assumes a one-time investment, and the report says so. No check-in, alert or
+advice to invest any amount is given. Tax and inflation are not yet applied (features 2 and 3).
+
 ## Architecture
 
 ```
@@ -79,7 +103,7 @@ per installation), kept for parity: another id's session reads as 404.
 |---|---|
 | `GET /health` | `{"status":"ok","version":"..."}` |
 | `POST /shutdown` | 202, then the process exits |
-| `POST /api/sessions` | Body and validation as the Python `CreateSessionRequest`; 422 on bad input |
+| `POST /api/sessions` | Body and validation as the Python `CreateSessionRequest`, plus optional `monthly_sip` (to 1e9) and `step_up_pct` (0 to 50); 422 on bad input |
 | `POST /api/sessions/{id}/run` | 202; 404, 409 (already started), 429 (2 running), 503 (4 running) |
 | `GET /api/sessions` | Newest first |
 | `GET /api/sessions/{id}` | As the Python detail response |

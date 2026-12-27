@@ -256,6 +256,30 @@ public class JourneyTests
     }
 
     [Fact]
+    public void AMonthlyInvestmentIsSimulatedAndWorkedBack()
+    {
+        using var fakes = new FakeServices(Fakes);
+        IsolatedData.Fresh(fakes.Address);
+        using var app = InstalledApp.Launch();
+        app.Press("Acknowledge");
+        app.WaitForText("BackendStatus", "is running");
+
+        app.Find("StepUp").AsTextBox().Text = "99";
+        app.WaitForText("FormErrors", "Enter a yearly step-up between 0 and 50 per cent");
+        app.Find("StepUp").AsTextBox().Text = "10";
+        app.Find("MonthlySip").AsTextBox().Text = "10000";
+        app.Find("TargetAmount").AsTextBox().Text = "5000000";
+        RunAnalysis(app);
+
+        var text = Check(app, "results-with-sip");
+        Assert.Contains("Money put in", text, StringComparison.Ordinal);
+        Assert.Contains("a month, rising 10.0% a year", text, StringComparison.Ordinal);
+        Assert.Contains("In half of the simulations", text, StringComparison.Ordinal);
+        Assert.Contains(Flat(Legal.Disclaimer), text, StringComparison.Ordinal);
+        CopyHasTheDisclaimer(app);
+    }
+
+    [Fact]
     public void APageThatCannotLoadSaysSoAndOffersToTryAgain()
     {
         IsolatedData.Fresh(IsolatedData.Nowhere);

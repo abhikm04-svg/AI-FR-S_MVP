@@ -2,6 +2,7 @@
 //! one, and the disclaimer that code puts on both.
 
 use crate::analysis::scoring::g;
+use crate::backtest::simulation::rupees;
 use crate::model::{
     AssetMetrics, BacktestSummary, GoalAssessment, PortfolioPosition, Risk, UserPrefs,
 };
@@ -68,7 +69,7 @@ pub fn fact_sheet(facts: &Facts) -> Value {
         map.remove("curve");
     }
     let top = &facts.metrics[..facts.metrics.len().min(TOP_SCREENED_IN_PROMPT)];
-    json!({
+    let mut sheet = json!({
         "goal": {
             "type": facts.assessment.goal_label,
             "horizon_years": facts.assessment.horizon_years,
@@ -82,7 +83,17 @@ pub fn fact_sheet(facts: &Facts) -> Value {
         "illustrative_portfolio": without_nulls(facts.portfolio),
         "backtest": backtest,
         "highest_scoring_in_screen": without_nulls(top),
-    })
+    });
+    // Named only when given, so that other runs are described as before.
+    for (name, value) in [
+        ("monthly_investment_inr", facts.prefs.monthly_sip),
+        ("yearly_step_up_pct", facts.prefs.step_up_pct),
+    ] {
+        if let Some(value) = value {
+            sheet["goal"][name] = json!(value);
+        }
+    }
+    sheet
 }
 
 pub fn prompt(facts: &Facts) -> String {
@@ -189,6 +200,31 @@ pub fn plain(facts: &Facts, notice: &str) -> String {
             outcome.target_description,
             probability * 100.0
         ));
+    }
+    if let Some(outcome) = &backtest.goal_outcome {
+        if let (Some(sip), Some(invested)) = (outcome.monthly_sip_inr, outcome.invested_inr) {
+            let rising = outcome
+                .step_up_pct
+                .map_or(String::new(), |p| format!(", rising {}% a year", g(p)));
+            lines.push(format!(
+                "The simulation invests {} a month{rising}: {} put in over {} years.",
+                rupees(sip),
+                rupees(invested),
+                g(outcome.horizon_years),
+            ));
+        }
+        if let (Some(target), Some(half), Some(likely)) = (
+            outcome.needed_for_inr,
+            outcome.needed_monthly_inr,
+            outcome.needed_monthly_likely_inr,
+        ) {
+            lines.push(format!(
+                "Monthly amount that reached {} in half of the simulations: {}; in eight of ten: {}.",
+                rupees(target),
+                rupees(half),
+                rupees(likely),
+            ));
+        }
     }
     if let Some(oos) = &backtest.out_of_sample {
         let against = oos.benchmark.as_ref().map_or(".".into(), |b| {

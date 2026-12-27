@@ -27,6 +27,8 @@ public sealed class ProfileForm
 
     private const double CapitalMax = 1e11;
     private const double TargetMax = 1e12;
+    private const double SipMax = 1e9;
+    private const double StepUpMax = 50;
 
     public List<string> Instruments { get; } = ["Stocks", "Mutual Funds/ETFs"];
     public bool RiskIsRange { get; set; }
@@ -38,6 +40,8 @@ public sealed class ProfileForm
     public string Horizon { get; set; } = "10";
     public string Capital { get; set; } = "";
     public string TargetAmount { get; set; } = "";
+    public string MonthlySip { get; set; } = "";
+    public string StepUp { get; set; } = "";
 
     public string GoalHint => GoalOptions.First(g => g.Value == GoalType).Hint;
 
@@ -71,6 +75,12 @@ public sealed class ProfileForm
 
         Amount(Capital, CapitalMax, errors);
         Amount(TargetAmount, TargetMax, errors);
+        Amount(MonthlySip, SipMax, errors);
+        if (!string.IsNullOrWhiteSpace(StepUp) && Number(StepUp) is not (>= 0 and <= StepUpMax))
+        {
+            errors.Add("Enter a yearly step-up between 0 and 50 per cent, or leave it blank.");
+        }
+
         return errors;
     }
 
@@ -81,7 +91,9 @@ public sealed class ProfileForm
         GoalType,
         Number(Horizon)!.Value,
         Number(Capital),
-        Number(TargetAmount));
+        Number(TargetAmount),
+        Number(MonthlySip),
+        Number(StepUp));
 
     private static int IndexOf(string risk) => RiskOptions.ToList().IndexOf(risk);
 

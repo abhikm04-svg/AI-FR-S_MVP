@@ -1,7 +1,8 @@
 # AIFRS for Windows
 
 Screens Indian stocks, ETFs and mutual funds against your goal and risk limits, builds an illustrative
-portfolio, backtests it and writes a report. It runs on your own PC. Free and open source (Apache 2.0).
+portfolio, backtests it and writes a report. It can simulate a monthly investment (SIP) with a yearly
+step-up, and shows the monthly amount that reached a target in the simulations. It runs on your own PC. Free and open source (Apache 2.0).
 
 ## Disclaimer
 

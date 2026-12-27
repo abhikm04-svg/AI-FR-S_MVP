@@ -361,6 +361,10 @@ async fn requests_are_checked() {
         ("capital", json!(-1)),
         ("target_amount", json!(2e12)),
         ("horizon_years", json!("ten")),
+        ("monthly_sip", json!(0)),
+        ("monthly_sip", json!(2e9)),
+        ("step_up_pct", json!(-1)),
+        ("step_up_pct", json!(60)),
     ] {
         let mut bad = request();
         bad[field] = value;
@@ -737,4 +741,40 @@ async fn a_result_that_cannot_be_read_is_shown_as_failed() {
             .unwrap()
             .contains("could not be read")
     );
+}
+
+#[tokio::test]
+async fn monthly_investing_is_simulated_and_reported() {
+    let w = world().await;
+    w.ingest().await;
+    let mut wanted = request();
+    wanted["monthly_sip"] = json!(10_000);
+    wanted["step_up_pct"] = json!(10);
+    wanted["target_amount"] = json!(5_000_000);
+    let detail = w.analyse(wanted).await;
+    assert_eq!(detail["status"], "completed", "{detail}");
+
+    let goal = &detail["backtest"]["goal_outcome"];
+    assert_eq!(goal["monthly_sip_inr"], 10_000.0);
+    assert_eq!(goal["step_up_pct"], 10.0);
+    let years = goal["horizon_years"].as_f64().unwrap();
+    assert_eq!(years.fract(), 0.0);
+    let instalments: f64 = (0..years as i32).map(|y| 120_000.0 * 1.1f64.powi(y)).sum();
+    let invested = goal["invested_inr"].as_f64().unwrap();
+    assert!(
+        (invested - 500_000.0 - instalments).abs() < 0.02,
+        "{invested}"
+    );
+    let half = goal["needed_monthly_inr"].as_f64().unwrap();
+    let likely = goal["needed_monthly_likely_inr"].as_f64().unwrap();
+    assert!(likely >= half, "{likely} {half}");
+    let written = report(&detail);
+    assert!(written.contains("The simulation invests ₹10,000 a month, rising 10% a year"));
+    assert!(written.contains("Monthly amount that reached ₹5,000,000"));
+    assert!(
+        detail["backtest"]["limitations"]
+            .to_string()
+            .contains("monthly instalments are applied only in the simulation")
+    );
+    assert_disclaimed(&detail);
 }

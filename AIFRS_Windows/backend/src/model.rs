@@ -107,6 +107,10 @@ pub struct UserPrefs {
     pub horizon_years: Option<f64>,
     #[serde(default)]
     pub target_amount: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monthly_sip: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_up_pct: Option<f64>,
 }
 
 /// How the goal shaped the screen: shown to the person and fed to the report.
@@ -197,6 +201,22 @@ pub struct GoalOutcome {
     pub paths: usize,
     pub history_return_pct: Option<f64>,
     pub assumed_return_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monthly_sip_inr: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_up_pct: Option<f64>,
+    /// The capital and every instalment together.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invested_inr: Option<f64>,
+    /// The target the two monthly amounts below are worked back from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needed_for_inr: Option<f64>,
+    /// A month, in the first year, that reached it in half of the simulations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needed_monthly_inr: Option<f64>,
+    /// And in eight of ten of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needed_monthly_likely_inr: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

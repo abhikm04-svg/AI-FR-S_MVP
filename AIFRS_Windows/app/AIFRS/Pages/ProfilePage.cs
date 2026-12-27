@@ -73,7 +73,12 @@ internal sealed partial class ProfilePage : UserControl
                 12,
                 Input("Capital to deploy (₹, optional)", "Capital", _form.Capital, v => _form.Capital = v),
                 Input("Target amount (₹, optional)", "TargetAmount", _form.TargetAmount, v => _form.TargetAmount = v)),
-            Ui.Muted("Target amount: the sum you need by the end of the horizon. Used to estimate your chance of getting there."),
+            Ui.Muted("Target amount: the sum you need by the end of the horizon. Used to estimate your chance of getting there, and the monthly amount that reached it in the simulations."),
+            Ui.Row(
+                12,
+                Input("Monthly investment (₹, optional)", "MonthlySip", _form.MonthlySip, v => _form.MonthlySip = v),
+                Input("Yearly step-up (%, optional)", "StepUp", _form.StepUp, v => _form.StepUp = v)),
+            Ui.Muted("A monthly investment (SIP) is made at the start of each month; the step-up raises it once a year."),
             _errors,
             _submit,
             Ui.Muted("A run screens the market, backtests the picks and compiles the report, which takes a few minutes."),

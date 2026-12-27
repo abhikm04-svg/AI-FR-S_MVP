@@ -259,6 +259,11 @@ public static class Results
         }
 
         cards.Add(("Chance of a loss", Format.FractionPct(outcome.ProbabilityOfLoss), "ending below what you put in"));
+        if (outcome.InvestedInr is { } invested)
+        {
+            cards.Add(("Money put in", Format.Inr(invested), $"over {Format.Years(outcome.HorizonYears)}"));
+        }
+
         foreach (var (title, note, multiple, amount) in new[]
         {
             ("Poor case", "10th percentile", outcome.P10Multiple, outcome.P10Inr),
@@ -276,12 +281,44 @@ public static class Results
                 $"The tested years returned {Format.Pct(history)} a year. That is more than this mix is assumed to earn over the long run, so the simulation uses {Format.Pct(assumed)}."));
         }
 
-        if (outcome is { TargetInr: { } target, StartValueInr: { } start })
+        if (outcome.MonthlySipInr is { } sip)
+        {
+            var now = outcome.StartValueInr is { } capital ? $"{Format.Inr(capital)} now and " : "";
+            var rising = outcome.StepUpPct is { } step ? $", rising {Format.Num(step, 1)}% a year" : "";
+            var aim = outcome.TargetInr is { } goal ? $" Target {Format.Inr(goal)}." : "";
+            blocks.Add(new Note($"Simulated: {now}{Format.Inr(sip)} a month{rising}.{aim}"));
+        }
+        else if (outcome is { TargetInr: { } target, StartValueInr: { } start })
         {
             blocks.Add(new Note($"Starting from {Format.Inr(start)}; target {Format.Inr(target)}."));
         }
 
+        NeededMonthly(blocks, outcome);
+
         blocks.Add(new Note("Simulated outcomes are not forecasts: they reuse past returns, which may not repeat."));
+    }
+
+    /// <summary>The target worked backwards: what monthly amount got there, and how often.</summary>
+    private static void NeededMonthly(List<Block> blocks, GoalOutcome outcome)
+    {
+        if (outcome is not { NeededForInr: { } target, NeededMonthlyInr: { } half, NeededMonthlyLikelyInr: { } likely })
+        {
+            return;
+        }
+
+        var first = outcome.StepUpPct is { } step
+            ? $" in the first year, rising {Format.Num(step, 1)}% a year"
+            : "";
+        var besides = outcome.StartValueInr is { } capital ? $" besides {Format.Inr(capital)} now" : "";
+        blocks.Add(new Subheading($"Monthly amount that reached {Format.Inr(target)} in {Format.Years(outcome.HorizonYears)}"));
+        blocks.Add(new Facts(
+        [
+            ("In half of the simulations", $"{Format.Inr(half)} a month"),
+            ("In 8 of 10 simulations", $"{Format.Inr(likely)} a month"),
+        ]));
+        blocks.Add(new Note(likely == 0
+            ? $"0 means the amount put in now reached the target without monthly investment."
+            : $"Amounts are per month{first}{besides}. They come from the same simulation and are not a promise."));
     }
 
     public static string Verdict(OutOfSample result)
