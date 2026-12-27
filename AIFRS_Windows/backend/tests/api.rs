@@ -956,3 +956,158 @@ async fn results_after_tax_and_costs_sit_beside_those_before() {
             .contains("are not modelled")
     );
 }
+
+/// The values the sliders start at, with `change` made to them.
+fn moved(start: &Value, change: &Value) -> Value {
+    let mut values = start["values"].clone();
+    for (name, value) in change.as_object().unwrap() {
+        values[name] = value.clone();
+    }
+    values
+}
+
+#[tokio::test]
+async fn what_if_answers_from_the_finished_analysis() {
+    let w = world().await;
+    w.ingest().await;
+    let mut wanted = request();
+    wanted["target_amount"] = json!(1_000_000);
+    wanted["monthly_sip"] = json!(5_000);
+    wanted["inflation_pct"] = json!(4);
+    wanted["tax"] = json!({"slab_pct": 30, "exit_load_pct": 1, "trading_cost_pct": 0.1});
+    let detail = w.analyse(wanted).await;
+    let id = detail["session_id"]
+        .as_str()
+        .or(detail["id"].as_str())
+        .unwrap();
+    let path = format!("/api/sessions/{id}/what-if");
+    let start = w.get(&path).await;
+    assert_eq!(start["values"]["capital"], json!(500_000.0));
+    assert_eq!(start["values"]["horizon_years"], json!(5.0));
+    assert_eq!(start["values"]["risk"], "Moderate");
+    assert_eq!(start["risk_unavailable"], Value::Null);
+    assert_eq!(start["notes"], json!([]));
+    assert_eq!(start["user_prefs"]["target_amount"], json!(1_000_000.0));
+
+    // Untouched sliders give the report's numbers, to the last digit.
+    let same = w.post(&path, moved(&start, &json!({}))).await;
+    assert_eq!(same["goal_outcome"], detail["backtest"]["goal_outcome"]);
+    assert_eq!(same["notes"], json!([]));
+
+    // More money never lowers the chance, before tax or after.
+    let chances = async |field: &str, amounts: [u32; 4]| {
+        let mut seen = (0.0, 0.0);
+        for amount in amounts {
+            let answer = w.post(&path, moved(&start, &json!({field: amount}))).await;
+            let outcome = &answer["goal_outcome"];
+            let now = (
+                outcome["probability_of_target"].as_f64().unwrap(),
+                outcome["after_tax"]["probability_of_target"]
+                    .as_f64()
+                    .unwrap(),
+            );
+            assert!(
+                now.0 >= seen.0 && now.1 >= seen.1,
+                "{field} {amount}: {now:?}"
+            );
+            seen = now;
+        }
+        assert!(seen.0 > 0.0);
+    };
+    chances("capital", [0, 300_000, 600_000, 2_000_000]).await;
+    chances("monthly_sip", [0, 2_000, 8_000, 50_000]).await;
+
+    let longer = w
+        .post(
+            &path,
+            moved(&start, &json!({"horizon_years": 8, "step_up_pct": 10})),
+        )
+        .await;
+    assert_eq!(longer["goal_outcome"]["horizon_years"], json!(8.0));
+    assert_eq!(longer["goal_outcome"]["step_up_pct"], json!(10.0));
+    assert!(longer["notes"].to_string().contains("may choose others"));
+
+    // A lower risk level moves equity to the safer holdings; a higher one cannot
+    // go past the goal's own mix.
+    let safer = w
+        .post(&path, moved(&start, &json!({"risk": "Ultra Conservative"})))
+        .await;
+    let equity = |answer: &Value| answer["mix"]["equity"].as_f64().unwrap();
+    assert!((equity(&safer) - equity(&same) * 0.5625).abs() < 1e-6);
+    let total: f64 = safer["mix"]
+        .as_object()
+        .unwrap()
+        .values()
+        .map(|v| v.as_f64().unwrap())
+        .sum();
+    assert!((total - 100.0).abs() < 1e-6);
+    let spread = |answer: &Value| {
+        let of = |key: &str| answer["goal_outcome"][key].as_f64().unwrap();
+        (of("p90_inr") - of("p10_inr")) / of("p50_inr")
+    };
+    assert!(spread(&safer) < spread(&same));
+    let bolder = w
+        .post(&path, moved(&start, &json!({"risk": "Very Aggressive"})))
+        .await;
+    assert_eq!(bolder["goal_outcome"], same["goal_outcome"]);
+    assert!(
+        bolder["notes"]
+            .to_string()
+            .contains("the most your goal allows")
+    );
+
+    // Each slider has limits, and a question needs every value.
+    for bad in [
+        json!({"capital": -1}),
+        json!({"capital": 1e12}),
+        json!({"monthly_sip": 10.5}),
+        json!({"step_up_pct": 51}),
+        json!({"horizon_years": 0}),
+        json!({"horizon_years": 51}),
+        json!({"risk": "Reckless"}),
+        json!({"horizon_years": "ten"}),
+    ] {
+        let (status, body) = w.call(Method::POST, &path, Some(moved(&start, &bad))).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}: {body}");
+    }
+    // Asking changed nothing.
+    let after = w.get(&format!("/api/sessions/{id}")).await;
+    assert_eq!(after["backtest"], detail["backtest"]);
+    assert_eq!(after["final_thesis"], detail["final_thesis"]);
+
+    // Another person cannot ask about it, and an unfinished run cannot be asked.
+    let (status, _) = w.call_as("user-two-0002", Method::GET, &path, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let new = w.post("/api/sessions", request()).await;
+    let new = new["id"].as_str().unwrap();
+    let (status, _) = w
+        .call(Method::GET, &format!("/api/sessions/{new}/what-if"), None)
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // An analysis from before the returns were saved: the other sliders still work.
+    let db = rusqlite::Connection::open(w.folder.join("aifrs.sqlite")).unwrap();
+    db.execute(
+        "UPDATE analysis_sessions SET state = json_remove(state, '$.what_if') WHERE id = ?1",
+        [id],
+    )
+    .unwrap();
+    let old = w.get(&path).await;
+    assert!(
+        old["risk_unavailable"]
+            .as_str()
+            .unwrap()
+            .contains("before monthly returns were saved")
+    );
+    let same = w.post(&path, moved(&old, &json!({}))).await;
+    assert_eq!(same["goal_outcome"], detail["backtest"]["goal_outcome"]);
+    let more = w
+        .post(&path, moved(&old, &json!({"capital": 2_000_000})))
+        .await;
+    assert!(
+        more["goal_outcome"]["probability_of_target"].as_f64()
+            >= detail["backtest"]["goal_outcome"]["probability_of_target"].as_f64()
+    );
+    assert!(more["goal_outcome"]["after_tax"].is_null());
+    assert!(more["notes"].to_string().contains("cannot be recomputed"));
+}

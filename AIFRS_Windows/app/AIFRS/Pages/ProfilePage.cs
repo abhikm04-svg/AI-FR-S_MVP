@@ -7,15 +7,16 @@ namespace AIFRS.Pages;
 internal sealed partial class ProfilePage : UserControl
 {
     private readonly IShell _shell;
-    private readonly ProfileForm _form = new();
+    private readonly ProfileForm _form;
     private readonly TextBlock _errors = Ui.Text("").Id("FormErrors");
     private readonly Button _submit;
     private readonly List<Action> _typed = [];
     private readonly TextBlock _inflationHint = Ui.Muted("").Id("FutureAmount");
 
-    public ProfilePage(IShell shell)
+    public ProfilePage(IShell shell, ProfileForm? filled = null)
     {
         _shell = shell;
+        _form = filled ?? new();
         _errors.Foreground = Ui.Brush(255, 0xFF, 0x8A, 0x8A);
         _submit = Ui.Button("Start analysis", "Submit", Submit, accent: true);
 
@@ -45,6 +46,7 @@ internal sealed partial class ProfilePage : UserControl
             range.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         }
 
+        useRange.IsChecked = _form.RiskIsRange;
         var hint = Ui.Muted(_form.GoalHint);
         var goal = Choice(
             "Financial goal", "Goal", ProfileForm.GoalOptions.Select(g => g.Label).ToArray(),
@@ -55,11 +57,11 @@ internal sealed partial class ProfilePage : UserControl
                 hint.Text = _form.GoalHint;
             });
 
-        var todays = new CheckBox { Content = "My target is in today's rupees", IsChecked = false }.Id("TodaysMoney");
+        var todays = new CheckBox { Content = "My target is in today's rupees", IsChecked = _form.TargetInTodaysMoney }.Id("TodaysMoney");
         todays.Checked += (_, _) => Change(() => _form.TargetInTodaysMoney = true);
         todays.Unchecked += (_, _) => Change(() => _form.TargetInTodaysMoney = false);
 
-        var afterTax = new CheckBox { Content = "Also show results after tax and costs", IsChecked = true }.Id("AfterTax");
+        var afterTax = new CheckBox { Content = "Also show results after tax and costs", IsChecked = _form.ShowAfterTax }.Id("AfterTax");
         var assumed = Ui.Column(
             8,
             Ui.Row(
@@ -79,6 +81,8 @@ internal sealed partial class ProfilePage : UserControl
             _form.ShowAfterTax = on;
             assumed.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         }
+
+        Taxed(_form.ShowAfterTax);
 
         var data = Ui.Muted("").Id("DataStatus");
         Content = Ui.Page(Ui.Column(
@@ -116,6 +120,10 @@ internal sealed partial class ProfilePage : UserControl
             _submit,
             Ui.Muted("A run screens the market, backtests the picks and compiles the report, which takes a few minutes."),
             data));
+        if (filled is not null)
+        {
+            Change(() => { });
+        }
 
         Loaded += (_, _) => ShowData(data);
     }

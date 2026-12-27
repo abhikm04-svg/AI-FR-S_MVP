@@ -223,6 +223,11 @@ pub struct Holding {
 /// Simulates the horizon. The target is the rupee amount named (which needs money
 /// put in to mean anything), else the stated yearly return on the money put in.
 pub fn goal_outcome(curve: &Series, inputs: &GoalInputs) -> Option<GoalOutcome> {
+    goal_outcome_from(&monthly_returns(curve), inputs)
+}
+
+/// The same from monthly returns already in hand.
+pub fn goal_outcome_from(history: &[f64], inputs: &GoalInputs) -> Option<GoalOutcome> {
     let capital = inputs.capital.filter(|c| *c > 0.0);
     let sip = inputs.monthly_sip.filter(|s| *s > 0.0);
     let step_up = inputs.step_up_pct.unwrap_or(0.0).max(0.0);
@@ -277,10 +282,9 @@ pub fn goal_outcome(curve: &Series, inputs: &GoalInputs) -> Option<GoalOutcome> 
         );
     }
 
-    let history = monthly_returns(curve);
     let returns = match inputs.return_ceiling_pct {
-        Some(ceiling) if !history.is_empty() => cap_annual_return(&history, ceiling),
-        _ => history.clone(),
+        Some(ceiling) if !history.is_empty() => cap_annual_return(history, ceiling),
+        _ => history.to_vec(),
     };
     let drawn = draw(
         &returns,
@@ -345,7 +349,7 @@ pub fn goal_outcome(curve: &Series, inputs: &GoalInputs) -> Option<GoalOutcome> 
         p10_today_inr: today(p10_inr),
         p50_today_inr: today(p50_inr),
         p90_today_inr: today(p90_inr),
-        history_return_pct: Some(num::round(annual_return_pct(&history), 2)),
+        history_return_pct: Some(num::round(annual_return_pct(history), 2)),
         assumed_return_pct: Some(num::round(annual_return_pct(&returns), 2)),
         horizon_years: num::round(horizon, 2),
         target_description: description,
@@ -541,6 +545,36 @@ impl Withdrawal<'_> {
         ledger.scale *= 1.0 - (charges + self.tax(gains.times(scale), taxed)) / worth;
     }
 
+    /// Every future after costs, and after costs and tax. Each stands alone, so
+    /// they are shared among the processor's threads.
+    fn replay(&self, returns: &[f64], relived: &[usize]) -> (Vec<f64>, Vec<f64>) {
+        let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+        let per_thread = (relived.len() / self.months).div_ceil(threads) * self.months;
+        let run = |part: &[usize]| {
+            let mut ledger = Ledger::new(self.after.holdings.len());
+            part.chunks_exact(self.months)
+                .map(|months| {
+                    let changes = || months.iter().map(|&i| returns[i]);
+                    (
+                        self.finish(&mut ledger, changes(), false),
+                        self.finish(&mut ledger, changes(), true),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let parts: Vec<Vec<(f64, f64)>> = std::thread::scope(|scope| {
+            let running: Vec<_> = relived
+                .chunks(per_thread)
+                .map(|part| scope.spawn(move || run(part)))
+                .collect();
+            running
+                .into_iter()
+                .map(|thread| thread.join().expect("the replay does not panic"))
+                .collect()
+        });
+        parts.into_iter().flatten().unzip()
+    }
+
     fn outcomes(
         &self,
         returns: &[f64],
@@ -562,14 +596,7 @@ impl Withdrawal<'_> {
                 }
             },
         );
-        let mut ledger = Ledger::new(self.after.holdings.len());
-        let mut costed = Vec::with_capacity(paths);
-        let mut taxed = Vec::with_capacity(paths);
-        for months in relived.chunks_exact(self.months) {
-            let changes = || months.iter().map(|&i| returns[i]);
-            costed.push(self.finish(&mut ledger, changes(), false));
-            taxed.push(self.finish(&mut ledger, changes(), true));
-        }
+        let (costed, taxed) = self.replay(returns, &relived);
         let before: Vec<f64> = before
             .lump
             .iter()

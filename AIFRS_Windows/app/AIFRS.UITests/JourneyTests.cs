@@ -354,6 +354,50 @@ public class JourneyTests
     }
 
     [Fact]
+    public void EverySliderAnswersAWhatIfAndOpensAFullAnalysis()
+    {
+        using var fakes = new FakeServices(Fakes);
+        IsolatedData.Fresh(fakes.Address);
+        using var app = InstalledApp.Launch();
+        app.Press("Acknowledge");
+        app.WaitForText("BackendStatus", "is running");
+
+        app.Find("Capital").AsTextBox().Text = "500000";
+        app.Find("TargetAmount").AsTextBox().Text = "3000000";
+        app.Find("MonthlySip").AsTextBox().Text = "10000";
+        Submit(app);
+        app.WaitForText("WhatIfSummary", "Typical case: ₹");
+
+        // The monthly amount goes first, so that the step-up has something to raise.
+        foreach (var (slider, position) in new[]
+        {
+            ("WhatIfCapital", 4), ("WhatIfSip", 5), ("WhatIfStepUp", 10), ("WhatIfYears", 6), ("WhatIfRisk", -2),
+        })
+        {
+            var before = app.Find("WhatIfSummary").Name;
+            app.Find(slider).Patterns.RangeValue.Pattern.SetValue(position);
+            var changed = Retry.WhileTrue(
+                () => app.Find("WhatIfSummary").Name == before, TimeSpan.FromSeconds(20)).Success;
+            Assert.True(changed, $"Moving {slider} left the answer at: {before}");
+        }
+
+        var text = Check(app, "results-what-if");
+        foreach (var expected in new[]
+        {
+            "What if?", "Starting amount: ₹", "Risk level: Ultra Conservative",
+            "A full analysis at this risk level may choose others.", Flat(Legal.Disclaimer),
+        })
+        {
+            // The whole screen in the message: CI is the only place this runs.
+            Assert.True(text.Contains(expected, StringComparison.Ordinal), $"No '{expected}' in: {text}");
+        }
+
+        app.Press("WhatIfFull");
+        // Ten years and six half-year steps.
+        Assert.Equal("13", app.Find("Horizon").AsTextBox().Text);
+    }
+
+    [Fact]
     public void APageThatCannotLoadSaysSoAndOffersToTryAgain()
     {
         IsolatedData.Fresh(IsolatedData.Nowhere);

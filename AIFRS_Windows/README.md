@@ -3,7 +3,7 @@
 Screens Indian stocks, ETFs and mutual funds against your goal and risk limits, builds an illustrative
 portfolio, backtests it and writes a report. It can simulate a monthly investment (SIP) with a yearly
 step-up, and shows the monthly amount that reached a target in the simulations. A target can be given in
-today's rupees, and outcomes are shown in both future and today's rupees at an inflation rate you can change. Results are also shown after tax and costs, on stated assumptions and your choice of tax slab; this is not tax advice. It runs on your own PC. Free and open source (Apache 2.0).
+today's rupees, and outcomes are shown in both future and today's rupees at an inflation rate you can change. Results are also shown after tax and costs, on stated assumptions and your choice of tax slab; this is not tax advice. A finished analysis can be asked "what if?" with sliders for the amounts, years and risk level, and no new download. It runs on your own PC. Free and open source (Apache 2.0).
 
 ## Disclaimer
 

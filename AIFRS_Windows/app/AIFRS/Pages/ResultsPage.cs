@@ -55,6 +55,10 @@ internal sealed partial class ResultsPage : UserControl
 
         // The report is on this PC and shows at once; the prices may need the market again.
         Content = Ui.Page(column);
+        // Above the closing disclaimer, which stays last.
+        var sliders = Ui.Column(10);
+        column.Children.Insert(column.Children.Count - 2, sliders);
+        await WhatIfPanel.Fill(sliders, _shell, _id);
         Dictionary<string, List<PricePoint>> history;
         try
         {

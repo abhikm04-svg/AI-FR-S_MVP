@@ -16,6 +16,9 @@ pub struct RunState {
     pub goal_assessment: Option<GoalAssessment>,
     pub portfolio: Vec<PortfolioPosition>,
     pub backtest: Option<BacktestSummary>,
+    /// What "what if?" is answered from; absent in analyses made before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub what_if: Option<crate::pipeline::whatif::Saved>,
     /// Who wrote the report: the provider and model, or empty for the built-in one.
     pub report_source: String,
 }

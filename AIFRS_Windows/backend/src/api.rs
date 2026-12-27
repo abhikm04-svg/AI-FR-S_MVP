@@ -8,8 +8,9 @@ use crate::ingest::Ingestion;
 use crate::llm::{Llm, Provider};
 use crate::model::{Risk, TaxChoice, UserPrefs};
 use crate::pipeline::analyst::RISK_SLABS;
+use crate::pipeline::whatif;
 use crate::server::{AppState, error};
-use crate::sessions::Session;
+use crate::sessions::{RunState, Session};
 use crate::settings::{Settings, SettingsError};
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Query, State};
@@ -75,6 +76,10 @@ pub fn routes() -> Router<AppState> {
         .route("/api/sessions/{id}/run", post(run))
         .route("/api/sessions/{id}/stream", get(stream))
         .route("/api/sessions/{id}/price-history", get(price_history))
+        .route(
+            "/api/sessions/{id}/what-if",
+            get(what_if_start).post(what_if),
+        )
         .route("/api/settings", get(settings).put(change_settings))
         .route("/api/settings/test", post(test_provider))
         .route("/api/settings/models", get(models))
@@ -368,6 +373,73 @@ async fn detail(
         result["report_source"] = json!(run.report_source);
     }
     Ok(Json(result).into_response())
+}
+
+/// The parts of a finished analysis, or the refusal to answer from it.
+fn finished(session: &Session) -> Result<(UserPrefs, RunState), Refusal> {
+    let prefs = serde_json::from_str::<UserPrefs>(&session.prefs).ok();
+    let run = session.state.clone().filter(|run| {
+        session.status == "completed" && run.backtest.is_some() && run.goal_assessment.is_some()
+    });
+    prefs.zip(run).ok_or_else(|| {
+        Refusal(
+            StatusCode::CONFLICT,
+            "Only a completed analysis can be asked \"what if?\".".into(),
+        )
+    })
+}
+
+fn analysis<'a>(
+    id: &'a str,
+    prefs: &'a UserPrefs,
+    run: &'a RunState,
+) -> Option<whatif::Analysis<'a>> {
+    Some(whatif::Analysis {
+        prefs,
+        assessment: run.goal_assessment.as_ref()?,
+        positions: &run.portfolio,
+        backtest: run.backtest.as_ref()?,
+        saved: run.what_if.as_ref(),
+        id,
+    })
+}
+
+async fn what_if_start(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Reply {
+    let session = find(&state, &id, &user(&headers)?)?;
+    let (prefs, run) = finished(&session)?;
+    let start = analysis(&session.id, &prefs, &run).map(|a| a.start());
+    let mut result = json!(start);
+    result["user_prefs"] = json!(prefs);
+    Ok(Json(result).into_response())
+}
+
+async fn what_if(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    values: Result<Json<whatif::Values>, JsonRejection>,
+) -> Reply {
+    let Json(values) = values.map_err(|_| {
+        Refusal(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Send every value of the question.".into(),
+        )
+    })?;
+    let session = find(&state, &id, &user(&headers)?)?;
+    let (prefs, run) = finished(&session)?;
+    let answer = tokio::task::spawn_blocking(move || {
+        analysis(&session.id, &prefs, &run).map(|a| a.answer(&values))
+    })
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or_else(|| Err("The question could not be answered.".into()))
+    .map_err(|e| Refusal(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+    Ok(Json(json!(answer)).into_response())
 }
 
 /// Which step a failed run stopped in. Each step leaves the status naming the

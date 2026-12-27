@@ -35,6 +35,11 @@ public sealed class ApiClient
     public Task<Dictionary<string, List<PricePoint>>> PriceHistory(string id) =>
         Send<Dictionary<string, List<PricePoint>>>(HttpMethod.Get, $"api/sessions/{id}/price-history");
 
+    public Task<WhatIfStart> WhatIfStart(string id) => Send<WhatIfStart>(HttpMethod.Get, $"api/sessions/{id}/what-if");
+
+    public Task<WhatIfAnswer> WhatIf(string id, WhatIfValues values) =>
+        Send<WhatIfAnswer>(HttpMethod.Post, $"api/sessions/{id}/what-if", values);
+
     public Task<SettingsInfo> Settings() => Send<SettingsInfo>(HttpMethod.Get, "api/settings");
 
     /// <param name="provider">The provider for reports, empty for none, or null to leave it.</param>
