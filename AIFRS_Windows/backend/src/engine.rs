@@ -190,6 +190,7 @@ impl Engine {
         state.goal_assessment = Some(outcome.assessment);
         state.portfolio = outcome.positions;
         state.backtest = Some(outcome.summary);
+        state.what_if = Some(outcome.saved);
         state.node_status = "reporting".into();
         self.db.save_state(session, &state)?;
 

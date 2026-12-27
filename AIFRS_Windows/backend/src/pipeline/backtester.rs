@@ -19,6 +19,7 @@ use crate::model::{
 use crate::num;
 use crate::pipeline::analyst::{shortlist as pick_shortlist, volatility_cap};
 use crate::pipeline::researcher::{MF_INSTRUMENT, asset_class_of, asset_metrics};
+use crate::pipeline::whatif;
 use crate::series::Series;
 use std::collections::{BTreeMap, HashMap};
 
@@ -87,6 +88,8 @@ pub struct Outcome {
     pub assessment: GoalAssessment,
     pub positions: Vec<PortfolioPosition>,
     pub summary: BacktestSummary,
+    /// What later "what if?" questions are answered from.
+    pub saved: whatif::Saved,
 }
 
 /// The analyst's rule as it would have run at a past date: the same gates and score
@@ -214,19 +217,9 @@ fn kinds_of(build: &pf::PortfolioBuild) -> Vec<Kind> {
 /// The portfolio as the after-tax replay needs it: each holding's kind, weight
 /// and average monthly growth over the tested years.
 fn holdings_of(build: &pf::PortfolioBuild, prices: &Prices) -> Vec<Holding> {
-    let held: Vec<&Series> = build.weights.iter().map(|(t, _)| &prices[t]).collect();
-    let weights: Vec<f64> = build.weights.iter().map(|w| w.1).collect();
-    let frame = bm::align_prices(&held);
-    let months = 12.0 * elapsed_years(&bm::rebalanced_curve(&frame, &weights));
-    kinds_of(build)
+    held_series(build, prices)
         .into_iter()
-        .zip(weights)
-        .zip(&frame.columns)
-        .map(|((kind, weight), column)| Holding {
-            kind,
-            weight,
-            growth: (column[column.len() - 1] / column[0]).powf(1.0 / months),
-        })
+        .map(|h| h.1)
         .collect()
 }
 
@@ -273,6 +266,34 @@ fn rebalancing(
         rules_valid_to: tax::RULES.valid_to.to_string(),
         assumptions: tax::assumptions(&tax::RULES, &choice),
     }
+}
+
+/// Each holding of the portfolio, as the replay sees it, with its history over
+/// the dates they all share. In the order of the weights.
+fn held_series<'a>(
+    build: &'a pf::PortfolioBuild,
+    prices: &Prices,
+) -> Vec<(&'a PortfolioPosition, Holding, Series)> {
+    let held: Vec<&Series> = build.weights.iter().map(|(t, _)| &prices[t]).collect();
+    let weights: Vec<f64> = build.weights.iter().map(|w| w.1).collect();
+    let frame = bm::align_prices(&held);
+    let months = 12.0 * elapsed_years(&bm::rebalanced_curve(&frame, &weights));
+    build
+        .weights
+        .iter()
+        .zip(kinds_of(build))
+        .zip(&frame.columns)
+        .filter_map(|(((ticker, weight), kind), column)| {
+            let position = build.positions.iter().find(|p| &p.ticker == ticker)?;
+            let holding = Holding {
+                kind,
+                weight: *weight,
+                growth: (column[column.len() - 1] / column[0]).powf(1.0 / months),
+            };
+            let points = frame.dates.iter().copied().zip(column.iter().copied());
+            Some((position, holding, Series::from_points(points.collect())))
+        })
+        .collect()
 }
 
 /// CPU-bound.
@@ -337,6 +358,12 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
     let validation = validate_screen(universe, prices, assessment);
     let oos = out_of_sample(universe, prices, prefs, &benchmarks);
 
+    let saved = whatif::save(
+        inputs.seed,
+        &backtest.curve_series,
+        held_series(&build, prices),
+        long_run_pct,
+    );
     let mut positions = build.positions;
     if let Some(monthly) = prefs.monthly_sip {
         pf::split_monthly(&mut positions, monthly);
@@ -392,6 +419,7 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
         shortlist,
         assessment,
         positions,
+        saved,
         summary: BacktestSummary {
             start: backtest.start,
             end: backtest.end,

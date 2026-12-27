@@ -273,32 +273,7 @@ public static class Results
         blocks.Add(new Section(
             "Will it reach your goal?",
             $"{outcome.Paths.ToString("N0", CultureInfo.InvariantCulture)} simulated paths over {Format.Years(outcome.HorizonYears)}, resampled from this portfolio's own history"));
-        var cards = new List<(string, string, string)>();
-        if (outcome.ProbabilityOfTarget is { } chance)
-        {
-            cards.Add(("Chance of reaching", Format.FractionPct(chance), outcome.TargetDescription));
-        }
-
-        cards.Add(("Chance of a loss", Format.FractionPct(outcome.ProbabilityOfLoss), "ending below what you put in"));
-        if (outcome.InvestedInr is { } invested)
-        {
-            cards.Add(("Money put in", Format.Inr(invested), $"over {Format.Years(outcome.HorizonYears)}"));
-        }
-
-        foreach (var (title, note, multiple, amount, today) in new[]
-        {
-            ("Poor case", "10th percentile", outcome.P10Multiple, outcome.P10Inr, outcome.P10TodayInr),
-            ("Typical case", "median", outcome.P50Multiple, outcome.P50Inr, outcome.P50TodayInr),
-            ("Good case", "90th percentile", outcome.P90Multiple, outcome.P90Inr, outcome.P90TodayInr),
-        })
-        {
-            var money = amount is null ? note
-                : today is null ? $"{Format.Inr(amount)} · {note}"
-                : $"{Format.Inr(amount)} then · {Format.Inr(today)} in today's rupees · {note}";
-            cards.Add((title, Format.Num(multiple) + "×", money));
-        }
-
-        blocks.Add(new Cards(cards));
+        blocks.Add(OutcomeCards(outcome));
         if (outcome is { AssumedReturnPct: { } assumed, HistoryReturnPct: { } history } && assumed < history)
         {
             blocks.Add(new Note(
@@ -328,6 +303,75 @@ public static class Results
         NeededMonthly(blocks, outcome);
 
         blocks.Add(new Note("Simulated outcomes are not forecasts: they reuse past returns, which may not repeat."));
+    }
+
+    private static Cards OutcomeCards(GoalOutcome outcome)
+    {
+        var cards = new List<(string, string, string)>();
+        if (outcome.ProbabilityOfTarget is { } chance)
+        {
+            cards.Add(("Chance of reaching", Format.FractionPct(chance), outcome.TargetDescription));
+        }
+
+        cards.Add(("Chance of a loss", Format.FractionPct(outcome.ProbabilityOfLoss), "ending below what you put in"));
+        if (outcome.InvestedInr is { } invested)
+        {
+            cards.Add(("Money put in", Format.Inr(invested), $"over {Format.Years(outcome.HorizonYears)}"));
+        }
+
+        foreach (var (title, note, multiple, amount, today) in new[]
+        {
+            ("Poor case", "10th percentile", outcome.P10Multiple, outcome.P10Inr, outcome.P10TodayInr),
+            ("Typical case", "median", outcome.P50Multiple, outcome.P50Inr, outcome.P50TodayInr),
+            ("Good case", "90th percentile", outcome.P90Multiple, outcome.P90Inr, outcome.P90TodayInr),
+        })
+        {
+            var money = amount is null ? note
+                : today is null ? $"{Format.Inr(amount)} · {note}"
+                : $"{Format.Inr(amount)} then · {Format.Inr(today)} in today's rupees · {note}";
+            cards.Add((title, Format.Num(multiple) + "×", money));
+        }
+
+        return new Cards(cards);
+    }
+
+    /// <summary>One line for an answer, also read out by a screen reader when it changes.</summary>
+    public static string WhatIfSummary(WhatIfAnswer answer)
+    {
+        if (answer.GoalOutcome is not { } outcome)
+        {
+            return "No simulation is possible for these values.";
+        }
+
+        var chance = outcome.ProbabilityOfTarget is { } p ? $"Chance of reaching the target: {Format.FractionPct(p)}. " : "";
+        var typical = outcome.P50Inr is { } amount ? Format.Inr(amount) : Format.Num(outcome.P50Multiple) + "×";
+        return $"{chance}Typical case: {typical}.";
+    }
+
+    /// <summary>What the sliders show: the report's own figures until one is moved.</summary>
+    public static IReadOnlyList<Block> WhatIf(WhatIfAnswer answer)
+    {
+        var blocks = new List<Block>();
+        if (answer.GoalOutcome is { } outcome)
+        {
+            blocks.Add(OutcomeCards(outcome));
+            if (outcome.AfterTax is { } after)
+            {
+                List<(string, string)> facts =
+                [
+                    ("Typical case after tax and costs", Format.Inr(after.Typical.AfterInr)),
+                    .. Chances(outcome, after),
+                ];
+                blocks.Add(new Facts(facts));
+            }
+        }
+
+        blocks.Add(new Facts([.. new[] { "equity", "debt", "gold" }
+            .Where(answer.Mix.ContainsKey)
+            .Select(c => (Format.AssetClass(c), Format.Pct(answer.Mix[c], 0)))]));
+        blocks.AddRange(answer.Notes.Select(n => new Note(n)));
+        blocks.Add(new Note("Simulated outcomes are not forecasts: they reuse past returns, which may not repeat."));
+        return blocks;
     }
 
     /// <summary>Before and after, side by side, with what was taken shown separately.</summary>

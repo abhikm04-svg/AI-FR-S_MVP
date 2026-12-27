@@ -93,6 +93,8 @@ def rust_stage() -> None:
     run(["cargo", "clippy", "--all-targets", "--locked", "--", "-D", "warnings"], BACKEND)
     check_cargo_output(run(
         ["cargo", "llvm-cov", "--locked", "--fail-under-lines", str(RUST_LINE_FLOOR)], BACKEND))
+    # Speed means something only in an optimised build.
+    run(["cargo", "run", "--release", "--locked", "--example", "whatif_speed"], BACKEND)
 
 
 def asan_environment(system: str, runtime: Path | None = None) -> dict[str, str]:

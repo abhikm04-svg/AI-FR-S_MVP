@@ -5,3 +5,4 @@
 pub mod analyst;
 pub mod backtester;
 pub mod researcher;
+pub mod whatif;

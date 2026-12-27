@@ -33,8 +33,8 @@ worked examples and closed-form results, and a run that uses none of the new inp
 |---|---|
 | 1 Monthly SIPs with a yearly step-up, and the monthly amount needed for a target | **done** (merged 27 Dec 2026, CI on develop green) |
 | 2 Inflation-adjusted goals | **done** (merged 27 Dec 2026, CI on develop green) |
-| 3 Tax, exit loads and trading costs | in review |
-| 4 "What if" sliders | not started |
+| 3 Tax, exit loads and trading costs | **done** (merged 27 Dec 2026) |
+| 4 "What if" sliders | in review |
 | 5 Goal check-ins | not started |
 | 6 Fund overlap | not started: needs a holdings source that is reliable, free and allowed |
 | 7 Import your own portfolio from a CAS statement | not started (added 27 Dec 2026; details in the plan doc) |
@@ -118,7 +118,7 @@ slab, and until then the highest (30%) is used and labelled.
 - [x] 3.f Slab choice, before and after view, assumptions list
 - [x] 3.g The "not modelled" limitation rewritten when the view is on; AI prompt updated
 - [x] 3.h Hand-worked cases; zero rates equal the before figures
-- [ ] 3.i An after-tax analysis in the installed app (ticked when CI has passed)
+- [x] 3.i An after-tax analysis in the installed app
 
 **Rules used, tax year 2026-27**, read on 27 December 2026 through web search results. The Income Tax
 Department's, SEBI's and most exchange pages cannot be opened from the build machine, so these are from
@@ -150,6 +150,34 @@ differences between them.
 grandfathered purchases and overseas funds are not treated differently; holdings keep the relative
 returns they had over the tested years; the simulated outcomes apply the yearly exemption, while the backtest's rebalancing line applies it
 only when a starting capital is given; the monthly amounts needed for a target are before tax. The backtest, benchmark and out-of-sample figures stay before tax.
+
+### Phase 4: what-if sliders
+
+Stories: **4.1** sliders for the starting amount, monthly amount, step-up and years, answered within half a
+second, showing exactly the report's numbers until moved. **4.2** change the risk level with the same
+holdings. **4.3** turn a what-if into a full analysis; the original report is never overwritten.
+
+- [x] 4.a Monthly returns saved with every new analysis (per holding, from which each class follows)
+- [x] 4.b A what-if request over the saved returns and the same random paths, with no download
+- [x] 4.c The mix rebuilt for a lower risk level
+- [x] 4.d Older analyses: risk slider disabled, with the reason
+- [x] 4.e Sliders with keyboard and screen-reader support; overtaken answers dropped
+- [x] 4.f Inflation, tax and costs applied as in the report
+- [x] 4.g Equality with the report, more money never lowering the chance, slider limits, response time
+- [ ] 4.h Every slider moved in the installed app (ticked when CI has passed)
+
+**A rule this phase had to decide.** The plan says a risk level changes the equity, debt and gold shares
+"within the goal's limits", but in this engine (as in the web app) the risk level only limits which
+holdings qualify; the shares come from the goal and the years. So: each level below the one the analysis
+used keeps three quarters of the equity and moves the rest to the debt holdings (gold if there is no
+debt); higher levels keep the goal's mix, because the goal is the most it allows. Change the rule if you
+want something else. Moving the years keeps the mix too, and the screen says a full analysis may choose
+differently. The half-second is for usual horizons: the after-tax replay is shared among the processor's
+threads, and 40 years with a monthly amount can take longer on a slow PC. The gate times a 25-year answer
+with eight holdings in an optimised build.
+
+Analyses made before this phase have no saved returns: their other sliders use the rounded curve stored
+with the report (close, not exact), and after-tax figures are not recomputed for them.
 
 ### How monthly investing is computed
 
