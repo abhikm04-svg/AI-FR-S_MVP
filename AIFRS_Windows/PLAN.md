@@ -745,6 +745,11 @@ The live probe of the data sources now gates like every other job.
     warning, and the notice that reports are AI-generated and not financial advice under SEBI's rules
   - [ ] R.d Download it from the release page and confirm that it matches the tested file
 
+  Pushing the tag `aifrs-v0.1.0` on a commit of `develop` runs `.github/workflows/aifrs-release.yml` (added
+  at your request). It builds nothing: `scripts/release.py` checks the version, the branch and every check,
+  publishes the tested `setup.exe` with `RELEASE_NOTES.md` after downloading it back and comparing, and
+  otherwise leaves at most a draft. R.d, a download from the release page, is still to be done by hand.
+
   The tested file is the `aifrs-setup` artifact of the "AIFRS Windows" run on that commit. It expires after 7
   days; a re-run builds a different file, so publish only one whose own run passed, and compare with that.
 - Optional: open the gazette notification of 25 March 2026 and confirm the 4% inflation target; it was read

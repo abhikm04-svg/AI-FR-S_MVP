@@ -1,0 +1,54 @@
+AIFRS for Windows screens Indian stocks, ETFs and mutual funds against your goal and risk limits, builds an
+illustrative portfolio, backtests it and writes a report. It runs on your own PC. Free and open source
+(Apache 2.0).
+
+> **Not investment advice.** Read this before you install:
+>
+> This is an AI-generated overview for information and education only. AIFRS computes its figures by fixed rules on your PC, and any commentary is written by the AI model you connect. It is not investment advice, a research report or a recommendation to buy, sell or hold any security under the regulations of the Securities and Exchange Board of India (SEBI). AIFRS and its contributors are not registered with SEBI as investment advisers or research analysts. AIFRS does not know your full financial situation. AI output and market data can be wrong, incomplete or out of date. Scores, illustrative portfolios, backtests and simulations are hypothetical, and past performance does not guarantee future results. Investments in securities are subject to market risks, including loss of capital. Consult a SEBI-registered investment adviser before investing.
+
+## Install
+
+64-bit Windows 10 (1809 or later) or Windows 11. No administrator rights are needed.
+
+1. Download `setup.exe` from this page.
+2. Run it. **It is not code-signed**, so Windows SmartScreen warns that the publisher is unknown: choose
+   **More info**, then **Run anyway**. Only do this for a copy downloaded from this page.
+3. Start **AIFRS** from the Start menu, and read and acknowledge the disclaimer.
+
+On first start it downloads ten years of mutual fund prices, which takes several minutes.
+
+### Check the file
+
+In PowerShell, `Get-FileHash .\setup.exe -Algorithm SHA256` must give:
+
+    {sha256}
+
+Built and tested from commit {commit}.
+
+## What is in it
+
+- Screening, an illustrative portfolio, backtests and goal simulations, with history of your runs
+- Monthly investments with a yearly step-up, and goals in today's rupees
+- Results after tax, exit loads and trading costs, on stated assumptions; this is not tax advice
+- "What if?" sliders and goal check-ins
+- Fund overlap, and importing your own portfolio from a CAS statement
+- Dated interest rates and inflation
+- Optional AI commentary from a provider you connect. **The provider may charge you**; AIFRS charges nothing.
+
+## Known limits
+
+- AI providers and the OpenRouter sign-in have been tested only against stand-ins. There is no "Sign in with
+  ChatGPT".
+- Importing a CAS statement has been tested only with invented statements. Check the figures against yours.
+- Of fund houses' portfolio files, only real PPFAS and Tata files have been tried.
+- Fund overlap does not cover ETFs or an imported portfolio.
+- Some fund house links go to a home page, and not every link has been opened.
+- Interest rates come with the app; only inflation updates by itself.
+- Nobody has checked the screen layouts by eye.
+
+## Where the data comes from
+
+Your PC fetches data directly from Yahoo Finance, NSE, AMFI and mfapi.in; inflation from the Ministry of
+Statistics, and PPFAS's and Tata's portfolio files from those houses. Some of these sites' terms restrict
+automated access; read them and decide whether your use is allowed. AIFRS is not affiliated with or
+endorsed by any of them.
