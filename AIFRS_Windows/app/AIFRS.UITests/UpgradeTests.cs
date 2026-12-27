@@ -23,8 +23,10 @@ public partial class JourneyTests
     {
         InstalledApp.KillLeftovers();
         Quietly(Path.Combine(InstalledApp.Folder, "unins000.exe"));
-        // The uninstaller hands over to a copy of itself, which finishes a moment later.
-        Assert.True(Retry.WhileTrue(() => File.Exists(InstalledApp.Executable), TimeSpan.FromMinutes(1)).Success);
+        // The uninstaller hands over to a copy of itself, which deletes its own program last. Installing
+        // before then would be given a second uninstaller, and the first would vanish under it.
+        var own = Path.Combine(InstalledApp.Folder, "unins000.exe");
+        Assert.True(Retry.WhileTrue(() => File.Exists(InstalledApp.Executable) || File.Exists(own), TimeSpan.FromMinutes(1)).Success);
     }
 
     private static string Version() => FileVersionInfo.GetVersionInfo(InstalledApp.Executable).FileVersion!;
