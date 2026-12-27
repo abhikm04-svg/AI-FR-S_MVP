@@ -225,6 +225,11 @@ public static class Results
         if (overlap.UnknownPct > 0)
         {
             blocks.Add(new Warning(UnknownHoldings(overlap)));
+        }
+
+        // By the funds, not the rounded percentage: a very small holding can be unknown too.
+        if (overlap.Funds.Exists(f => f.UnknownBecause is not null))
+        {
             blocks.Add(new HoldingsFiles(overlap));
         }
 

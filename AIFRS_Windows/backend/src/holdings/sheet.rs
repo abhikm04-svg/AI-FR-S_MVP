@@ -159,6 +159,9 @@ fn scale_of(rows: &Rows, at: usize, share: usize) -> Option<f64> {
     }
 }
 
+/// What a house's heading says and a scheme's name does not.
+const BANNERS: [&str; 3] = ["mutual fund", "asset management", "disclosure"];
+
 /// The scheme's name: the first cell above the table that reads as a scheme of a
 /// known house, else the first cell of all.
 fn title(rows: &Rows, at: usize) -> Option<&str> {
@@ -168,7 +171,8 @@ fn title(rows: &Rows, at: usize) -> Option<&str> {
         !c.is_empty() && !c.eq_ignore_ascii_case("index")
     };
     let named = rows[..at].iter().flatten().filter(real).find(|c| {
-        super::houses::of(c.trim()).is_some() && !c.to_lowercase().trim().ends_with("mutual fund")
+        let lower = c.to_lowercase();
+        super::houses::of(c.trim()).is_some() && !BANNERS.iter().any(|b| lower.contains(b))
     });
     let first = named.or_else(|| rows.first()?.iter().find(real))?;
     Some(first.split('(').next().unwrap_or_default().trim())

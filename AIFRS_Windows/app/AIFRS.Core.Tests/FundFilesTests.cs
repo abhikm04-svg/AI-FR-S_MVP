@@ -33,6 +33,18 @@ public class FundFilesTests
     }
 
     [Fact]
+    public void A_file_can_be_opened_for_a_fund_too_small_to_show_in_the_percentage()
+    {
+        var overlap = new Overlap
+        {
+            Funds = [new OverlapFund { Name = "Tiny", UnknownBecause = "Why." }],
+            UnknownPct = 0,
+        };
+        var blocks = Results.Build(new SessionDetail { Overlap = overlap }, history: null);
+        Assert.Contains(blocks, b => b is HoldingsFiles);
+    }
+
+    [Fact]
     public void What_came_of_a_file_is_said_in_full()
     {
         var said = FundFiles.Summary(new OpenedFile(

@@ -403,6 +403,27 @@ fn an_opened_file_says_itself_how_its_shares_are_written() {
 }
 
 #[test]
+fn a_houses_banner_is_not_taken_for_the_schemes_name() {
+    let row = |cells: &[&str]| cells.iter().map(ToString::to_string).collect::<Vec<_>>();
+    for banner in [
+        "HDFC Mutual Fund Portfolio Disclosure",
+        "HDFC Asset Management Company Limited",
+        "HDFC Monthly Portfolio Disclosure",
+    ] {
+        let rows = vec![
+            row(&[banner]),
+            row(&["HDFC Flexi Cap Fund"]),
+            row(&[DATED]),
+            row(&["ISIN", "Name Of the Instrument", "% to NAV"]),
+            row(&[A, "Alpha Ltd", "40"]),
+            row(&["", "Grand Total", "100"]),
+        ];
+        let read = opened::judge(&workbook(&[("One", rows)])).unwrap();
+        assert_eq!(read.schemes[0].name, "HDFC Flexi Cap Fund", "{banner}");
+    }
+}
+
+#[test]
 fn an_unclear_file_is_refused_and_never_guessed() {
     let file = |date, total| another_house("HDFC Flexi Cap Fund", date, ["40", "35"], total);
     let why = |bytes: &[u8]| opened::judge(bytes).unwrap_err();
