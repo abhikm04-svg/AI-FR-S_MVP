@@ -6,7 +6,7 @@ use crate::db::{Db, DbError};
 use crate::engine::Engine;
 use crate::ingest::Ingestion;
 use crate::llm::{Llm, Provider};
-use crate::model::{Risk, UserPrefs};
+use crate::model::{Risk, TaxChoice, UserPrefs};
 use crate::pipeline::analyst::RISK_SLABS;
 use crate::server::{AppState, error};
 use crate::sessions::Session;
@@ -156,6 +156,8 @@ struct NewSession {
     inflation_pct: Option<f64>,
     #[serde(default)]
     target_in_todays_money: bool,
+    #[serde(default)]
+    tax: Option<TaxChoice>,
 }
 
 /// The same checks as the web app, and the goal's words derived here so they
@@ -215,6 +217,21 @@ fn preferences(new: NewSession) -> Result<UserPrefs, String> {
             "Enter an inflation rate between 0 and 20 per cent, with at most two decimals.".into(),
         );
     }
+    if let Some(tax) = new.tax {
+        let whole = |v: f64, allowed: &[f64]| allowed.contains(&v);
+        if !whole(tax.slab_pct, &[0.0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0]) {
+            return Err("Choose an income tax slab of 0, 5, 10, 15, 20, 25 or 30 per cent.".into());
+        }
+        if !whole(tax.surcharge_pct, &[0.0, 10.0, 15.0, 25.0]) {
+            return Err("Choose a surcharge of 0, 10, 15 or 25 per cent.".into());
+        }
+        if !(0.0..=5.0).contains(&tax.exit_load_pct) {
+            return Err("Enter an exit load between 0 and 5 per cent.".into());
+        }
+        if !(0.0..=2.0).contains(&tax.trading_cost_pct) {
+            return Err("Enter trading costs between 0 and 2 per cent.".into());
+        }
+    }
     if new.target_in_todays_money && (new.target_amount.is_none() || new.inflation_pct.is_none()) {
         return Err("Give a target amount and an inflation rate to use today's rupees.".into());
     }
@@ -245,6 +262,7 @@ fn preferences(new: NewSession) -> Result<UserPrefs, String> {
         step_up_pct: new.step_up_pct.filter(|p| *p > 0.0),
         inflation_pct: new.inflation_pct,
         target_in_todays_money: new.target_in_todays_money,
+        tax: new.tax,
     })
 }
 

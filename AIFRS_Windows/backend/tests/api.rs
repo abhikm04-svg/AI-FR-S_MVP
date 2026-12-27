@@ -372,6 +372,22 @@ async fn requests_are_checked() {
         ("inflation_pct", json!(4.005)),
         // Neither a target amount nor a rate is in the plain request.
         ("target_in_todays_money", json!(true)),
+        (
+            "tax",
+            json!({"slab_pct": 12, "exit_load_pct": 1, "trading_cost_pct": 0.1}),
+        ),
+        (
+            "tax",
+            json!({"slab_pct": 30, "surcharge_pct": 5, "exit_load_pct": 1, "trading_cost_pct": 0.1}),
+        ),
+        (
+            "tax",
+            json!({"slab_pct": 30, "exit_load_pct": 6, "trading_cost_pct": 0.1}),
+        ),
+        (
+            "tax",
+            json!({"slab_pct": 30, "exit_load_pct": 1, "trading_cost_pct": 3}),
+        ),
     ] {
         let mut bad = request();
         bad[field] = value;
@@ -876,4 +892,67 @@ async fn a_rate_with_no_amounts_says_nothing_about_todays_rupees() {
             .contains("inflation of 4%")
     );
     assert!(!report(&detail).contains("today's rupees"));
+}
+
+#[tokio::test]
+async fn results_after_tax_and_costs_sit_beside_those_before() {
+    let w = world().await;
+    w.ingest().await;
+    let mut wanted = request();
+    wanted["target_amount"] = json!(1_000_000);
+    wanted["monthly_sip"] = json!(5_000);
+    let before = w.analyse(wanted.clone()).await;
+    wanted["tax"] = json!({"slab_pct": 30, "exit_load_pct": 1, "trading_cost_pct": 0.1});
+    let detail = w.analyse(wanted).await;
+    assert_eq!(detail["status"], "completed", "{detail}");
+
+    let goal = &detail["backtest"]["goal_outcome"];
+    let after = &goal["after_tax"];
+    for (name, key) in [
+        ("poor", "p10_inr"),
+        ("typical", "p50_inr"),
+        ("good", "p90_inr"),
+    ] {
+        let case = &after[name];
+        let of = |field: &str| case[field].as_f64().unwrap();
+        assert!((of("before_inr") - goal[key].as_f64().unwrap()).abs() < 0.02);
+        assert!(
+            (of("before_inr") - of("costs_inr") - of("tax_inr") - of("after_inr")).abs() < 0.02
+        );
+        assert!(
+            of("costs_inr") > 0.0 && of("tax_inr") >= 0.0 && of("after_inr") < of("before_inr")
+        );
+    }
+    assert!(after["probability_of_target"].as_f64() <= goal["probability_of_target"].as_f64());
+    assert!(
+        detail["backtest"]["rebalancing"]["assumptions"]
+            .to_string()
+            .contains("because you did not choose one")
+    );
+    let rebalancing = &detail["backtest"]["rebalancing"];
+    let of = |field: &str| rebalancing[field].as_f64().unwrap();
+    assert!(of("before_cagr_pct") >= of("after_costs_cagr_pct"));
+    assert!(of("after_costs_cagr_pct") >= of("after_tax_cagr_pct"));
+    assert_eq!(
+        of("before_cagr_pct"),
+        detail["backtest"]["portfolio"]["cagr_pct"]
+            .as_f64()
+            .unwrap()
+    );
+    let limits = detail["backtest"]["limitations"].to_string();
+    assert!(!limits.contains("are not modelled") && limits.contains("not tax advice"));
+    let written = report(&detail);
+    assert!(written.contains("Typical outcome after tax and costs"));
+    assert!(written.contains("Rules for tax year 2026-27"));
+    assert!(written.contains("Yearly rebalancing:"));
+    assert!(written.contains("The amounts are before tax and costs."));
+    assert!(!report(&before).contains("The amounts are before tax and costs."));
+    assert_disclaimed(&detail);
+    // Asking for the view changes nothing that was there without it.
+    assert!(before["backtest"]["goal_outcome"]["after_tax"].is_null());
+    assert!(
+        before["backtest"]["limitations"]
+            .to_string()
+            .contains("are not modelled")
+    );
 }

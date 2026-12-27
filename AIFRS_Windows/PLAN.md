@@ -32,8 +32,8 @@ worked examples and closed-form results, and a run that uses none of the new inp
 | Feature | State |
 |---|---|
 | 1 Monthly SIPs with a yearly step-up, and the monthly amount needed for a target | **done** (merged 27 Dec 2026, CI on develop green) |
-| 2 Inflation-adjusted goals | in review |
-| 3 Tax, exit loads and trading costs | not started |
+| 2 Inflation-adjusted goals | **done** (merged 27 Dec 2026, CI on develop green) |
+| 3 Tax, exit loads and trading costs | in review |
 | 4 "What if" sliders | not started |
 | 5 Goal check-ins | not started |
 | 6 Fund overlap | not started: needs a holdings source that is reliable, free and allowed |
@@ -101,6 +101,56 @@ The formula is `target x (1 + rate)^years`, over the years simulated (at most 40
 typed in today's rupees is the only input inflation changes: returns, outcomes in future rupees and every
 figure of a run without it are as before. A return target (percent a year) stays a nominal one.
 
+### Phase 3: tax and costs
+
+Stories: **3.1** see the goal outcome before and after tax and costs, side by side, with tax and costs
+apart. **3.2** see what yearly rebalancing costs. **3.3** see and change the assumptions, each rate with
+its source and date. **3.4** be warned when the rules are older than the current tax year.
+
+The doc's "Your change" column was empty for this phase, so the planned choice stands: you choose your
+slab, and until then the highest (30%) is used and labelled.
+
+- [x] 3.a Current rules read and recorded (below; official pages could not be opened)
+- [x] 3.b Exit loads: no free official source found, so one labelled, editable assumption
+- [x] 3.c All rates in one dated table (`backend/src/backtest/tax.rs`)
+- [x] 3.d Purchase dates and costs first in, first out; each instalment's age at the final sale
+- [x] 3.e Tax and costs on yearly rebalancing and the final withdrawal
+- [x] 3.f Slab choice, before and after view, assumptions list
+- [x] 3.g The "not modelled" limitation rewritten when the view is on; AI prompt updated
+- [x] 3.h Hand-worked cases; zero rates equal the before figures
+- [ ] 3.i An after-tax analysis in the installed app (ticked when CI has passed)
+
+**Rules used, tax year 2026-27**, read on 27 December 2026 through web search results. The Income Tax
+Department's, SEBI's and most exchange pages cannot be opened from the build machine, so these are from
+secondary guides and are not verified against the Acts:
+
+| Rule | Value | Read at |
+|---|---|---|
+| Listed shares, equity funds: held 12 months or less | 20% | [Value Research](https://www.valueresearchonline.com/learn/stocks/ltcg-stcg-tax-stock-gains-fy-2026-27/), [TaxGuru](https://taxguru.in/income-tax/taxation-securities-assessment-year-2026-27.html) |
+| Held longer | 12.5% above ₹1.25 lakh a year | the same |
+| Cess; most surcharge on these gains | 4%; 15% | the same |
+| Debt funds bought since April 2023 | slab rate | [TaxGuru](https://taxguru.in/income-tax/taxation-securities-assessment-year-2026-27.html) |
+| Gold ETF over 12 months; gold fund over 24 | 12.5%, else slab | [TaxGuru](https://taxguru.in/income-tax/gold-etf-gold-mutual-fund-physical-gold-taxed-tax-year-2026-27.html); older pages say gold funds are taxed at slab |
+| Securities transaction tax | delivery shares 0.1% each way; equity fund and ETF sales 0.001% | [Bajaj Finserv](https://www.bajajfinserv.in/securities-transaction-tax) |
+| Stamp duty on buying | funds 0.005%; delivery shares 0.015% | [Bajaj Finserv](https://www.bajajfinserv.in/investments/stamp-duty-on-mutual-funds), [NSE](https://www.nseindia.com/static/invest/first-time-investor-stamp-duty-charges-taxes) |
+
+**Assumptions with no source**, which the person can change: exit load 1% on equity funds sold within 12
+months; trading cost 0.1% of each share or ETF trade.
+
+**How it is computed.** The backtest's rebalancing is replayed lot by lot: with nothing to pay, with
+costs, and with costs and tax; the yearly difference gives the rebalancing line. Separately, each
+simulated future is followed lot by lot, first in, first out: every purchase of every holding, the yearly
+rebalancing and its tax, and the sale of everything at the end, where each lot's own age and cost decide
+its tax. Each month the holdings together return what the simulated portfolio did, shared among them as
+their returns over the tested years compare. With every rate at zero this equals the before figures.
+Poor, typical and good columns are percentiles of each set of futures, and costs and tax are the
+differences between them.
+
+**Simplifications, stated in the app:** no losses carried to later years; no low-income rebates;
+grandfathered purchases and overseas funds are not treated differently; holdings keep the relative
+returns they had over the tested years; the simulated outcomes apply the yearly exemption, while the backtest's rebalancing line applies it
+only when a starting capital is given; the monthly amounts needed for a target are before tax. The backtest, benchmark and out-of-sample figures stay before tax.
+
 ### How monthly investing is computed
 
 Instalments are made at the start of each month and rise once a year by the step-up. The simulation adds
@@ -108,7 +158,7 @@ them along the same resampled months as the one-time amount. "Money put in" is t
 instalment; a loss is ending below it. With a target amount, each simulated future has one smallest first-year
 monthly amount that reaches it; the figures shown are the 50th and 80th percentiles of those. The
 backtest of the past still assumes a one-time investment, and the report says so. No check-in, alert or
-advice to invest any amount is given. Tax is not yet applied (feature 3).
+advice to invest any amount is given.
 
 ## Architecture
 

@@ -9,11 +9,12 @@ use crate::backtest::benchmark::{self as bm, Benchmarks};
 use crate::backtest::metrics::elapsed_years;
 use crate::backtest::oos::walk_forward_portfolio;
 use crate::backtest::portfolio::{self as pf, Prices};
-use crate::backtest::simulation::{self, GoalInputs};
+use crate::backtest::simulation::{self, AfterInputs, GoalInputs, Holding};
+use crate::backtest::tax::{self, Kind, Rules};
 use crate::backtest::walkforward::walk_forward;
 use crate::model::{
     AssetMetrics, AssetRef, BacktestSummary, GoalAssessment, OutOfSampleResult, PortfolioPosition,
-    ScreenValidation, UserPrefs,
+    Rebalancing, ScreenValidation, TaxChoice, UserPrefs,
 };
 use crate::num;
 use crate::pipeline::analyst::{shortlist as pick_shortlist, volatility_cap};
@@ -57,13 +58,22 @@ fn benchmark_limitation(benchmarks: &Benchmarks) -> String {
     format!("Benchmarks: {equity}; {debt}.")
 }
 
-fn limitations(benchmarks: &Benchmarks, notes: Vec<String>) -> Vec<String> {
+/// What is said instead of "not modelled" when the after-tax view was asked for.
+const TAXES_SHOWN_BESIDE: &str = "The backtest, benchmark and out-of-sample figures are before tax and costs; only the goal outcome and the rebalancing line show them. Fund returns come from NAVs, which are already net of running costs, but no free source lists each fund's expense ratio, so costs are not part of the score.";
+
+fn limitations(benchmarks: &Benchmarks, notes: Vec<String>, taxed: bool) -> Vec<String> {
     let mut out = notes;
     out.push(SURVIVORSHIP_LIMITATION.into());
     out.push(IN_SAMPLE_LIMITATION.into());
     out.push(benchmark_limitation(benchmarks));
     out.push(simulation_limitation());
-    out.extend(FIXED_LIMITATIONS.map(String::from));
+    out.extend(FIXED_LIMITATIONS.map(|line| {
+        if taxed && line.starts_with("Trading costs, exit loads and taxes") {
+            TAXES_SHOWN_BESIDE.into()
+        } else {
+            line.into()
+        }
+    }));
     out
 }
 
@@ -184,6 +194,87 @@ pub struct Inputs<'a> {
     pub universe: &'a [AssetRef],
 }
 
+/// What each holding of the portfolio is for tax, in the order of its weights.
+fn kinds_of(build: &pf::PortfolioBuild) -> Vec<Kind> {
+    build
+        .weights
+        .iter()
+        .map(|(ticker, _)| {
+            build
+                .positions
+                .iter()
+                .find(|p| &p.ticker == ticker)
+                .map_or(Kind::EquityFund, |p| {
+                    Kind::of(&p.asset_class, &p.instrument_type, ticker)
+                })
+        })
+        .collect()
+}
+
+/// The portfolio as the after-tax replay needs it: each holding's kind, weight
+/// and average monthly growth over the tested years.
+fn holdings_of(build: &pf::PortfolioBuild, prices: &Prices) -> Vec<Holding> {
+    let held: Vec<&Series> = build.weights.iter().map(|(t, _)| &prices[t]).collect();
+    let weights: Vec<f64> = build.weights.iter().map(|w| w.1).collect();
+    let frame = bm::align_prices(&held);
+    let months = 12.0 * elapsed_years(&bm::rebalanced_curve(&frame, &weights));
+    kinds_of(build)
+        .into_iter()
+        .zip(weights)
+        .zip(&frame.columns)
+        .map(|((kind, weight), column)| Holding {
+            kind,
+            weight,
+            growth: (column[column.len() - 1] / column[0]).powf(1.0 / months),
+        })
+        .collect()
+}
+
+/// Replays the yearly rebalancing lot by lot, with nothing to pay, with costs,
+/// and with costs and tax, and applies the difference to the backtest's return.
+fn rebalancing(
+    build: &pf::PortfolioBuild,
+    prices: &Prices,
+    capital: Option<f64>,
+    choice: TaxChoice,
+    before_cagr_pct: f64,
+) -> Rebalancing {
+    let held: Vec<&Series> = build.weights.iter().map(|(t, _)| &prices[t]).collect();
+    let weights: Vec<f64> = build.weights.iter().map(|w| w.1).collect();
+    let frame = bm::align_prices(&held);
+    let kinds = kinds_of(build);
+    let years = elapsed_years(&bm::rebalanced_curve(&frame, &weights));
+    let nothing = Rules {
+        equity_short_pct: 0.0,
+        long_pct: 0.0,
+        cess_pct: 0.0,
+        share_stt_pct: 0.0,
+        equity_unit_sale_stt_pct: 0.0,
+        fund_stamp_pct: 0.0,
+        exchange_stamp_pct: 0.0,
+        ..tax::RULES
+    };
+    let no_costs = TaxChoice {
+        exit_load_pct: 0.0,
+        trading_cost_pct: 0.0,
+        ..choice
+    };
+    let value = |rules: &Rules, choice: &TaxChoice, taxed: bool| {
+        tax::rebalanced_value(&frame, &weights, &kinds, rules, choice, capital, taxed)
+    };
+    let free = value(&nothing, &no_costs, false);
+    let keep = |v: f64| (v / free).powf(1.0 / years);
+    let after = |k: f64| num::round(((1.0 + before_cagr_pct / 100.0) * k - 1.0) * 100.0, 2);
+    Rebalancing {
+        before_cagr_pct,
+        after_costs_cagr_pct: after(keep(value(&tax::RULES, &choice, false))),
+        after_tax_cagr_pct: after(keep(value(&tax::RULES, &choice, true))),
+        rules_year: tax::RULES.year.into(),
+        rules_valid_to: tax::RULES.valid_to.to_string(),
+        assumptions: tax::assumptions(&tax::RULES, &choice),
+    }
+}
+
 /// CPU-bound.
 pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
     let Inputs {
@@ -213,6 +304,20 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
             .iter()
             .map(|p| p.weight_pct * goals::long_run_return_pct(&p.asset_class)),
     ) / weight_total;
+    let rebalanced = prefs.tax.map(|choice| {
+        rebalancing(
+            &build,
+            prices,
+            prefs.capital,
+            choice,
+            backtest.portfolio.cagr_pct,
+        )
+    });
+    let after_inputs = prefs.tax.map(|choice| AfterInputs {
+        choice,
+        rules: &tax::RULES,
+        holdings: holdings_of(&build, prices),
+    });
     let outcome = simulation::goal_outcome(
         &backtest.curve_series,
         &GoalInputs {
@@ -226,6 +331,7 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
             step_up_pct: prefs.step_up_pct,
             inflation_pct: prefs.inflation_pct,
             target_in_todays_money: prefs.target_in_todays_money,
+            after_tax: after_inputs,
         },
     );
     let validation = validate_screen(universe, prices, assessment);
@@ -275,6 +381,13 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
         ));
     }
 
+    if prefs.tax.is_some() {
+        notes.push(
+            "Results after tax and costs rest on the assumptions listed with them: one tax year's rules, an assumed exit load and trading cost, and simplifications that are not tax advice."
+                .into(),
+        );
+    }
+
     Ok(Outcome {
         shortlist,
         assessment,
@@ -293,8 +406,9 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
             goal_outcome: outcome,
             screen_validation: validation.ok(),
             out_of_sample: oos.ok(),
+            rebalancing: rebalanced,
             portfolio_notes: build.notes,
-            limitations: limitations(&benchmarks, notes),
+            limitations: limitations(&benchmarks, notes, prefs.tax.is_some()),
         },
     })
 }

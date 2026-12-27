@@ -25,7 +25,7 @@ public static class Results
     };
 
     public static IReadOnlyList<Block> Build(
-        SessionDetail session, IReadOnlyDictionary<string, List<PricePoint>>? history)
+        SessionDetail session, IReadOnlyDictionary<string, List<PricePoint>>? history, DateOnly? today = null)
     {
         var blocks = new List<Block>
         {
@@ -44,6 +44,11 @@ public static class Results
         if (session.Backtest is { } backtest)
         {
             BacktestBlocks(blocks, backtest);
+            if (backtest.Rebalancing is { } rebalancing)
+            {
+                RebalancingCost(blocks, rebalancing, today ?? DateOnly.FromDateTime(DateTime.Today));
+            }
+
             if (backtest.GoalOutcome is { } outcome)
             {
                 Outcome(blocks, outcome);
@@ -68,7 +73,7 @@ public static class Results
     }
 
     /// <summary>The report and illustrative portfolio as text, for copying or saving.</summary>
-    public static string Export(SessionDetail session)
+    public static string Export(SessionDetail session, DateOnly? today = null)
     {
         var text = session.FinalThesis.TrimEnd();
         // The tables go before the disclaimer, which stays last.
@@ -84,7 +89,8 @@ public static class Results
                     + (p.SipInr is null ? "" : $", {Format.Inr(p.SipInr)} a month")));
         }
 
-        body += InflationText(session.Backtest?.GoalOutcome) + MonthlyText(session.Backtest?.GoalOutcome);
+        body += InflationText(session.Backtest?.GoalOutcome) + MonthlyText(session.Backtest?.GoalOutcome)
+            + TaxText(session.Backtest, today ?? DateOnly.FromDateTime(DateTime.Today));
         return Legal.WithDisclaimer(body);
     }
 
@@ -318,9 +324,99 @@ public static class Results
             blocks.Add(new Note(inflation));
         }
 
+        AfterTaxOutcome(blocks, outcome);
         NeededMonthly(blocks, outcome);
 
         blocks.Add(new Note("Simulated outcomes are not forecasts: they reuse past returns, which may not repeat."));
+    }
+
+    /// <summary>Before and after, side by side, with what was taken shown separately.</summary>
+    private static void AfterTaxOutcome(List<Block> blocks, GoalOutcome outcome)
+    {
+        if (outcome.AfterTax is not { } after)
+        {
+            return;
+        }
+
+        blocks.Add(new Subheading("After tax and costs, if everything is sold at the end"));
+        var today = after.Typical.AfterTodayInr is not null;
+        string[] header = ["Case", "Before", "Costs", "Tax", "After"];
+        blocks.Add(new Table(
+            today ? [.. header, "After, today's rupees"] : header,
+            [.. Cases(after).Select(c =>
+            {
+                string[] row = [c.Name, Format.Inr(c.Case.BeforeInr), Format.Inr(c.Case.CostsInr), Format.Inr(c.Case.TaxInr), Format.Inr(c.Case.AfterInr)];
+                return (IReadOnlyList<string>)(today ? [.. row, Format.Inr(c.Case.AfterTodayInr)] : row);
+            })]));
+        blocks.Add(new Facts(Chances(outcome, after)));
+        blocks.Add(new Note("Each column is read from its own set of simulated outcomes. The assumptions are listed under the backtest."));
+    }
+
+    private static (string Name, AfterCase Case)[] Cases(AfterTax after) =>
+        [("Poor", after.Poor), ("Typical", after.Typical), ("Good", after.Good)];
+
+    private static List<(string, string)> Chances(GoalOutcome outcome, AfterTax after)
+    {
+        var chances = new List<(string, string)>();
+        if (after.ProbabilityOfTarget is { } chance)
+        {
+            chances.Add(("Chance of reaching, before → after", $"{Format.FractionPct(outcome.ProbabilityOfTarget)} → {Format.FractionPct(chance)}"));
+        }
+
+        chances.Add(("Chance of a loss, before → after", $"{Format.FractionPct(outcome.ProbabilityOfLoss)} → {Format.FractionPct(after.ProbabilityOfLoss)}"));
+        return chances;
+    }
+
+    private static string? OutOfDate(Rebalancing rebalancing, DateOnly today) =>
+        DateOnly.TryParseExact(rebalancing.RulesValidTo, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var end)
+            && today > end
+            ? $"The tax rules used are for tax year {rebalancing.RulesYear} and may be out of date. Check the current rules."
+            : null;
+
+    private static (string, string)[] Rates(Rebalancing rebalancing) =>
+    [
+        ("Before tax and costs", $"{Format.Pct(rebalancing.BeforeCagrPct)} a year"),
+        ("After costs of rebalancing", $"{Format.Pct(rebalancing.AfterCostsCagrPct)} a year"),
+        ("After its costs and tax", $"{Format.Pct(rebalancing.AfterTaxCagrPct)} a year"),
+    ];
+
+    private static void RebalancingCost(List<Block> blocks, Rebalancing rebalancing, DateOnly today)
+    {
+        blocks.Add(new Subheading("What yearly rebalancing costs"));
+        if (OutOfDate(rebalancing, today) is { } old)
+        {
+            blocks.Add(new Warning(old));
+        }
+
+        blocks.Add(new Facts(Rates(rebalancing)));
+        blocks.Add(new Subheading("Tax and cost assumptions"));
+        blocks.Add(new Bullets(rebalancing.Assumptions));
+    }
+
+    /// <summary>The same for an export: an AI report need not repeat any of it.</summary>
+    private static string TaxText(Backtest? backtest, DateOnly today)
+    {
+        if (backtest?.Rebalancing is not { } rebalancing)
+        {
+            return "";
+        }
+
+        var lines = new List<string>();
+        if (OutOfDate(rebalancing, today) is { } old)
+        {
+            lines.Add("- " + old);
+        }
+
+        if (backtest.GoalOutcome is { AfterTax: { } after } outcome)
+        {
+            lines.AddRange(Cases(after).Select(c =>
+                $"- {c.Name} case if sold at the end: {Format.Inr(c.Case.BeforeInr)} before, costs {Format.Inr(c.Case.CostsInr)}, tax {Format.Inr(c.Case.TaxInr)}, {Format.Inr(c.Case.AfterInr)} after"));
+            lines.AddRange(Chances(outcome, after).Select(c => $"- {c.Item1}: {c.Item2}"));
+        }
+
+        lines.AddRange(Rates(rebalancing).Select(r => $"- {r.Item1}: {r.Item2}"));
+        lines.AddRange(rebalancing.Assumptions.Select(a => "- " + a));
+        return "\n\n# **Tax and costs (assumed)**\n" + string.Join("\n", lines);
     }
 
     /// <summary>The target worked backwards: what monthly amount got there, and how often.</summary>
@@ -350,8 +446,12 @@ public static class Results
         blocks.Add(new Note(
             $"Amounts are per month{first}{besides}, invested at the start of each month{stepped}. "
             + "They come from the same simulation and are not a promise: another run draws new random futures, "
-            + "so its chance can differ by a point or two."));
+            + "so its chance can differ by a point or two." + PreTax(outcome)));
     }
+
+    /// <summary>Said beside the amounts, since an after-tax table stands just above them.</summary>
+    private static string PreTax(GoalOutcome outcome) =>
+        outcome.AfterTax is null ? "" : " The amounts are before tax and costs.";
 
     /// <summary>The target in both kinds of rupees, and the rate that links them.</summary>
     private static string? InflationNote(GoalOutcome outcome)
@@ -414,7 +514,7 @@ public static class Results
         {
             lines.Add(
                 $"- Monthly amount that reached {Format.Inr(target)} in half of the simulations: {Format.Inr(half)}; "
-                + $"in 8 of 10: {Format.Inr(likely)} (start of each month{stepped}; another run can differ by a point or two)");
+                + $"in 8 of 10: {Format.Inr(likely)} (start of each month{stepped}; another run can differ by a point or two)" + PreTax(outcome));
         }
 
         return "\n\n# **Monthly investing (simulated)**\n" + string.Join("\n", lines);

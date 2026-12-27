@@ -322,6 +322,38 @@ public class JourneyTests
     }
 
     [Fact]
+    public void ResultsAfterTaxAndCostsStandBesideThoseBefore()
+    {
+        using var fakes = new FakeServices(Fakes);
+        IsolatedData.Fresh(fakes.Address);
+        using var app = InstalledApp.Launch();
+        app.Press("Acknowledge");
+        app.WaitForText("BackendStatus", "is running");
+
+        app.Find("ExitLoad").AsTextBox().Text = "9";
+        app.WaitForText("FormErrors", "Enter an exit load between 0 and 5 per cent");
+        app.Find("ExitLoad").AsTextBox().Text = "1";
+        app.Find("TaxSlab").AsComboBox().Select("20");
+        app.Find("Capital").AsTextBox().Text = "500000";
+        app.Find("TargetAmount").AsTextBox().Text = "1000000";
+        Submit(app);
+
+        var text = Check(app, "results-after-tax");
+        foreach (var expected in new[]
+        {
+            "After tax and costs, if everything is sold at the end", "Chance of reaching, before → after",
+            "What yearly rebalancing costs", "Income tax slab used: 20%, as you chose.",
+            "Rules for tax year 2026-27", Flat(Legal.Disclaimer),
+        })
+        {
+            // The whole screen in the message: CI is the only place this runs.
+            Assert.True(text.Contains(expected, StringComparison.Ordinal), $"No '{expected}' in: {text}");
+        }
+
+        CopyHasTheDisclaimer(app);
+    }
+
+    [Fact]
     public void APageThatCannotLoadSaysSoAndOffersToTryAgain()
     {
         IsolatedData.Fresh(IsolatedData.Nowhere);

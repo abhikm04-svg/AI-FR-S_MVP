@@ -59,6 +59,27 @@ internal sealed partial class ProfilePage : UserControl
         todays.Checked += (_, _) => Change(() => _form.TargetInTodaysMoney = true);
         todays.Unchecked += (_, _) => Change(() => _form.TargetInTodaysMoney = false);
 
+        var afterTax = new CheckBox { Content = "Also show results after tax and costs", IsChecked = true }.Id("AfterTax");
+        var assumed = Ui.Column(
+            8,
+            Ui.Row(
+                12,
+                Choice("Your income tax slab (%)", "TaxSlab", ProfileForm.SlabOptions, _form.Slab, v => _form.Slab = v),
+                Choice("Surcharge on your tax (%)", "Surcharge", ProfileForm.SurchargeOptions, _form.Surcharge, v => _form.Surcharge = v)),
+            Ui.Row(
+                12,
+                Input("Exit load on equity funds sold within a year (%)", "ExitLoad", _form.ExitLoad, v => _form.ExitLoad = v),
+                Input("Trading cost of each share or ETF trade (%)", "TradingCost", _form.TradingCost, v => _form.TradingCost = v)),
+            Ui.Muted("The exit load and trading cost are assumptions: no free source lists them. Change them to match what you pay. Every tax rate and its source is listed with the results."));
+        afterTax.Checked += (_, _) => Change(() => Taxed(true));
+        afterTax.Unchecked += (_, _) => Change(() => Taxed(false));
+
+        void Taxed(bool on)
+        {
+            _form.ShowAfterTax = on;
+            assumed.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        }
+
         var data = Ui.Muted("").Id("DataStatus");
         Content = Ui.Page(Ui.Column(
             16,
@@ -89,6 +110,8 @@ internal sealed partial class ProfilePage : UserControl
                 Input("Monthly investment (₹, optional)", "MonthlySip", _form.MonthlySip, v => _form.MonthlySip = v),
                 Input("Yearly step-up (%, optional)", "StepUp", _form.StepUp, v => _form.StepUp = v)),
             Ui.Muted("A monthly investment (SIP) is made at the start of each month; the step-up raises it once a year."),
+            afterTax,
+            assumed,
             _errors,
             _submit,
             Ui.Muted("A run screens the market, backtests the picks and compiles the report, which takes a few minutes."),
