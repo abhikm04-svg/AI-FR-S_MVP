@@ -28,6 +28,9 @@ The web app's Cancel, Share and Export PDF buttons were disabled placeholders an
 One at a time, each in its own pull request into `develop`, started only after the one before is merged
 with CI green and no open review finding. The Python app has none of these, so they are checked against
 worked examples and closed-form results, and a run that uses none of the new inputs gives the same figures.
+Phase 8 is the exception, on purpose: a new analysis in the app uses dated interest rates and inflation, so
+some figures differ from the web app's with no new input (see "Deliberate differences"). Only a run without
+rates, as in the parity tests, is unchanged.
 
 | Feature | State |
 |---|---|
@@ -733,9 +736,15 @@ The live probe of the data sources now gates like every other job.
   put a real statement in the repository, a pull request or a chat.
 - **Try a fund house's file** you download yourself (phase 6). Apart from PPFAS's and Tata's, no house's real
   file has been tried; the app lists what it finds before using it.
-- **Release (the plan's last step).** Publishing `setup.exe` as a GitHub Release is left to you. A tested
-  installer is the `aifrs-setup` artifact of the latest "AIFRS Windows" run on `develop`; it expires after 7
-  days, and a re-run makes a new one.
+- **Release (the plan's last step).** Left to you; settle "Before publishing" below first. Its tasks:
+  - [ ] R.a Confirm that every phase is done, or that you decided to leave it out
+  - [ ] R.b Build and test `setup.exe` from the final commit on `develop`, with every check green
+  - [ ] R.c Publish that exact file, with its SHA-256 checksum, what is new, the known limits, the SmartScreen
+    warning, and the notice that reports are AI-generated and not financial advice under SEBI's rules
+  - [ ] R.d Download it from the release page and confirm that it matches the tested file
+
+  The tested file is the `aifrs-setup` artifact of the "AIFRS Windows" run on that commit. It expires after 7
+  days; a re-run builds a different file, so publish only one whose own run passed, and compare with that.
 - Optional: open the gazette notification of 25 March 2026 and confirm the 4% inflation target; it was read
   only through search results (see phase 2).
 
@@ -756,6 +765,9 @@ The live probe of the data sources now gates like every other job.
 ## Deliberate differences from the web app
 
 - SQLite instead of Postgres; no Docker.
+- Risk is measured against each year's 91-day Treasury bill yield instead of a flat 6%, debt's assumed
+  return follows today's bond yield, and inflation starts from the latest official figure. Sharpe and Sortino
+  ratios, the scores built on them and the chance of reaching a goal can differ from the web app's.
 - The report provider is chosen in the app; no `.env` file or `GEMINI_API_KEY` variable.
 - LLM timeout is 180 s (was 90 s), since current reasoning models can take longer.
 - A dividend yield is shown from Yahoo's fraction. The Python code multiplies Yahoo's percentage by 100
