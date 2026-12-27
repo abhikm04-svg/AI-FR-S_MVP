@@ -3,10 +3,12 @@
 pub mod analysis;
 pub mod api;
 pub mod backtest;
+pub mod cas;
 pub mod connect;
 pub mod db;
 pub mod engine;
 pub mod ingest;
+pub mod limits;
 pub mod llm;
 pub mod market;
 pub mod model;

@@ -1,0 +1,190 @@
+//! The holdings kept between imports, and what each has earned.
+
+use super::read::{Holding, Kind, Statement, Transaction};
+use jiff::civil::Date;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Portfolio {
+    /// Last day the newest statement covers.
+    pub as_of: Option<Date>,
+    pub holdings: Vec<Holding>,
+}
+
+/// The same transaction printed by two statements.
+fn same(a: &Transaction, b: &Transaction) -> bool {
+    a.date == b.date && a.kind == b.kind && a.amount == b.amount && a.units == b.units
+}
+
+/// Everything either list holds, each as many times as the list that has it
+/// most: two equal instalments on one day stay two.
+fn union(old: Vec<Transaction>, new: &[Transaction]) -> Vec<Transaction> {
+    let mut unmatched = old;
+    let mut out = new.to_vec();
+    for t in new {
+        if let Some(i) = unmatched.iter().position(|o| same(o, t)) {
+            unmatched.swap_remove(i);
+        }
+    }
+    out.extend(unmatched);
+    out.sort_by_key(|t| t.date);
+    out
+}
+
+/// Units a holding's history must have started from to end at its units.
+fn opening(h: &Holding) -> f64 {
+    let moved: f64 = h.transactions.iter().filter_map(|t| t.units).sum();
+    let opening = h.units - moved;
+    if opening.abs() < 0.01 { 0.0 } else { opening }
+}
+
+/// A newer statement replaces what statements of its own kind (registrar or
+/// depository) said before. A fund that both kinds list is held once: its units
+/// and value from the newer statement, its history from whichever has one.
+pub fn merge(old: Portfolio, new: Statement) -> Portfolio {
+    // An older statement imported later must not wind the portfolio back.
+    let older = matches!((new.as_of, old.as_of), (Some(n), Some(o)) if n < o);
+    let mut kept: Vec<Holding> = old.holdings;
+    let mut holdings = Vec::new();
+    for mut h in new.holdings {
+        if let Some(i) = kept.iter().position(|o| o.isin == h.isin) {
+            let before = kept.swap_remove(i);
+            let history = union(before.transactions.clone(), &h.transactions);
+            if older {
+                h = before;
+            } else {
+                h.typed_cost = h.typed_cost.or(before.typed_cost);
+                h.cost = h
+                    .cost
+                    .or_else(|| (before.units == h.units).then_some(before.cost).flatten());
+                if h.source.is_demat() && !before.source.is_demat() {
+                    h.source = before.source;
+                }
+            }
+            h.transactions = history;
+            if !h.transactions.is_empty() {
+                h.opening_units = opening(&h);
+            }
+        }
+        holdings.push(h);
+    }
+    // What the new statement of the same kind no longer lists has been sold.
+    let demat = new.source.is_demat();
+    holdings.extend(
+        kept.into_iter()
+            .filter(|h| older || h.source.is_demat() != demat),
+    );
+    holdings.sort_by(|a, b| a.name.cmp(&b.name).then(a.isin.cmp(&b.isin)));
+    Portfolio {
+        as_of: new.as_of.max(old.as_of),
+        holdings,
+    }
+}
+
+/// Where the cost of a holding came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CostFrom {
+    Statement,
+    Typed,
+    Transactions,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Gain {
+    pub cost: Option<f64>,
+    pub cost_from: Option<CostFrom>,
+    pub gain: Option<f64>,
+    /// A year's return on the money, allowing for when it went in and came out.
+    pub yearly_return_pct: Option<f64>,
+    /// Why there is no yearly return.
+    pub why_no_yearly_return: Option<String>,
+}
+
+/// Money from the investor's side: negative when paid, positive when received.
+fn flows(h: &Holding) -> Vec<(Date, f64)> {
+    h.transactions
+        .iter()
+        .filter_map(|t| {
+            let amount = t.amount?;
+            match t.kind {
+                Kind::DividendReinvested | Kind::Bonus => None,
+                Kind::DividendPaid => Some((t.date, amount.abs())),
+                Kind::Charge => Some((t.date, -amount.abs())),
+                _ => Some((t.date, -amount)),
+            }
+        })
+        .collect()
+}
+
+/// The yearly rate at which the money paid grows into the money received.
+pub fn xirr(flows: &[(Date, f64)]) -> Option<f64> {
+    let first = flows.iter().map(|f| f.0).min()?;
+    let worth = |rate: f64| -> f64 {
+        flows
+            .iter()
+            .map(|(day, amount)| {
+                let years = f64::from((*day - first).get_days()) / 365.0;
+                amount * (1.0 + rate).powf(-years)
+            })
+            .sum()
+    };
+    let (mut low, mut high) = (-0.9999, 100.0);
+    let at_low = worth(low);
+    if !(at_low.is_finite() && worth(high).is_finite()) || at_low * worth(high) > 0.0 {
+        return None;
+    }
+    for _ in 0..200 {
+        let middle = f64::midpoint(low, high);
+        if worth(middle) * at_low > 0.0 {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    Some(f64::midpoint(low, high))
+}
+
+/// Gains on a holding worth `value` on `today`.
+pub fn gain(h: &Holding, value: f64, today: Date) -> Gain {
+    let typed = h.typed_cost;
+    let complete = !h.transactions.is_empty() && h.opening_units == 0.0 && h.checks.is_empty();
+    let paid: f64 = -flows(h).iter().map(|f| f.1).sum::<f64>();
+    let (cost, cost_from) = if let Some(c) = typed {
+        (Some(c), Some(CostFrom::Typed))
+    } else if let Some(c) = h.cost {
+        (Some(c), Some(CostFrom::Statement))
+    } else if complete {
+        (Some(paid), Some(CostFrom::Transactions))
+    } else {
+        (None, None)
+    };
+    let (yearly, why) = if !complete {
+        (
+            None,
+            Some("The statement does not hold the whole purchase history."),
+        )
+    } else {
+        let mut all = flows(h);
+        all.push((today, value));
+        let start = all.iter().map(|f| f.0).min().unwrap_or(today);
+        if (today - start).get_days() < 365 {
+            (
+                None,
+                Some("Held for under a year, too short for a yearly figure."),
+            )
+        } else {
+            match xirr(&all) {
+                Some(rate) => (Some(rate * 100.0), None),
+                None => (None, Some("The payments do not allow a yearly figure.")),
+            }
+        }
+    };
+    Gain {
+        cost,
+        cost_from,
+        gain: cost.map(|c| value - c),
+        yearly_return_pct: yearly,
+        why_no_yearly_return: why.map(str::to_string),
+    }
+}

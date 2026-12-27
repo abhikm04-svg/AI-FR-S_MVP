@@ -1,6 +1,9 @@
 //! The routes the app calls. Shapes follow the web app's API.
 
+mod portfolio;
+
 use crate::analysis::goals::profile;
+use crate::cas::store::Store;
 use crate::connect::Connector;
 use crate::db::{Db, DbError};
 use crate::engine::Engine;
@@ -25,7 +28,8 @@ use jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::{Arc, Mutex};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 const INSTRUMENTS: [&str; 3] = [
@@ -48,6 +52,11 @@ pub struct App {
     pub engine: Arc<Engine>,
     pub connector: Connector,
     pub ingestion: Arc<Ingestion>,
+    pub portfolios: Store,
+    /// The AI request each user was last shown, waiting for their agreement.
+    previews: Mutex<HashMap<String, (String, String)>>,
+    /// This program, to read statements in a process of their own.
+    reader: OnceLock<PathBuf>,
     /// Sessions being run now.
     running: Mutex<HashSet<String>>,
     streams: Mutex<HashMap<String, usize>>,
@@ -61,9 +70,23 @@ impl App {
             engine,
             connector,
             ingestion,
+            portfolios: Store::default(),
+            previews: Mutex::default(),
+            reader: OnceLock::new(),
             running: Mutex::default(),
             streams: Mutex::default(),
         })
+    }
+}
+
+impl App {
+    /// Reads statements from now on in a second process of `program`.
+    pub fn read_statements_apart(&self, program: PathBuf) {
+        let _ = self.reader.set(program);
+    }
+
+    fn statement_reader(&self) -> Option<&std::path::Path> {
+        self.reader.get().map(PathBuf::as_path)
     }
 }
 
@@ -90,6 +113,21 @@ pub fn routes() -> Router<AppState> {
             axum::routing::put(correct_entry).delete(delete_entry),
         )
         .route("/api/plan-reminders", axum::routing::put(plan_reminders))
+        .route("/api/portfolio/read", post(portfolio::read))
+        .route(
+            "/api/portfolio",
+            get(portfolio::stored)
+                .put(portfolio::correct)
+                .post(portfolio::import)
+                .delete(portfolio::delete),
+        )
+        .route("/api/portfolio/report", post(portfolio::analyse))
+        .route("/api/portfolio/goal", post(portfolio::goal))
+        .route(
+            "/api/portfolio/commentary/preview",
+            post(portfolio::preview),
+        )
+        .route("/api/portfolio/commentary", post(portfolio::commentary))
         .route("/api/settings", get(settings).put(change_settings))
         .route("/api/settings/test", post(test_provider))
         .route("/api/settings/models", get(models))

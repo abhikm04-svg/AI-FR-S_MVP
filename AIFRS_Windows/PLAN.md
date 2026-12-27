@@ -36,8 +36,8 @@ worked examples and closed-form results, and a run that uses none of the new inp
 | 3 Tax, exit loads and trading costs | **done** (merged 27 Dec 2026) |
 | 4 "What if" sliders | **done** (merged 27 Dec 2026) |
 | 5 Goal check-ins | **done** (merged 27 Dec 2026) |
-| 6 Fund overlap | step 1: options listed, terms and a sample not checked; **waiting for your choice of source** (see "Needs the user") |
-| 7 Import your own portfolio from a CAS statement | not started (added 27 Dec 2026; details in the plan doc) |
+| 6 Fund overlap | step 1 done; you chose automatic download; step 2 follows phase 7 and needs the terms confirmed first |
+| 7 Import your own portfolio from a CAS statement | built; in review |
 
 The phase plan the user reviews is a Claude Doc ("AIFRS Windows: plan for features 1 to 6"); each
 phase's stories and tasks are copied here as its pull request starts.
@@ -243,6 +243,49 @@ the rule of task 6.g. It was read through search results only.
 automating sites whose terms have not been read and telling a third party what you hold. If you prefer
 automatic download, read the terms of the fund houses you care about first.
 
+**Decision (27 December 2026, passed on by the coordinating session):** the app downloads the fund houses'
+monthly portfolio files itself; you do not want to open them by hand, and the feature is not left out. Step 2
+starts after phase 7, and no downloader is built and no fund-house site contacted until the terms are
+confirmed. A fund house whose terms bar automated download is left out and its funds show as unknown.
+
+### Phase 7: import your own portfolio from a CAS statement
+
+- [x] 7.a Layouts studied
+- [x] 7.b Password-protected PDFs opened safely
+- [x] 7.c CAMS and KFintech statements read
+- [x] 7.d NSDL and CDSL statements read
+- [x] 7.e Funds in both kinds of statement held once; matched by ISIN to price history
+- [x] 7.f Splits, bonus, merged funds and closed holdings handled or flagged
+- [x] 7.g Stored without private details, encrypted by Windows, with a delete button
+- [x] 7.h Gain and yearly return from dated purchases
+- [x] 7.i Backtest and goal simulation on the real holdings
+- [x] 7.j Import, review, portfolio and goal screens; asks before anything goes to an AI provider
+- [x] 7.k Tests with invented statements
+- [x] 7.l AI request built from a fixed list of fields, shown before you agree; privacy tests
+- [ ] 7.m An invented statement reaches the goal result in the installed app (ticked once Windows CI passes it)
+
+Stories 7.1 to 7.7 are covered by these tasks.
+
+**Reading.** The layouts follow published descriptions and [casparser](https://github.com/codereverser/casparser)
+(MIT), read on 27 December 2026; no code was copied and **no real statement has been tried**. PDFs are opened
+with `lopdf` (MIT), passwords included, and `cas/pdf/glyphs.rs` works out where each piece of text stands.
+(`pdf-extract` was tried first and dropped: it pins an older `lopdf` that needs the unmaintained `ttf-parser`,
+which `cargo audit` flags.) The running app reads each file in a second
+process with a 90-second limit and, on Windows, a 1 GiB memory limit; files over 25 MiB, 500 pages or 3
+million characters are refused. Rows of demat statements are read by arithmetic (quantity x price = value),
+and rows that do not add up are listed for you instead of guessed.
+
+**Limits.** A summary or demat statement has no purchase history, so it gives no yearly return of your own.
+Splits and mergers are not reconstructed: a holding whose transactions do not add up to its units is flagged.
+Bonds and other holdings without a free price history keep the statement's value and are left out of the
+backtest, named with their share. Tax in the holdings' goal result is worked out as if bought today.
+
+**Privacy.** The parsers never read PAN, name, address, contacts, nominee, bank, demat or folio details into a
+value. The PDF, its password and lines not understood are never stored or logged. The portfolio is sealed with
+Windows DPAPI (held in memory only if that fails). The AI request is built from a fixed structure: the fund's
+name in AMFI's list or the share's exchange symbol, percentages and results. Pricing sends AMFI, NSE, Yahoo
+and mfapi requests about the funds and shares held, as an analysis does.
+
 ### How monthly investing is computed
 
 Instalments are made at the start of each month and rise once a year by the step-up. The simulation adds
@@ -317,6 +360,10 @@ per installation), kept for parity: another id's session reads as 404.
 | `GET`, `DELETE /api/plans/{id}` | Standing, monthly range and entries |
 | `POST /api/plans/{id}/entries`, `PUT`, `DELETE .../{entry}` | What the investments were worth |
 | `PUT /api/plan-reminders` | Turn check-in reminders on or off |
+| `POST /api/portfolio/read` | Read a statement file at a path with its password; stores nothing |
+| `GET`, `POST`, `PUT`, `DELETE /api/portfolio` | The holdings; add a checked statement; replace with corrections; delete |
+| `POST /api/portfolio/report`, `.../goal` | How the holdings stand; chosen holdings against a goal |
+| `POST /api/portfolio/commentary/preview`, `.../commentary` | The exact AI request; send the one you were shown, once |
 | `GET /api/sessions/{id}/stream` | Server-sent `status` events, max 5 open streams |
 | `GET /api/settings` | Provider, and per provider: model, base URL, `has_key` |
 | `PUT /api/settings` | Choose provider, model, base URL; set or clear a key |
@@ -467,8 +514,10 @@ The live probe of the data sources now gates like every other job.
 
 ## Needs the user
 
-- **Choose a source for fund overlap (phase 6).** The options are in "Phase 6: fund overlap, step 1"; their
-  terms were not read and no sample was compared. Nothing is built until you choose; the recommendation is to open downloaded files yourself, or to leave it out.
+- **Try your own statement** in the installed app (phase 7). Only invented statements have been read. Do not
+  put a real statement in the repository, a pull request or a chat.
+- **Fund overlap (phase 6):** you chose automatic download. The terms are to be confirmed (the coordinating
+  session is asking for access to AMFI's site) before anything is built.
 - Optional: open the gazette notification of 25 March 2026 and confirm the 4% inflation target; it was read
   only through search results (see phase 2).
 

@@ -137,7 +137,7 @@ fn validate_screen(
 }
 
 /// What the median open-ended debt fund returned: the debt leg of the benchmark.
-fn debt_peer_curve(universe: &[AssetRef], universe_prices: &Prices) -> Option<Series> {
+pub fn debt_peer_curve(universe: &[AssetRef], universe_prices: &Prices) -> Option<Series> {
     let peers: Vec<&Series> = universe
         .iter()
         .filter(|a| a.instrument_type == MF_INSTRUMENT && asset_class_of(a) == goals::DEBT)

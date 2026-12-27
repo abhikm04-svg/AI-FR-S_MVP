@@ -360,6 +360,34 @@ impl Engine {
         }
     }
 
+    /// The chosen provider's answer to `prompt`, cleared of advice and carrying
+    /// the disclaimer, with the model's name; or why there is none.
+    pub async fn comment(&self, prompt: &str) -> Result<(String, String), String> {
+        let failed = |_| "The AI settings could not be read.".to_string();
+        let provider = self
+            .settings
+            .provider()
+            .map_err(failed)?
+            .filter(|p| self.settings.describe(*p).is_ok_and(|d| d.ready))
+            .ok_or("Connect an AI provider in Settings first.")?;
+        let (text, model) = self
+            .ask(provider, prompt)
+            .await
+            .map_err(|stop| stop.0)?
+            .map_err(|reason| format!("The AI provider did not answer: {reason}."))?;
+        if report::advice_wording(&report::without_disclaimer(&text)).is_some() {
+            return Err(
+                "The AI's answer read as advice, which this app does not give, so it \
+                        was discarded."
+                    .into(),
+            );
+        }
+        Ok((
+            report::with_disclaimer(&text),
+            format!("{} {model}", provider.name()),
+        ))
+    }
+
     /// The model's text and name, or why there is none.
     async fn ask(
         &self,

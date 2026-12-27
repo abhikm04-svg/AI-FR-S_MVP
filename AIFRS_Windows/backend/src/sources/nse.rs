@@ -111,6 +111,23 @@ impl Nse {
         Ok(names)
     }
 
+    /// `{ISIN: symbol}` for every listed equity.
+    pub async fn symbols_by_isin(&self) -> Result<BTreeMap<String, String>, SourceError> {
+        let url = format!(
+            "{}/content/equities/EQUITY_L.csv",
+            self.endpoints.nse_archives
+        );
+        let rows = self.csv(url, "NSE equity list").await?;
+        Ok(rows
+            .iter()
+            .filter_map(|row| {
+                let isin = row.get("ISIN NUMBER").filter(|s| !s.is_empty())?;
+                let symbol = row.get("SYMBOL").filter(|s| !s.is_empty())?;
+                Some((isin.clone(), symbol.clone()))
+            })
+            .collect())
+    }
+
     /// The NIFTY 500 symbols. All four parts or nothing: a partial list would
     /// quietly screen a different market.
     pub async fn nifty500(&self) -> Result<Vec<String>, SourceError> {

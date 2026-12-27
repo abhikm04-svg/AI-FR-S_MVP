@@ -268,7 +268,7 @@ public static class Results
         }
     }
 
-    private static void Outcome(List<Block> blocks, GoalOutcome outcome)
+    internal static void Outcome(List<Block> blocks, GoalOutcome outcome)
     {
         blocks.Add(new Section(
             "Will it reach your goal?",

@@ -21,7 +21,7 @@ impl Vault for SystemVault {
     }
 }
 
-// The only unsafe code in the program: calls into Windows (DPAPI).
+// Unsafe code, here and in `limits` only: calls into Windows.
 #[cfg(windows)]
 #[allow(unsafe_code)]
 mod dpapi {

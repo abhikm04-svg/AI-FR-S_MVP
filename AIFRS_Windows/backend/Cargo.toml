@@ -19,11 +19,13 @@ url = "2"
 uuid = { version = "1", features = ["v4"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync", "time", "io-util"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync", "time", "io-util", "process"] }
 jiff = { version = "0.2", features = ["serde"] }
+# Reads statement PDFs; its lopdf opens them, passwords included.
+lopdf = { version = "0.48", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 [profile.release]
 lto = true
@@ -35,7 +37,7 @@ overflow-checks = true
 [dev-dependencies]
 proptest = "1"
 
-# Unsafe code is refused everywhere but the one module that calls Windows.
+# Unsafe code is refused everywhere but the two modules that call Windows.
 [lints.rust]
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"

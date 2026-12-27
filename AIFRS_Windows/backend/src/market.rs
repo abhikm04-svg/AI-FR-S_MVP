@@ -1,6 +1,8 @@
 //! What the researcher and backtester ask for: the candidate universe, price
 //! histories, benchmarks and company facts.
 
+use crate::analysis::goals::DEBT;
+use crate::analysis::scoring::classify_asset;
 use crate::backtest::benchmark::{EQUITY_BENCHMARK, EQUITY_TR_PROXY, GOLD_BENCHMARK};
 use crate::backtest::metrics::adjust_unit_changes;
 use crate::db::Db;
@@ -125,6 +127,25 @@ impl Market {
         }
         out.assets = assets.into_values().collect();
         Ok(out)
+    }
+
+    /// The mutual funds stored on this PC that hold debt.
+    pub fn debt_funds(&self) -> Result<Vec<AssetRef>, crate::db::DbError> {
+        let categories = self.db.categories()?;
+        Ok(self
+            .db
+            .active_schemes()?
+            .into_iter()
+            .map(|(code, name)| {
+                let mut fund = asset(code.clone(), name, FUNDS);
+                fund.category = categories.get(&code).cloned();
+                fund
+            })
+            .filter(|a| {
+                let category = a.category.as_deref();
+                classify_asset(&a.ticker, &a.name, &a.instrument_type, category) == DEBT
+            })
+            .collect())
     }
 
     /// Ten years of prices: Yahoo for exchange symbols (ending ".NS" or

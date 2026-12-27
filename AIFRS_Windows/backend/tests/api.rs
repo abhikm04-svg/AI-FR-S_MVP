@@ -1,6 +1,8 @@
 //! The whole backend over HTTP, with every outside service faked.
 
 mod common;
+#[path = "support/statement.rs"]
+mod invented;
 
 use aifrs_backend::report::DISCLAIMER;
 use aifrs_backend::secrets::Vault;
@@ -1302,4 +1304,231 @@ async fn a_saved_plan_is_checked_against_later_values() {
     assert_eq!(w.get("/api/plans").await["plans"], json!([]));
     let (status, _) = w.call(Method::GET, &path, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// Writes an invented statement and returns what the app would send to read it.
+fn statement_file(w: &World, name: &str, pages: &[Vec<invented::Row>]) -> Value {
+    std::fs::create_dir_all(&w.folder).unwrap();
+    let path = w.folder.join(name);
+    std::fs::write(&path, invented::pdf(pages, invented::PASSWORD)).unwrap();
+    json!({ "path": path, "password": invented::PASSWORD })
+}
+
+#[tokio::test]
+async fn a_statement_is_checked_kept_analysed_and_deleted() {
+    let w = world().await;
+    assert_eq!(w.get("/api/portfolio").await["holdings"], json!([]));
+    for path in ["/api/portfolio/report", "/api/portfolio/goal"] {
+        let body = json!({ "holdings": [], "goal": request() });
+        let (status, answer) = w.call(Method::POST, path, Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+    }
+
+    let file = statement_file(&w, "cas.pdf", &invented::detailed("31-Dec-2025"));
+    let read = w.post("/api/portfolio/read", file.clone()).await;
+    assert_eq!(read["source"], "detailed");
+    assert_eq!(read["holdings"].as_array().unwrap().len(), 2);
+    // Reading stores nothing.
+    assert_eq!(w.get("/api/portfolio").await["holdings"], json!([]));
+
+    let kept = w.post("/api/portfolio", read).await;
+    assert_eq!(kept["holdings"].as_array().unwrap().len(), 2);
+    assert_eq!(kept["temporary"], false);
+
+    let report = w.post("/api/portfolio/report", json!({})).await;
+    assert_eq!(report["holdings"].as_array().unwrap().len(), 2);
+    let fund = report["holdings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|h| h["isin"] == invented::EQUITY_ISIN)
+        .unwrap();
+    assert_eq!(fund["value_from_statement"], false);
+    assert!(
+        fund["record"]["benchmark_yearly_pct"].is_number(),
+        "{report}"
+    );
+    assert!(
+        report["backtest"]["portfolio"]["cagr_pct"].is_number(),
+        "{report}"
+    );
+
+    let goal = w
+        .post(
+            "/api/portfolio/goal",
+            json!({ "holdings": [invented::EQUITY_ISIN, invented::DEBT_ISIN], "goal": request() }),
+        )
+        .await;
+    assert!(goal["goal_outcome"]["p50_multiple"].is_number(), "{goal}");
+
+    // A correction: what was paid, and a holding added by hand.
+    let mut holdings = kept["holdings"].as_array().unwrap().clone();
+    holdings[0]["typed_cost"] = json!(12345.0);
+    let mut share = holdings[0].clone();
+    share["isin"] = json!(invented::SHARE_ISIN);
+    share["name"] = json!("Infosys");
+    share["units"] = json!(10);
+    share["transactions"] = json!([]);
+    holdings.push(share);
+    let (status, corrected) = w
+        .call(
+            Method::PUT,
+            "/api/portfolio",
+            Some(json!({ "holdings": holdings })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{corrected}");
+    let report = w.post("/api/portfolio/report", json!({})).await;
+    assert_eq!(report["holdings"].as_array().unwrap().len(), 3);
+
+    for (field, bad) in [
+        ("isin", json!("nonsense")),
+        ("units", json!(-1)),
+        ("name", json!("")),
+    ] {
+        let mut wrong = holdings.clone();
+        wrong[0][field] = bad;
+        let body = json!({ "holdings": wrong });
+        let (status, _) = w.call(Method::PUT, "/api/portfolio", Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{field}");
+    }
+
+    // It is kept encrypted, for this user only.
+    let database = std::fs::read(w.folder.join("aifrs.sqlite")).unwrap();
+    let log = std::fs::read(w.folder.join("aifrs.sqlite-wal")).unwrap_or_default();
+    for stored in [database, log] {
+        let seen = String::from_utf8_lossy(&stored);
+        for secret in invented::PERSONAL.iter().chain(&["Invented Flexi Cap"]) {
+            assert!(!seen.contains(secret), "{secret} is readable on disk");
+        }
+    }
+    let (_, other) = w
+        .call_as("user-two-0002", Method::GET, "/api/portfolio", None)
+        .await;
+    assert_eq!(other["holdings"], json!([]));
+
+    let (status, _) = w.call(Method::DELETE, "/api/portfolio", None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(w.get("/api/portfolio").await["holdings"], json!([]));
+}
+
+#[tokio::test]
+async fn a_file_that_cannot_be_read_says_why_and_quotes_nothing() {
+    let w = world().await;
+    let mut wrong = statement_file(&w, "cas.pdf", &invented::summary());
+    wrong["password"] = json!("zz-secret-guess");
+    let missing = json!({ "path": w.folder.join("none.pdf"), "password": "" });
+    for (body, words) in [
+        (wrong, "password does not open"),
+        (missing, "could not be opened"),
+        (json!({ "password": "zz-secret-guess" }), "Choose a file"),
+    ] {
+        let (status, answer) = w
+            .call(Method::POST, "/api/portfolio/read", Some(body))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        let answer = answer.to_string();
+        assert!(answer.contains(words), "{answer}");
+        assert!(!answer.contains("zz-secret"), "{answer}");
+    }
+}
+
+/// Every part of the invented investor's details worth searching for.
+fn personal_details() -> Vec<&'static str> {
+    let mut parts: Vec<&str> = invented::PERSONAL.to_vec();
+    parts.extend([
+        "ZZNAME",
+        "ZZSTREET",
+        "ZZNOMINEE",
+        "ZZBANK",
+        "000111222333",
+        "12345678",
+        "55544433",
+        "11122233",
+        "99988877",
+        "ARN-0000",
+    ]);
+    parts
+}
+
+#[tokio::test]
+async fn the_ai_sees_only_allowed_figures_and_only_after_agreement() {
+    let w = world().await;
+    let nothing = w
+        .call(Method::POST, "/api/portfolio/commentary/preview", None)
+        .await;
+    assert_eq!(nothing.0, StatusCode::UNPROCESSABLE_ENTITY);
+    for pages in [invented::detailed("31-Dec-2025"), invented::cdsl()] {
+        let file = statement_file(&w, "cas.pdf", &pages);
+        let read = w.post("/api/portfolio/read", file).await;
+        w.post("/api/portfolio", read).await;
+    }
+    let preview = "/api/portfolio/commentary/preview";
+    let send = "/api/portfolio/commentary";
+
+    // Without a provider nothing can be sent.
+    let shown = w.post(preview, json!({})).await;
+    let (status, answer) = w
+        .call(Method::POST, send, Some(json!({ "id": shown["id"] })))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(answer.to_string().contains("Connect an AI provider"));
+
+    w.settle(json!({"provider": "claude", "update": {"id": "claude", "key": GOOD_KEY}}))
+        .await;
+    let shown = w.post(preview, json!({})).await;
+    let request = shown["request"].as_str().unwrap();
+    // Names come from the price lists, never from the statement's text.
+    assert!(request.contains("Beta Flexi Cap Fund"), "{request}");
+    assert!(request.contains("INFY"), "{request}");
+    assert!(!request.contains("Invented"), "{request}");
+    // No rupees, units or ISINs.
+    for hidden in ["40000", "40,000", "26000", "250.0", "INF000TEST", "value"] {
+        assert!(!request.contains(hidden), "{hidden} in {request}");
+    }
+    for detail in personal_details() {
+        assert!(!request.contains(detail), "{detail} in {request}");
+    }
+    assert!(w.fake.prompt.lock().unwrap().is_empty());
+
+    let (status, _) = w
+        .call(Method::POST, send, Some(json!({ "id": "another" })))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(w.fake.prompt.lock().unwrap().is_empty());
+
+    let answer = w.post(send, json!({ "id": shown["id"] })).await;
+    assert!(
+        answer["commentary"]
+            .as_str()
+            .unwrap()
+            .contains(DISCLAIMER.trim())
+    );
+    // Exactly what was shown is what was sent, and agreeing counts once.
+    assert_eq!(w.fake.prompt.lock().unwrap().as_str(), request);
+    let (status, _) = w
+        .call(Method::POST, send, Some(json!({ "id": shown["id"] })))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    *w.fake.reply.lock().unwrap() = "You should buy more.".into();
+    let shown = w.post(preview, json!({})).await;
+    let (status, answer) = w
+        .call(Method::POST, send, Some(json!({ "id": shown["id"] })))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(answer.to_string().contains("read as advice"), "{answer}");
+
+    // Nothing personal comes back from any route or reaches the database.
+    let mut seen = w.get("/api/portfolio").await.to_string();
+    seen += &w.post("/api/portfolio/report", json!({})).await.to_string();
+    for file in std::fs::read_dir(&w.folder).unwrap() {
+        let path = file.unwrap().path();
+        if path.extension().is_some_and(|e| e != "pdf") {
+            seen += &String::from_utf8_lossy(&std::fs::read(path).unwrap_or_default());
+        }
+    }
+    for detail in personal_details() {
+        assert!(!seen.contains(detail), "{detail} was kept or shown");
+    }
 }

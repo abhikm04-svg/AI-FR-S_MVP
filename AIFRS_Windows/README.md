@@ -35,6 +35,14 @@ with Windows for your account, and **Remove key** in Settings takes one off your
 not). To write a report, the figures of that analysis are sent to the provider
 you chose.
 
+## Your own portfolio (optional)
+
+On the **Portfolio** screen, import a consolidated account statement (CAS) PDF from CAMS or KFintech (a
+detailed one shows your own returns), NSDL or CDSL. It is read on your PC without AI; your PAN, name,
+address, bank and folio details are not kept, and neither is the PDF or its password. You check what was
+read before it is used, and can delete it at any time. The layouts have been tested with invented
+statements only, so check the figures against your own.
+
 ## Where the data comes from
 
 Your PC fetches prices directly from Yahoo Finance, NSE, AMFI and mfapi.in; nothing is redistributed by
