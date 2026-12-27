@@ -160,7 +160,7 @@ public partial class JourneyTests
             }
         }
 
-        page?.Patterns.Scroll.Pattern.SetScrollPercent(-1, 0);
+        scroll?.SetScrollPercent(-1, 0);
         Thread.Sleep(200);
     }
 
