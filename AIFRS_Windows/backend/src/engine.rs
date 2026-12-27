@@ -2,6 +2,7 @@
 
 use crate::analysis::goals::resolve_goal;
 use crate::analysis::scoring::{is_investable_fund, no_match_message};
+use crate::backtest::metrics::SafeRate;
 use crate::backtest::portfolio::Prices;
 use crate::db::Db;
 use crate::holdings::Holdings;
@@ -262,7 +263,7 @@ impl Engine {
             ));
         }
         let (universe, prices, metrics) = spawn_blocking(move || {
-            let metrics = researcher::universe_metrics(&universe, &prices);
+            let metrics = researcher::universe_metrics(&universe, &prices, &SafeRate::default());
             (universe, prices, metrics)
         })
         .await?;

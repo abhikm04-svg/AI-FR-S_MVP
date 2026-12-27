@@ -6,6 +6,7 @@
 use crate::analysis::goals::{self, resolve_goal};
 use crate::analysis::scoring::{g, score_rows, screen_for_goal};
 use crate::backtest::benchmark::{self as bm, Benchmarks};
+use crate::backtest::metrics::SafeRate;
 use crate::backtest::metrics::elapsed_years;
 use crate::backtest::oos::walk_forward_portfolio;
 use crate::backtest::portfolio::{self as pf, Prices};
@@ -118,6 +119,7 @@ fn validate_screen(
     universe: &[AssetRef],
     universe_prices: &Prices,
     assessment: &GoalAssessment,
+    safe: &SafeRate,
 ) -> Result<ScreenValidation, &'static str> {
     let groups: Vec<(String, String)> = universe
         .iter()
@@ -130,9 +132,12 @@ fn validate_screen(
                 .then(|| (a.ticker.clone(), class.to_string()))
         })
         .collect();
-    walk_forward(universe_prices, &groups, &|rows, labels| {
-        goal_scores(assessment, rows, labels)
-    })
+    walk_forward(
+        universe_prices,
+        &groups,
+        &|rows, labels| goal_scores(assessment, rows, labels),
+        safe,
+    )
     .ok_or("Screen validation was skipped: too few assets had enough history to test the screen.")
 }
 
@@ -167,7 +172,7 @@ fn out_of_sample(
             if elapsed_years(window) < min_history {
                 return None; // the gate would drop it: skip the maths
             }
-            asset_metrics(assets[ticker], window)
+            asset_metrics(assets[ticker], window, &benchmarks.safe)
         },
         &|metrics| {
             let screen = screen_for_goal(metrics, resolved, user_cap, &prefs.instruments);
@@ -356,7 +361,7 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
             after_tax: after_inputs,
         },
     );
-    let validation = validate_screen(universe, prices, assessment);
+    let validation = validate_screen(universe, prices, assessment, &benchmarks.safe);
     let oos = out_of_sample(universe, prices, prefs, &benchmarks);
 
     let saved = whatif::save(

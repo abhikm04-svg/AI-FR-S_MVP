@@ -6,7 +6,7 @@
 //! being today's survivors. No parameters are tuned, so nothing can overfit it.
 
 use crate::backtest::benchmark::{self as bm, Benchmarks};
-use crate::backtest::metrics::{RISK_FREE_RATE, clean_prices, compute_risk_stats};
+use crate::backtest::metrics::{clean_prices, compute_risk_stats};
 use crate::backtest::portfolio::{self as pf, Prices};
 use crate::model::{AssetMetrics, Mix, OutOfSampleResult};
 use crate::num;
@@ -65,7 +65,7 @@ fn one_period(
     let weights: Vec<f64> = build.weights.iter().map(|w| w.1).collect();
     Some((
         bm::rebalanced_curve(&frame, &weights),
-        bm::policy_benchmark(&mix, benchmarks, &frame.dates, RISK_FREE_RATE),
+        bm::policy_benchmark(&mix, benchmarks, &frame.dates),
     ))
 }
 
@@ -112,7 +112,7 @@ pub fn walk_forward_portfolio(
         return None;
     }
 
-    let stats = compute_risk_stats(&chain(periods.iter().map(|p| &p.0)), RISK_FREE_RATE)?;
+    let stats = compute_risk_stats(&chain(periods.iter().map(|p| &p.0)), &benchmarks.safe)?;
     // A benchmark is reported only when every year has one, so both cover the same years.
     let benched: Vec<(&Series, &Series)> = periods
         .iter()
@@ -120,7 +120,7 @@ pub fn walk_forward_portfolio(
         .collect();
     let complete = benched.len() == periods.len();
     let bench_stats = complete
-        .then(|| compute_risk_stats(&chain(benched.iter().map(|p| p.1)), RISK_FREE_RATE))
+        .then(|| compute_risk_stats(&chain(benched.iter().map(|p| p.1)), &benchmarks.safe))
         .flatten();
     let growth = |s: &Series| s.values[s.len() - 1] / s.values[0];
     let beating = if complete {

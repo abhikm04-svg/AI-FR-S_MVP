@@ -102,7 +102,7 @@ fn the_pipeline_matches_python() {
         let prefs: UserPrefs = serde_json::from_value(scenario["prefs"].clone()).unwrap();
         let universe: Vec<AssetRef> = serde_json::from_value(scenario["universe"].clone()).unwrap();
 
-        let metrics = researcher::universe_metrics(&universe, &prices);
+        let metrics = researcher::universe_metrics(&universe, &prices, &Default::default());
         assert_matches(
             &format!("{name} metrics"),
             &scenario["metrics"],

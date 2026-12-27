@@ -2,7 +2,7 @@
 
 use crate::analysis::goals::{DEBT, EQUITY};
 use crate::analysis::scoring::{classify_asset, is_thematic_fund};
-use crate::backtest::metrics::{RISK_FREE_RATE, score_inputs};
+use crate::backtest::metrics::{SafeRate, score_inputs};
 use crate::backtest::portfolio::Prices;
 use crate::model::{AssetMetrics, AssetRef};
 use crate::num;
@@ -31,6 +31,7 @@ pub fn technical_metrics(
     asset: &AssetRef,
     close: &Series,
     asset_class: &str,
+    safe: &SafeRate,
 ) -> Option<AssetMetrics> {
     let last = close.last_date()?;
     let recent = close.between(Some(add_days(last, -TRAILING_DAYS)), None);
@@ -45,13 +46,13 @@ pub fn technical_metrics(
     let volatility = num::std_dev(&recent.returns()) * 252f64.sqrt();
     let total_return = (current_price - start_price) / start_price;
     let sharpe = if volatility != 0.0 {
-        (total_return - RISK_FREE_RATE) / volatility
+        (total_return - safe.at(last)) / volatility
     } else {
         0.0
     };
     let bullish = mean_of_last(&recent.values, 50) > mean_of_last(&recent.values, 200);
 
-    let full = score_inputs(close).unwrap_or_default();
+    let full = score_inputs(close, safe).unwrap_or_default();
     let measured = |key: &str, digits: usize| {
         full.get(key)
             .copied()
@@ -109,9 +110,9 @@ pub fn asset_class_of(asset: &AssetRef) -> &'static str {
 
 /// One asset's metrics from the prices in `close`: the live screen runs it on the full
 /// history, the out-of-sample test on the history up to a past date.
-pub fn asset_metrics(asset: &AssetRef, close: &Series) -> Option<AssetMetrics> {
+pub fn asset_metrics(asset: &AssetRef, close: &Series, safe: &SafeRate) -> Option<AssetMetrics> {
     let asset_class = asset_class_of(asset);
-    let mut metrics = technical_metrics(asset, close, asset_class)?;
+    let mut metrics = technical_metrics(asset, close, asset_class, safe)?;
     if asset.instrument_type == MF_INSTRUMENT {
         metrics.thematic = is_thematic_fund(&asset.ticker, asset.category.as_deref());
         // A fund that barely moves is not equity, whatever its abbreviated name suggests.
@@ -126,9 +127,13 @@ pub fn asset_metrics(asset: &AssetRef, close: &Series) -> Option<AssetMetrics> {
 }
 
 /// CPU-bound over thousands of series.
-pub fn universe_metrics(universe: &[AssetRef], prices: &Prices) -> Vec<AssetMetrics> {
+pub fn universe_metrics(
+    universe: &[AssetRef],
+    prices: &Prices,
+    safe: &SafeRate,
+) -> Vec<AssetMetrics> {
     universe
         .iter()
-        .filter_map(|asset| asset_metrics(asset, prices.get(&asset.ticker)?))
+        .filter_map(|asset| asset_metrics(asset, prices.get(&asset.ticker)?, safe))
         .collect()
 }
