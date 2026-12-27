@@ -183,6 +183,12 @@ impl Db {
             .optional()?)
     }
 
+    pub fn delete_setting(&self, name: &str) -> Result<()> {
+        self.lock()
+            .execute("DELETE FROM settings WHERE name = ?1", [name])?;
+        Ok(())
+    }
+
     pub fn set_setting(&self, name: &str, value: &[u8]) -> Result<()> {
         self.lock().execute(
             "INSERT INTO settings (name, value) VALUES (?1, ?2)

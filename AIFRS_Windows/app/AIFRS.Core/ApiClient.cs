@@ -59,6 +59,29 @@ public sealed class ApiClient
 
     public Task SetReminders(bool on) => Send<JsonElement>(HttpMethod.Put, "api/plan-reminders", new { on });
 
+    public Task<Statement> ReadStatement(string path, string password) =>
+        Send<Statement>(HttpMethod.Post, "api/portfolio/read", new { path, password });
+
+    public Task<Held> Portfolio() => Send<Held>(HttpMethod.Get, "api/portfolio");
+
+    public Task<Held> ImportStatement(Statement statement) => Send<Held>(HttpMethod.Post, "api/portfolio", statement);
+
+    public Task<Held> CorrectPortfolio(IReadOnlyList<Holding> holdings) =>
+        Send<Held>(HttpMethod.Put, "api/portfolio", new { holdings });
+
+    public Task DeletePortfolio() => Send<JsonElement>(HttpMethod.Delete, "api/portfolio");
+
+    public Task<HoldingsReport> HoldingsReport() =>
+        Send<HoldingsReport>(HttpMethod.Post, "api/portfolio/report", new { });
+
+    public Task<HoldingsGoal> HoldingsGoal(IReadOnlyList<string> holdings, NewSession goal) =>
+        Send<HoldingsGoal>(HttpMethod.Post, "api/portfolio/goal", new { holdings, goal });
+
+    public Task<AiPreview> AiPreview() => Send<AiPreview>(HttpMethod.Post, "api/portfolio/commentary/preview", new { });
+
+    public Task<AiCommentary> AiCommentary(string id) =>
+        Send<AiCommentary>(HttpMethod.Post, "api/portfolio/commentary", new { id });
+
     public Task<SettingsInfo> Settings() => Send<SettingsInfo>(HttpMethod.Get, "api/settings");
 
     /// <param name="provider">The provider for reports, empty for none, or null to leave it.</param>
@@ -107,7 +130,9 @@ public sealed class ApiClient
 
             using var response = await _http.SendAsync(request);
             await Check(response);
-            return (await response.Content.ReadFromJsonAsync<T>(Json.Options))!;
+            return response.StatusCode == System.Net.HttpStatusCode.NoContent
+                ? default!
+                : (await response.Content.ReadFromJsonAsync<T>(Json.Options))!;
         }
         catch (Exception error) when (error is HttpRequestException or TaskCanceledException or JsonException
             or ObjectDisposedException)

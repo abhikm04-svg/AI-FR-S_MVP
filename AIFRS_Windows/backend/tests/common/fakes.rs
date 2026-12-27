@@ -196,9 +196,11 @@ async fn answer(State(fake): State<Arc<Fake>>, request: Request) -> Response {
         return StatusCode::FORBIDDEN.into_response();
     }
     if last == "EQUITY_L.csv" {
-        let mut csv = "SYMBOL,NAME OF COMPANY, SERIES\n".to_string();
+        let mut csv = "SYMBOL,NAME OF COMPANY, SERIES, ISIN NUMBER\n".to_string();
         for symbol in EQUITIES {
-            csv += &format!("{symbol},{symbol} LIMITED,EQ\n");
+            // The invented statements' share is Infosys.
+            let isin = if symbol == "INFY" { "INE000TEST01" } else { "" };
+            csv += &format!("{symbol},{symbol} LIMITED,EQ,{isin}\n");
         }
         return text(csv);
     }
@@ -273,7 +275,13 @@ async fn answer(State(fake): State<Arc<Fake>>, request: Request) -> Response {
         let mut body =
             "Scheme Code;ISIN;ISIN;Scheme Name;Net Asset Value;Date;Plan;Option\n".to_string();
         for (code, name, plan, _) in SCHEMES {
-            body += &format!("{code};a;b;{name};10;30-Jun-2026;{plan};Growth Option\n");
+            // The ISINs of the invented statements' funds.
+            let isin = match code {
+                "200002" => "INF000TEST01",
+                "200001" => "INF000TEST02",
+                _ => "-",
+            };
+            body += &format!("{code};{isin};-;{name};10;30-Jun-2026;{plan};Growth Option\n");
         }
         return text(body);
     }

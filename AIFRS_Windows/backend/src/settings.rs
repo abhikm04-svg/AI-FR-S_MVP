@@ -65,6 +65,15 @@ fn acceptable(address: &str) -> bool {
 }
 
 impl Settings {
+    /// Encrypts for this Windows user; `None` where the system cannot.
+    pub fn seal(&self, plain: &[u8]) -> Option<Vec<u8>> {
+        self.vault.protect(plain)
+    }
+
+    pub fn unseal(&self, sealed: &[u8]) -> Option<Vec<u8>> {
+        self.vault.unprotect(sealed)
+    }
+
     pub fn new(db: Arc<Db>, vault: Box<dyn Vault>, stand_in: Option<String>) -> Self {
         Self {
             db,

@@ -1,6 +1,7 @@
 //! AMFI's daily list of every mutual fund scheme.
 
 use super::{Endpoints, SourceError, get_text};
+use std::collections::BTreeMap;
 
 /// Where the name sat before the file had a header row.
 const LEGACY_NAME_COLUMN: usize = 3;
@@ -19,6 +20,52 @@ pub async fn catalog(
         ));
     }
     Ok(schemes)
+}
+
+/// Whether a field is an Indian mutual fund's or exchange-traded fund's ISIN.
+pub fn is_isin(field: &str) -> bool {
+    field.len() == 12
+        && field.starts_with("INF")
+        && field
+            .bytes()
+            .all(|b| b.is_ascii_digit() || b.is_ascii_uppercase())
+}
+
+/// `ISIN: (scheme code, scheme name)` for every scheme listed.
+pub async fn codes_by_isin(
+    client: &reqwest::Client,
+    endpoints: &Endpoints,
+) -> Result<BTreeMap<String, (String, String)>, SourceError> {
+    let url = format!("{}/spages/NAVAll.txt", endpoints.amfi);
+    let text = get_text(client.get(url), "AMFI scheme catalogue").await?;
+    let codes = parse_isins(&text);
+    if codes.is_empty() {
+        return Err(SourceError(
+            "AMFI scheme catalogue failed: it held no ISINs".into(),
+        ));
+    }
+    Ok(codes)
+}
+
+/// A row is a scheme code and, among its fields, up to two ISINs.
+fn parse_isins(text: &str) -> BTreeMap<String, (String, String)> {
+    let names: BTreeMap<String, String> = parse(text).into_iter().collect();
+    let mut codes = BTreeMap::new();
+    for line in text.lines() {
+        let mut fields = line.split(';').map(str::trim);
+        let Some(code) = fields.next() else {
+            continue;
+        };
+        if code.is_empty() || !code.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        for isin in fields.filter(|f| is_isin(f)) {
+            if let Some(name) = names.get(code) {
+                codes.insert(isin.to_string(), (code.to_string(), name.clone()));
+            }
+        }
+    }
+    codes
 }
 
 /// AMFI publishes plan and option in columns of their own, so the full name is

@@ -293,6 +293,9 @@ pub struct Holding {
     pub kind: Kind,
     /// Its share of the portfolio, on any scale.
     pub weight: f64,
+    /// For a holding already owned: what it cost, as a share of its value
+    /// today. The starting amount then buys nothing.
+    pub held_at: Option<f64>,
     /// What it grew by in an average month of the tested years: only how this
     /// compares with the other holdings' matters.
     pub growth: f64,
@@ -533,7 +536,16 @@ impl Withdrawal<'_> {
         };
         ledger.empty();
         if self.capital > 0.0 {
-            buy(ledger, self.capital, 0);
+            for (i, holding) in holdings.iter().enumerate() {
+                let amount = self.capital * holding.weight / total;
+                match holding.held_at {
+                    Some(cost) => ledger.add(i, 0, amount, cost),
+                    None => {
+                        let units = amount * (1.0 - holding.kind.buy_cost(rules, choice));
+                        ledger.add(i, 0, units, amount / units);
+                    }
+                }
+            }
         }
         for (month, change) in changes.enumerate() {
             if month > 0 && month % 12 == 0 {
@@ -996,6 +1008,7 @@ mod tests {
             holdings: holdings
                 .into_iter()
                 .map(|(kind, weight)| Holding {
+                    held_at: None,
                     kind,
                     weight,
                     growth: 1.0,

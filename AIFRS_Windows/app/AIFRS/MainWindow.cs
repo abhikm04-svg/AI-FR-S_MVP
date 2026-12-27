@@ -105,7 +105,7 @@ public sealed partial class MainWindow : Window, IShell
             PaneDisplayMode = NavigationViewPaneDisplayMode.Left,
             OpenPaneLength = 200,
         };
-        foreach (var (tag, label) in new[] { ("profile", "New analysis"), ("history", "History"), ("plans", "Plans"), ("settings", "Settings"), ("about", "About") })
+        foreach (var (tag, label) in new[] { ("profile", "New analysis"), ("history", "History"), ("plans", "Plans"), ("portfolio", "Portfolio"), ("settings", "Settings"), ("about", "About") })
         {
             navigation.MenuItems.Add(new NavigationViewItem { Content = label, Tag = tag }.Id("Nav-" + tag));
         }
@@ -131,6 +131,7 @@ public sealed partial class MainWindow : Window, IShell
     {
         "history" => new HistoryPage(this),
         "plans" => new PlansPage(this),
+        "portfolio" => new PortfolioPage(this),
         "settings" => new SettingsPage(this),
         "about" => new AboutPage(),
         _ => new ProfilePage(this),

@@ -450,6 +450,64 @@ public class JourneyTests
     }
 
     [Fact]
+    public void AnImportedStatementReachesTheGoalResult()
+    {
+        using var fakes = new FakeServices(Fakes);
+        IsolatedData.Fresh(fakes.Address);
+        var folder = Directory.CreateTempSubdirectory("aifrs-cas-").FullName;
+        // The writer of the invented statements is built beside the fakes.
+        using (var writer = Process.Start(Path.Combine(Path.GetDirectoryName(Fakes)!, "statements.exe"), [folder]))
+        {
+            writer.WaitForExit();
+            Assert.Equal(0, writer.ExitCode);
+        }
+
+        using (var app = InstalledApp.Launch())
+        {
+            app.Press("Acknowledge");
+            app.WaitForText("BackendStatus", "is running");
+            app.Press("Nav-portfolio");
+            app.Find("NoPortfolio");
+            app.Find("StatementPath").AsTextBox().Text = Path.Combine(folder, "detailed.pdf");
+            app.Find("StatementPassword").Focus();
+            Keyboard.Type("ABCDE1234F");
+            app.Press("ReadStatement");
+            app.WaitForText("ReviewTotals", "₹81,000");
+            Check(app, "statement-review");
+            app.Press("UseStatement");
+            app.WaitForText("PortfolioSummary", "in 2 holdings");
+            var text = Check(app, "portfolio");
+            foreach (var expected in new[] { "Backtest of today's mix", Flat(Legal.Disclaimer) })
+            {
+                Assert.True(text.Contains(expected, StringComparison.Ordinal), $"No '{expected}' in: {text}");
+            }
+
+            app.Find("HeldTarget").AsTextBox().Text = "200000";
+            app.Press("TestGoal");
+            app.WaitForText("HeldGoalSummary", "Chance of reaching the target");
+            Check(app, "portfolio-goal");
+
+            app.Press("PreviewAi");
+            var request = app.Find("AiRequest").AsTextBox().Text;
+            Assert.DoesNotContain("ZZNAME", request, StringComparison.Ordinal);
+            // The whole of what would be sent is shown, to its last figure.
+            Assert.Contains("Beta Flexi Cap Fund", request, StringComparison.Ordinal);
+            Assert.Contains("backtest_of_todays_mix", request, StringComparison.Ordinal);
+            Assert.EndsWith("}", request.TrimEnd(), StringComparison.Ordinal);
+        }
+
+        // It is still there when the app is opened again, and can be deleted.
+        using var again = InstalledApp.Launch();
+        again.WaitForText("BackendStatus", "is running");
+        again.Press("Nav-portfolio");
+        again.WaitForText("PortfolioSummary", "in 2 holdings");
+        again.Press("DeletePortfolio");
+        again.Press("DeletePortfolio");
+        again.Find("NoPortfolio");
+        Directory.Delete(folder, recursive: true);
+    }
+
+    [Fact]
     public void APageThatCannotLoadSaysSoAndOffersToTryAgain()
     {
         IsolatedData.Fresh(IsolatedData.Nowhere);

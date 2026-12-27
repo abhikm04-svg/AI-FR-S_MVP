@@ -6,8 +6,9 @@ use aifrs_backend::probe::probe;
 use aifrs_backend::secrets::SystemVault;
 use aifrs_backend::server::{AppState, router};
 use aifrs_backend::sources::{Endpoints, stand_in};
+use aifrs_backend::{cas, limits};
 use std::fs::{File, TryLockError};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -21,6 +22,9 @@ const CLAIM_WAIT: Duration = Duration::from_millis(100);
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    if std::env::args().nth(1).as_deref() == Some(cas::open::COMMAND) {
+        return read_statement();
+    }
     if std::env::args().nth(1).as_deref() == Some("probe") {
         let today = aifrs_backend::series::today_utc();
         let endpoints = stand_in().map_or_else(Endpoints::live, |b| Endpoints::all_at(&b));
@@ -38,6 +42,24 @@ async fn main() -> ExitCode {
             eprintln!("aifrs-backend: {message}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// The second process that reads one statement: see `cas::open`.
+fn read_statement() -> ExitCode {
+    limits::cap_memory();
+    let mut input = Vec::new();
+    // A request is a path and a password.
+    if std::io::stdin()
+        .take(100_000)
+        .read_to_end(&mut input)
+        .is_err()
+    {
+        return ExitCode::FAILURE;
+    }
+    match std::io::stdout().write_all(&cas::open::answer(&input)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
     }
 }
 
@@ -97,6 +119,8 @@ async fn run() -> Result<(), String> {
     // Held until the process ends.
     let _claimed = claim(&folder)?;
     let app = assemble(&folder, stand_in().as_deref(), Box::new(SystemVault))?;
+    let this = std::env::current_exe().map_err(|e| format!("cannot find the program: {e}"))?;
+    app.read_statements_apart(this);
     let ingestion = app.ingestion.clone();
     tokio::spawn(async move { ingestion.keep_current().await });
     let state = AppState::new(token, app);

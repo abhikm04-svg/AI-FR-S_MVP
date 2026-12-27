@@ -195,6 +195,7 @@ impl Analysis<'_> {
                     .iter()
                     .zip(&weights)
                     .map(|(h, &weight)| Holding {
+                        held_at: None,
                         kind: Kind::of(&h.asset_class, &h.instrument_type, &h.ticker),
                         weight,
                         growth: h.growth,

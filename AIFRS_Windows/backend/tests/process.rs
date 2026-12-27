@@ -1,6 +1,8 @@
 //! The binary as the app runs it.
 
 mod common;
+#[path = "support/statement.rs"]
+mod invented;
 
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -210,4 +212,58 @@ async fn a_service_on_this_pc_is_not_reached_through_a_proxy() {
     assert_eq!(result["ok"], true, "{result}");
     let asked = seen.lock().unwrap().join("");
     assert!(!asked.contains("/llm/"), "{asked}");
+}
+
+/// The running app reads a statement in a second process of its own, and
+/// nothing about the investor reaches its output.
+#[tokio::test]
+async fn a_statement_is_read_apart_and_nothing_is_logged() {
+    let folder = data_folder();
+    std::fs::create_dir_all(&folder).unwrap();
+    let statement = folder.join("cas.pdf");
+    let pages = invented::detailed("31-Dec-2025");
+    std::fs::write(&statement, invented::pdf(&pages, invented::PASSWORD)).unwrap();
+    let mut command = command(&folder, NOWHERE);
+    command.stderr(Stdio::piped());
+    let mut backend = Backend::spawn(command);
+    let client = reqwest::Client::new();
+    let read = |password: &str| {
+        client
+            .post(format!("{}/api/portfolio/read", backend.base))
+            .bearer_auth(TOKEN)
+            .header("X-User-Id", "user-one-0001")
+            .json(&serde_json::json!({ "path": statement, "password": password }))
+            .send()
+    };
+    let good = read(invented::PASSWORD).await.unwrap();
+    assert!(good.status().is_success());
+    let good: serde_json::Value = good.json().await.unwrap();
+    assert_eq!(good["holdings"].as_array().unwrap().len(), 2);
+    let bad = read("zz-secret-guess").await.unwrap();
+    let bad = bad.text().await.unwrap();
+    assert!(bad.contains("password does not open"), "{bad}");
+
+    drop(backend.child.stdin.take());
+    assert!(backend.exit_status().success());
+    let mut log = String::new();
+    std::io::Read::read_to_string(&mut backend.child.stderr.take().unwrap(), &mut log).unwrap();
+    for secret in invented::PERSONAL.iter().chain(&["zz-secret", "ZZNAME"]) {
+        assert!(!log.contains(secret), "{secret} was logged: {log}");
+    }
+    drop(backend);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn the_reading_process_answers_even_nonsense() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_aifrs-backend"))
+        .arg("read-statement")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), b"nonsense").unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("could not be opened"));
 }
