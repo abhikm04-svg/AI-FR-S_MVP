@@ -144,19 +144,28 @@ pub const NO_TOTAL: &str =
     "has no total of 100 per cent to tell whether its shares are per cent or fractions";
 
 /// What the share column is multiplied by to give fractions, told by the
-/// table's own total.
+/// totals: a portfolio total can leave out cash, so the row of net assets
+/// counts too. Totals that say both are not believed.
 fn scale_of(rows: &Rows, at: usize, share: usize) -> Option<f64> {
-    let total = rows[at + 1..]
+    let net_assets = |row: &[String]| {
+        row.iter()
+            .any(|c| c.trim().eq_ignore_ascii_case("net assets"))
+    };
+    let mut said = rows[at + 1..]
         .iter()
-        .filter(|row| is_total(row))
-        .find_map(|row| row.get(share).and_then(|c| number(c)))?;
-    if (0.95..=MOST).contains(&total) {
-        Some(1.0)
-    } else if (95.0..=MOST * 100.0).contains(&total) {
-        Some(0.01)
-    } else {
-        None
-    }
+        .filter(|row| is_total(row) || net_assets(row))
+        .filter_map(|row| row.get(share).and_then(|c| number(c)))
+        .filter_map(|total| {
+            if (0.95..=MOST).contains(&total) {
+                Some(1.0)
+            } else if (95.0..=MOST * 100.0).contains(&total) {
+                Some(0.01)
+            } else {
+                None
+            }
+        });
+    let first: f64 = said.next()?;
+    said.all(|scale| scale == first).then_some(first)
 }
 
 /// What a house's heading says and a scheme's name does not.

@@ -402,6 +402,32 @@ fn an_opened_file_says_itself_how_its_shares_are_written() {
     }
 }
 
+/// A layout whose portfolio total leaves out the cash below it.
+#[test]
+fn cash_below_the_portfolio_total_does_not_hide_the_scale() {
+    let row = |cells: &[&str]| cells.iter().map(ToString::to_string).collect::<Vec<_>>();
+    let file = |share: &str, totals: [&str; 3]| {
+        let rows = vec![
+            row(&["HDFC Focused Fund"]),
+            row(&[DATED]),
+            row(&["ISIN", "Name Of the Instrument", "% to NAV"]),
+            row(&[A, "Alpha Ltd", share]),
+            row(&["", "PORTFOLIO TOTAL", totals[0]]),
+            row(&["", "CASH / NET CURRENT ASSET", totals[1]]),
+            row(&["", "NET ASSETS", totals[2]]),
+        ];
+        opened::judge(&workbook(&[("One", rows)]))
+    };
+    let per_cent = file("40", ["94.6", "5.4", "100"]).unwrap();
+    let fraction = file("0.4", ["0.946", "0.054", "1"]).unwrap();
+    for read in [per_cent, fraction] {
+        assert_eq!(weights(&read), [0.4]);
+    }
+    for totals in [["94.6", "5.4", ""], ["100", "", "1"]] {
+        assert!(file("40", totals).unwrap_err().contains(sheet::NO_TOTAL));
+    }
+}
+
 #[test]
 fn a_houses_banner_is_not_taken_for_the_schemes_name() {
     let row = |cells: &[&str]| cells.iter().map(ToString::to_string).collect::<Vec<_>>();
