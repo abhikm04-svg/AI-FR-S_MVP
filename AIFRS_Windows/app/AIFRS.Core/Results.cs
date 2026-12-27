@@ -35,7 +35,7 @@ public static class Results
                 : "Written without AI. Figures computed on this PC."),
         };
         AtAGlance(blocks, session);
-        blocks.Add(new Report(Markdown.Parse(Legal.WithDisclaimer(session.FinalThesis))));
+        blocks.Add(new Report(Markdown.Parse(Legal.WithDisclaimer(session.FinalThesis, Legal.For(session.ReportSource)))));
         if (session.GoalAssessment is { } goal)
         {
             GoalFit(blocks, goal);
@@ -75,7 +75,7 @@ public static class Results
         Screened(blocks, session, history);
         // Again at the foot, so the end of the screen carries it too.
         blocks.Add(new Section("Disclaimer"));
-        blocks.Add(new Note(Legal.Disclaimer));
+        blocks.Add(new Note(Legal.For(session.ReportSource)));
         return blocks;
     }
 
@@ -105,7 +105,7 @@ public static class Results
 
         body += InflationText(session.Backtest?.GoalOutcome) + MonthlyText(session.Backtest?.GoalOutcome)
             + TaxText(session.Backtest, today ?? DateOnly.FromDateTime(DateTime.Today));
-        return Legal.WithDisclaimer(body);
+        return Legal.WithDisclaimer(body, Legal.For(session.ReportSource));
     }
 
     private static void GoalFit(List<Block> blocks, GoalAssessment goal)
@@ -296,8 +296,17 @@ public static class Results
         $"{(s.About == "rates" ? "Interest rates" : "Inflation")} {Math.Abs(s.ChangePoints):0.##} "
         + $"{(Math.Abs(s.ChangePoints) == 1 ? "point" : "points")} {(s.ChangePoints > 0 ? "higher" : "lower")}";
 
-    private static string Chance(Scenario s) =>
-        s.ProbabilityOfTarget is { } chance ? Format.FractionPct(chance) : "-";
+    private static string Chance(Scenario s, GoalOutcome? outcome)
+    {
+        if (s.ProbabilityOfTarget is not { } chance)
+        {
+            return "-";
+        }
+
+        // A change in inflation can move the target past the money put in, so only certainty is renamed.
+        var written = Format.FractionPct(chance);
+        return written == "100%" && outcome?.NeedsNoGrowth == true ? GoalOutcome.NoGrowthNeeded : written;
+    }
 
     private static string Money(double? value) => value is { } amount ? Format.Inr(amount) : "-";
 
@@ -323,7 +332,7 @@ public static class Results
             blocks.Add(new Table(
                 ["Change", "Chance of the target", "Typical value at the end", "In today's rupees"],
                 [.. scenarios.List.Select(s => (IReadOnlyList<string>)
-                    [Change(s), Chance(s), Money(s.P50Inr), Money(s.P50TodayInr)])]));
+                    [Change(s), Chance(s, session.Backtest?.GoalOutcome), Money(s.P50Inr), Money(s.P50TodayInr)])]));
             blocks.AddRange(scenarios.Notes.Select(n => new Note(n)));
         }
     }
@@ -346,7 +355,7 @@ public static class Results
         {
             lines.Add("If rates or inflation change:");
             lines.AddRange(scenarios.List.Select(s =>
-                $"- {Change(s)}: chance of the target {Chance(s)}, typical value {Money(s.P50Inr)}, in today's rupees {Money(s.P50TodayInr)}"));
+                $"- {Change(s)}: chance of the target {Chance(s, session.Backtest?.GoalOutcome)}, typical value {Money(s.P50Inr)}, in today's rupees {Money(s.P50TodayInr)}"));
             lines.AddRange(scenarios.Notes);
         }
 
@@ -358,14 +367,17 @@ public static class Results
         ("Total return", s => Format.SignedPct(s.TotalReturnPct)),
         ("CAGR", s => Format.Pct(s.CagrPct)),
         ("Volatility", s => Format.Pct(s.VolatilityPct)),
-        ("Sharpe ratio", s => Format.Num(s.SharpeRatio)),
-        ("Sortino ratio", s => Format.Num(s.SortinoRatio)),
+        ("Sharpe ratio", s => Ratio(s, s.SharpeRatio)),
+        ("Sortino ratio", s => Ratio(s, s.SortinoRatio)),
         ("Calmar ratio", s => Format.Num(s.CalmarRatio)),
         ("Max drawdown", s => Format.Pct(s.MaxDrawdownPct)),
         ("Longest time under water", s => $"{s.MaxDrawdownDays} days"),
         ("Daily VaR (95%)", s => Format.Pct(s.Var95Pct, 2)),
         ("Daily CVaR (95%)", s => Format.Pct(s.Cvar95Pct, 2)),
     ];
+
+    private static string Ratio(PortfolioStats stats, double ratio) =>
+        stats.VolatilityPct < AssetMetrics.RatioFloorPct ? "n/a" : Format.Num(ratio);
 
     private static Table Compare(
         string header, IEnumerable<(string Label, Func<PortfolioStats, string> Value)> rows,
@@ -396,6 +408,10 @@ public static class Results
             "Backtest results",
             $"{Format.Num(backtest.Years, 1)} years of history, {backtest.Start} to {backtest.End}"));
         blocks.Add(Compare("Portfolio", StatRows, backtest.Portfolio, backtest.Benchmark));
+        if (new[] { backtest.Portfolio, backtest.Benchmark }.Any(s => s?.VolatilityPct < AssetMetrics.RatioFloorPct))
+        {
+            blocks.Add(new Note(AssetMetrics.FloorNote));
+        }
         if (backtest.Relative is { } relative)
         {
             blocks.Add(new Subheading("Against the benchmark"));
@@ -582,9 +598,10 @@ public static class Results
     private static List<(string, string)> Chances(GoalOutcome outcome, AfterTax after)
     {
         var chances = new List<(string, string)>();
-        if (after.ProbabilityOfTarget is { } chance && !outcome.NeedsNoGrowth)
+        if (after.ProbabilityOfTarget is { } chance
+            && (outcome.Chance(chance) != GoalOutcome.NoGrowthNeeded || outcome.Chance(outcome.ProbabilityOfTarget) != GoalOutcome.NoGrowthNeeded))
         {
-            chances.Add(("Chance of reaching, before → after", $"{Format.FractionPct(outcome.ProbabilityOfTarget)} → {Format.FractionPct(chance)}"));
+            chances.Add(("Chance of reaching, before → after", $"{outcome.Chance(outcome.ProbabilityOfTarget)} → {outcome.Chance(chance)}"));
         }
 
         chances.Add(("Chance of a loss, before → after", $"{Format.FractionPct(outcome.ProbabilityOfLoss)} → {Format.FractionPct(after.ProbabilityOfLoss)}"));

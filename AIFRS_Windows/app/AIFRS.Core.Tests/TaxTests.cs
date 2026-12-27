@@ -84,7 +84,7 @@ public sealed class TaxTests
         Assert.Contains("80% → 60%", text, StringComparison.Ordinal);
         Assert.Contains("After the costs of rebalancing: 11.9% a year", text, StringComparison.Ordinal);
         Assert.Contains("because you did not choose one", text, StringComparison.Ordinal);
-        Assert.EndsWith(Legal.Disclaimer, text.TrimEnd(), StringComparison.Ordinal);
+        Assert.EndsWith(Legal.DisclaimerWithoutAi, text.TrimEnd(), StringComparison.Ordinal);
 
         var moneyless = Session() with { Backtest = new() { Rebalancing = Rules() } };
         var short_ = Results.Export(moneyless, InYear);

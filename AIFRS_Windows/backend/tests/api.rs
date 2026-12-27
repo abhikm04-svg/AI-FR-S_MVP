@@ -4,7 +4,7 @@ mod common;
 #[path = "support/statement.rs"]
 mod invented;
 
-use aifrs_backend::report::DISCLAIMER;
+use aifrs_backend::report::{DISCLAIMER, DISCLAIMER_NO_AI};
 use aifrs_backend::secrets::Vault;
 use aifrs_backend::server::{AppState, router};
 use common::fakes::{Fake, GOOD_KEY};
@@ -185,10 +185,16 @@ fn report(detail: &Value) -> &str {
     detail["final_thesis"].as_str().unwrap()
 }
 
-/// Every report ends with the disclaimer, whoever wrote it.
+/// Every report ends with the disclaimer for whoever wrote it.
 fn assert_disclaimed(detail: &Value) {
+    let wrote_by_ai = !detail["report_source"].as_str().unwrap_or("").is_empty();
+    let wording = if wrote_by_ai {
+        DISCLAIMER
+    } else {
+        DISCLAIMER_NO_AI
+    };
     assert!(
-        report(detail).trim_end().ends_with(DISCLAIMER.trim()),
+        report(detail).trim_end().ends_with(wording.trim()),
         "{}",
         report(detail)
     );

@@ -132,6 +132,46 @@ public sealed class LookTests
     }
 
     [Fact]
+    public void A_target_put_in_but_not_certain_keeps_its_chance_everywhere()
+    {
+        var outcome = new GoalOutcome { TargetInr = 1000000, StartValueInr = 1000000, ProbabilityOfTarget = 0.75 };
+        Assert.Equal("75%, needs no growth", outcome.Chance(0.75));
+        Assert.Equal("needs no growth", outcome.Chance(1));
+        var session = new SessionDetail
+        {
+            Status = "completed",
+            Backtest = new() { GoalOutcome = outcome },
+            Rates = new([]),
+            Scenarios = new([new("rates", 1, 1, null, null)], []),
+        };
+        var table = Results.Build(session, null).OfType<Table>().Single(t => t.Headers.Contains("Chance of the target"));
+        Assert.Equal("needs no growth", table.Rows[0][1]);
+        Assert.Contains("chance of the target needs no growth", Results.Export(session), StringComparison.Ordinal);
+        var plan = new Plan { NeedsNoGrowth = true, StartChance = 1, Standing = new("on_track", 0.75, 2, "2026-01-01") };
+        Assert.Contains("75%, needs no growth", Plans.Summary(plan), StringComparison.Ordinal);
+        Assert.Contains(Plans.Build(plan).OfType<Facts>().First().Items, i => i.Value == "needs no growth");
+    }
+
+    [Fact]
+    public void A_portfolio_that_barely_moves_is_given_no_ratio()
+    {
+        var still = new PortfolioStats { VolatilityPct = 0.2, SharpeRatio = 30, SortinoRatio = 40 };
+        var blocks = Results.Build(new SessionDetail { Status = "completed", Backtest = new() { Portfolio = still } }, null);
+        var table = blocks.OfType<Table>().First(t => t.Rows.Any(r => r[0] == "Sharpe ratio"));
+        Assert.All(table.Rows.Where(r => r[0] is "Sharpe ratio" or "Sortino ratio"), r => Assert.Equal("n/a", r[1]));
+        Assert.Contains(blocks.OfType<Note>(), n => n.Text == AssetMetrics.FloorNote);
+    }
+
+    [Fact]
+    public void A_report_written_without_AI_does_not_say_AI_wrote_it()
+    {
+        Assert.Contains("AI-generated", Legal.For("Gemini"), StringComparison.Ordinal);
+        var session = new SessionDetail { Status = "completed" };
+        Assert.EndsWith(Legal.DisclaimerWithoutAi, Results.Export(session).TrimEnd(), StringComparison.Ordinal);
+        Assert.DoesNotContain("AI-generated", Results.Export(session), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_results_open_with_what_a_person_looks_for()
     {
         var session = new SessionDetail

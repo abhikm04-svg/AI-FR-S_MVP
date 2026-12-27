@@ -59,11 +59,12 @@ public partial class JourneyTests
             "the report appeared: " + app.ScreenText());
     }
 
-    private static void CopyHasTheDisclaimer(InstalledApp app)
+    /// <summary>A copied report ends with the wording for whoever wrote it: by default, no AI.</summary>
+    private static void CopyHasTheDisclaimer(InstalledApp app, string? disclaimer = null)
     {
         app.Press("CopyReport");
         app.Named("Report copied, with its disclaimer.");
-        Assert.EndsWith(Flat(Legal.Disclaimer), Flat(Clipboard()), StringComparison.Ordinal);
+        Assert.EndsWith(Flat(disclaimer ?? Legal.DisclaimerWithoutAi), Flat(Clipboard()), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -98,7 +99,7 @@ public partial class JourneyTests
 
         RunAnalysis(app);
         var report = Check(app, "results-without-ai");
-        Assert.Contains(Flat(Legal.Disclaimer), report, StringComparison.Ordinal);
+        Assert.Contains(Flat(Legal.DisclaimerWithoutAi), report, StringComparison.Ordinal);
         Assert.Contains("Illustrative portfolio", report, StringComparison.Ordinal);
         Assert.Contains("Highest-scoring in this screen", report, StringComparison.Ordinal);
         // One fund's house publishes its file to be downloaded; the other's is unknown.
@@ -124,7 +125,7 @@ public partial class JourneyTests
         var written = Check(app, "results-with-ai");
         Assert.Contains("The target mix fits the goal.", written, StringComparison.Ordinal);
         Assert.Contains(Flat(Legal.Disclaimer), written, StringComparison.Ordinal);
-        CopyHasTheDisclaimer(app);
+        CopyHasTheDisclaimer(app, Legal.Disclaimer);
 
         app.Press("Nav-history");
         app.Named("Past runs");
@@ -228,7 +229,7 @@ public partial class JourneyTests
         foreach (var expected in new[]
         {
             "Money put in", "a month, rising 10% a year", "Target ₹50,00,000.", "In half of the simulations",
-            "Monthly", "₹10,000", Flat(Legal.Disclaimer),
+            "Monthly", "₹10,000", Flat(Legal.DisclaimerWithoutAi),
         })
         {
             // The whole screen in the message: CI is the only place this runs.
@@ -262,7 +263,7 @@ public partial class JourneyTests
         {
             "Target: ₹14,80,244 in 10 years is ₹10,00,000 in today's rupees", "in today's rupees · median",
             "Interest and inflation rates", "RBI repo rate", "After inflation of", "Inflation 1 point higher",
-            Flat(Legal.Disclaimer),
+            Flat(Legal.DisclaimerWithoutAi),
         })
         {
             // The whole screen in the message: CI is the only place this runs.
@@ -297,7 +298,7 @@ public partial class JourneyTests
         Submit(again);
 
         var text = Check(again, "results-offline");
-        foreach (var expected in new[] { "Interest and inflation rates", "Typed by you", Flat(Legal.Disclaimer) })
+        foreach (var expected in new[] { "Interest and inflation rates", "Typed by you", Flat(Legal.DisclaimerWithoutAi) })
         {
             Assert.True(text.Contains(expected, StringComparison.Ordinal), $"No '{expected}' in: {text}");
         }
@@ -325,7 +326,7 @@ public partial class JourneyTests
         {
             "After tax and costs, if everything is sold at the end", "Chance of reaching, before → after",
             "What yearly rebalancing costs", "Income tax slab used: 20%, as you chose.",
-            "Rules for tax year 2026-27", Flat(Legal.Disclaimer),
+            "Rules for tax year 2026-27", Flat(Legal.DisclaimerWithoutAi),
         })
         {
             // The whole screen in the message: CI is the only place this runs.
@@ -367,7 +368,7 @@ public partial class JourneyTests
         foreach (var expected in new[]
         {
             "What if?", "Starting amount: ₹", "Risk level: Ultra Conservative",
-            "keeps three quarters of the equity for each level down", Flat(Legal.Disclaimer),
+            "keeps three quarters of the equity for each level down", Flat(Legal.DisclaimerWithoutAi),
         })
         {
             // The whole screen in the message: CI is the only place this runs.

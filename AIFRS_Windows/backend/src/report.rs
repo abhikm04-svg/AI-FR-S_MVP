@@ -17,6 +17,8 @@ use std::sync::LazyLock;
 
 /// The same file the installer, the app and the README show.
 pub const DISCLAIMER: &str = include_str!("../../legal/DISCLAIMER.txt");
+/// The same statements, for a report that no AI wrote.
+pub const DISCLAIMER_NO_AI: &str = include_str!("../../legal/DISCLAIMER_NO_AI.txt");
 pub const SHORT_NOTICE: &str = include_str!("../../legal/SHORT_NOTICE.txt");
 
 const TOP_SCREENED_IN_PROMPT: usize = 5;
@@ -135,7 +137,7 @@ pub fn fact_sheet(facts: &Facts) -> Value {
     if let Some(real) = facts.after_inflation {
         sheet["backtest_after_inflation"] = json!(real);
     }
-    drop_meaningless_ratios(&mut sheet["highest_scoring_in_screen"]);
+    drop_meaningless_ratios(&mut sheet);
     format_figures(&mut sheet);
     if facts
         .backtest
@@ -144,9 +146,9 @@ pub fn fact_sheet(facts: &Facts) -> Value {
         .is_some_and(GoalOutcome::needs_no_growth)
     {
         let outcome = &mut sheet["backtest"]["goal_outcome"];
-        outcome["probability_of_target"] = json!(NEEDS_NO_GROWTH);
-        if let Some(after) = outcome.get_mut("after_tax").and_then(Value::as_object_mut) {
-            after.remove("probability_of_target");
+        note_no_growth(outcome);
+        if let Some(after) = outcome.get_mut("after_tax") {
+            note_no_growth(after);
         }
     }
     sheet
@@ -158,19 +160,43 @@ const NEEDS_NO_GROWTH: &str = "needs no growth: the target is no more than the m
 const RATIO_FLOOR_PCT: f64 = 1.0;
 
 /// The model is not given a ratio that the screen itself shows as "n/a".
-fn drop_meaningless_ratios(rows: &mut Value) {
-    for row in rows.as_array_mut().into_iter().flatten() {
-        let below = |name: &str| row[name].as_f64().is_some_and(|v| v < RATIO_FLOOR_PCT);
-        let (lately, history) = (below("volatility_pct"), below("vol_hist_pct"));
-        for (name, still) in [
-            ("sharpe_ratio", lately),
-            ("sharpe_hist", history),
-            ("sortino_ratio", history),
-        ] {
-            if still && let Some(map) = row.as_object_mut() {
-                map.remove(name);
+fn drop_meaningless_ratios(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            let below = |v: &Value| v.as_f64().is_some_and(|v| v < RATIO_FLOOR_PCT);
+            let lately = map.get("volatility_pct").is_some_and(below);
+            let history = map.get("vol_hist_pct").map_or(lately, below);
+            for (name, still) in [
+                ("sharpe_ratio", lately),
+                ("sharpe_hist", history),
+                ("sortino_ratio", history),
+            ] {
+                if still {
+                    map.remove(name);
+                }
             }
+            map.values_mut().for_each(drop_meaningless_ratios);
         }
+        Value::Array(items) => items.iter_mut().for_each(drop_meaningless_ratios),
+        _ => {}
+    }
+}
+
+/// A target no larger than the money put in: certain ones need no growth, the
+/// others keep their chance, as money can be lost.
+fn chance_words(chance: &str) -> String {
+    if chance == "100%" {
+        NEEDS_NO_GROWTH.to_string()
+    } else {
+        format!("{chance}, although the target {NEEDS_NO_GROWTH}")
+    }
+}
+
+fn note_no_growth(outcome: &mut Value) {
+    if let Some(chance) = outcome.get_mut("probability_of_target")
+        && let Some(written) = chance.as_str().map(chance_words)
+    {
+        *chance = json!(written);
     }
 }
 
@@ -296,11 +322,10 @@ pub fn plain(facts: &Facts, notice: &str) -> String {
     if let Some(outcome) = &backtest.goal_outcome
         && let Some(probability) = outcome.probability_of_target
     {
-        let chance = if outcome.needs_no_growth() {
-            NEEDS_NO_GROWTH.to_string()
-        } else {
-            format!("{:.0}%", probability * 100.0)
-        };
+        let mut chance = format!("{:.0}%", probability * 100.0);
+        if outcome.needs_no_growth() {
+            chance = chance_words(&chance);
+        }
         lines.push(format!(
             "Simulated chance of reaching the goal ({}): {chance}.",
             outcome.target_description,
@@ -355,9 +380,7 @@ pub fn plain(facts: &Facts, notice: &str) -> String {
                 rupees(after.poor.after_inr),
                 rupees(after.good.after_inr),
             ));
-            if let Some(chance) = after.probability_of_target
-                && !outcome.needs_no_growth()
-            {
+            if let Some(chance) = after.probability_of_target {
                 lines.push(format!(
                     "Simulated chance of reaching the target after tax and costs: {:.0}%.",
                     chance * 100.0
@@ -411,7 +434,7 @@ pub fn plain(facts: &Facts, notice: &str) -> String {
             .chain(&backtest.limitations)
             .map(|w| format!("- {w}")),
     );
-    with_disclaimer(&lines.join("\n"))
+    signed(&lines.join("\n"), DISCLAIMER_NO_AI)
 }
 
 static ADVICE: LazyLock<Regex> = LazyLock::new(|| {
@@ -508,11 +531,15 @@ pub fn without_disclaimer(text: &str) -> String {
 
 /// Removes any disclaimer the text carries and appends ours.
 pub fn with_disclaimer(text: &str) -> String {
+    signed(text, DISCLAIMER)
+}
+
+fn signed(text: &str, disclaimer: &str) -> String {
     let body = without_disclaimer(text);
     let body = body.trim_end().trim_end_matches("---").trim_end();
     format!(
         "{body}\n\n---\n\n{DISCLAIMER_HEADING}\n{}\n",
-        DISCLAIMER.trim()
+        disclaimer.trim()
     )
 }
 
@@ -592,6 +619,28 @@ mod tests {
         let mut rows = json!([{"volatility_pct": 0.0, "vol_hist_pct": 0.2, "sharpe_ratio": 3487.2, "sharpe_hist": 900.0, "sortino_ratio": 5000.0}]);
         drop_meaningless_ratios(&mut rows);
         assert_eq!(rows, json!([{"volatility_pct": 0.0, "vol_hist_pct": 0.2}]));
+        // The whole portfolio's figures too.
+        let mut whole = json!({"portfolio": {"volatility_pct": 0.2, "sharpe_ratio": 30.0, "sortino_ratio": 40.0}, "benchmark": {"volatility_pct": 12.0, "sharpe_ratio": 0.5}});
+        drop_meaningless_ratios(&mut whole);
+        assert_eq!(
+            whole,
+            json!({"portfolio": {"volatility_pct": 0.2}, "benchmark": {"volatility_pct": 12.0, "sharpe_ratio": 0.5}})
+        );
+    }
+
+    #[test]
+    fn a_chance_below_certain_keeps_its_number() {
+        assert_eq!(chance_words("100%"), NEEDS_NO_GROWTH);
+        assert!(chance_words("75%").starts_with("75%, "));
+    }
+
+    #[test]
+    fn both_disclaimers_make_the_same_statements() {
+        let rest =
+            |text: &str| text[text.find("It is not investment advice").unwrap()..].to_string();
+        assert_eq!(rest(DISCLAIMER), rest(DISCLAIMER_NO_AI));
+        assert!(DISCLAIMER.starts_with("This is an AI-generated overview"));
+        assert!(!DISCLAIMER_NO_AI.contains("AI-generated"));
     }
 
     #[test]

@@ -115,7 +115,16 @@ public sealed record GoalOutcome
     public bool NeedsNoGrowth => TargetInr is { } target && (InvestedInr ?? StartValueInr) is { } putIn && target <= putIn;
 
     /// <summary>A chance of reaching the target, as it is shown.</summary>
-    public string Chance(double? chance) => NeedsNoGrowth ? NoGrowthNeeded : Format.FractionPct(chance);
+    public string Chance(double? chance) => Chance(chance, NeedsNoGrowth);
+
+    /// <summary>A certain one needs no growth; any other keeps its number, as money can be lost.</summary>
+    public static string Chance(double? chance, bool needsNoGrowth)
+    {
+        var written = Format.FractionPct(chance);
+        return !needsNoGrowth || chance is null ? written
+            : written == "100%" ? NoGrowthNeeded
+            : $"{written}, {NoGrowthNeeded}";
+    }
 
     public double HorizonYears { get; init; }
     public string TargetDescription { get; init; } = "";
