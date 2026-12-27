@@ -1127,3 +1127,179 @@ async fn what_if_answers_from_the_finished_analysis() {
     assert!(more["goal_outcome"]["after_tax"].is_null());
     assert!(more["notes"].to_string().contains("cannot be recomputed"));
 }
+
+#[tokio::test]
+async fn a_saved_plan_is_checked_against_later_values() {
+    let w = world().await;
+    w.ingest().await;
+    let mut wanted = request();
+    wanted["target_amount"] = json!(1_150_000);
+    wanted["monthly_sip"] = json!(5_000);
+    let detail = w.analyse(wanted).await;
+    let session = detail["id"].as_str().unwrap();
+    let outcome = &detail["backtest"]["goal_outcome"];
+    let chance = outcome["probability_of_target"].as_f64().unwrap();
+    // Neither end of the scale, so that both sides of the rule can be reached.
+    assert!((0.06..0.94).contains(&chance), "{chance}");
+    let today = jiff::Zoned::now().date().to_string();
+
+    let new = json!({"session_id": session, "name": " A home "});
+    let id = w.post("/api/plans", new.clone()).await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let path = format!("/api/plans/{id}");
+    let plan = w.get(&path).await;
+    assert_eq!(plan["name"], "A home");
+    assert_eq!(plan["start"], json!(today));
+    assert_eq!(plan["start_chance"], json!(chance));
+    assert_eq!(plan["target_inr"], outcome["target_inr"]);
+    assert_eq!(plan["standing"], Value::Null);
+    assert!(plan["rule"].as_str().unwrap().contains("5 percentage"));
+    // The range saved for the last month is the report's own.
+    let range = plan["range"].as_array().unwrap();
+    assert_eq!(range.len(), 60);
+    for (month, report) in [
+        ("poor", "p10_inr"),
+        ("typical", "p50_inr"),
+        ("good", "p90_inr"),
+    ] {
+        let apart = range[59][month].as_f64().unwrap() - outcome[report].as_f64().unwrap();
+        assert!(apart.abs() <= 0.02, "{month}: {apart}");
+    }
+
+    // The capital and the first month's amount, on the first day: the chance it
+    // began with.
+    let entries = format!("{path}/entries");
+    let entry =
+        |value: f64, invested: f64| json!({"date": today, "value": value, "invested": invested});
+    let first = w.post(&entries, entry(505_000.0, 505_000.0)).await;
+    assert_eq!(first["standing"]["status"], "on_track");
+    assert_eq!(first["standing"]["chance"], json!(chance));
+    assert_eq!(first["standing"]["years_left"], json!(5.0));
+    // A second entry the same day is the one judged.
+    let second = w.post(&entries, entry(5_000_000.0, 500_000.0)).await;
+    assert_eq!(second["entries"].as_array().unwrap().len(), 2);
+    assert_eq!(second["standing"]["status"], "ahead");
+    let later = second["entries"][1]["id"].as_i64().unwrap();
+    // Correct it, then delete it.
+    let (status, corrected) = w
+        .call(
+            Method::PUT,
+            &format!("{entries}/{later}"),
+            Some(entry(0.0, 500_000.0)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{corrected}");
+    assert_eq!(corrected["standing"]["status"], "behind");
+    let (status, left) = w
+        .call(Method::DELETE, &format!("{entries}/{later}"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(left["standing"]["status"], "on_track");
+
+    for bad in [
+        json!({"date": "2000-01-01", "value": 1, "invested": 1}),
+        json!({"date": "2999-01-01", "value": 1, "invested": 1}),
+        json!({"date": today, "value": -1, "invested": 1}),
+        json!({"date": today, "value": 1, "invested": 2e11}),
+        json!({"date": today, "value": 1}),
+        json!({"date": "soon", "value": 1, "invested": 1}),
+    ] {
+        let (status, body) = w.call(Method::POST, &entries, Some(bad.clone())).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}: {body}");
+    }
+    for name in ["  ", &"x".repeat(81)] {
+        let body = json!({"session_id": session, "name": name});
+        let (status, _) = w.call(Method::POST, "/api/plans", Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{name}");
+    }
+
+    // The plan outlives the app.
+    let again = serve(&w.folder, &w.stand_in).await;
+    let restarted = World {
+        fake: w.fake.clone(),
+        stand_in: w.stand_in.clone(),
+        base: again,
+        // What its drop removes: not the folder both share.
+        folder: w.folder.join("none"),
+        client: reqwest::Client::new(),
+    };
+    assert_eq!(restarted.get(&path).await["entries"], left["entries"]);
+
+    // Nothing is due yet; an old plan is, unless reminders are off.
+    let listed = w.get("/api/plans").await;
+    assert_eq!(listed["reminders"], true);
+    assert_eq!(listed["plans"][0]["due"], false);
+    assert_eq!(listed["plans"][0]["last_entry"], json!(today));
+    let db = rusqlite::Connection::open(w.folder.join("aifrs.sqlite")).unwrap();
+    db.execute("DELETE FROM plan_entries", []).unwrap();
+    db.execute(
+        "UPDATE plans SET data = json_set(data, '$.start_day', json_extract(data, '$.start_day') - 400)",
+        [],
+    )
+    .unwrap();
+    assert_eq!(w.get("/api/plans").await["plans"][0]["due"], true);
+    let (status, _) = w
+        .call(
+            Method::PUT,
+            "/api/plan-reminders",
+            Some(json!({"on": false})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let listed = w.get("/api/plans").await;
+    assert_eq!(
+        (&listed["reminders"], &listed["plans"][0]["due"]),
+        (&json!(false), &json!(false))
+    );
+
+    // Another person sees none of it.
+    let other = "user-two-0002";
+    for (method, path, body) in [
+        (Method::GET, path.clone(), None),
+        (Method::DELETE, path.clone(), None),
+        (Method::POST, entries.clone(), Some(entry(1.0, 1.0))),
+        (Method::DELETE, format!("{entries}/1"), None),
+        (Method::POST, "/api/plans".into(), Some(new.clone())),
+    ] {
+        let (status, _) = w.call_as(other, method.clone(), &path, body).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}");
+    }
+    let (_, theirs) = w.call_as(other, Method::GET, "/api/plans", None).await;
+    assert_eq!(theirs["plans"], json!([]));
+
+    // The plan runs for the months the report simulated, not the rounded years.
+    let mut uneven = request();
+    uneven["horizon_years"] = json!(1.0417);
+    uneven["target_amount"] = json!(520_000);
+    let uneven = w.analyse(uneven).await;
+    assert_eq!(
+        uneven["backtest"]["goal_outcome"]["horizon_years"],
+        json!(1.04)
+    );
+    let body = json!({"session_id": uneven["id"], "name": "Uneven"});
+    let short = w.post("/api/plans", body).await;
+    let short = format!("/api/plans/{}", short["id"].as_str().unwrap());
+    assert_eq!(w.get(&short).await["range"].as_array().unwrap().len(), 13);
+    let (status, _) = w.call(Method::DELETE, &short, None).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // An analysis with no target cannot be a plan, nor can one not yet run.
+    let mut aimless = request();
+    aimless["capital"] = json!(null);
+    let aimless = w.analyse(aimless).await;
+    let body = json!({"session_id": aimless["id"], "name": "No target"});
+    let (status, why) = w.call(Method::POST, "/api/plans", Some(body)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{why}");
+    let waiting = w.post("/api/sessions", request()).await;
+    let body = json!({"session_id": waiting["id"], "name": "Too soon"});
+    let (status, _) = w.call(Method::POST, "/api/plans", Some(body)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    let (status, _) = w.call(Method::DELETE, &path, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(w.get("/api/plans").await["plans"], json!([]));
+    let (status, _) = w.call(Method::GET, &path, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

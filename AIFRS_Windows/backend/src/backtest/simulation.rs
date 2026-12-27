@@ -61,7 +61,7 @@ struct Paths {
     monthly: Vec<f64>,
 }
 
-fn months_of(years: f64) -> usize {
+pub fn months_of(years: f64) -> usize {
     ((years.min(MAX_HORIZON_YEARS) * 12.0).round_ties_even() as usize).max(1)
 }
 
@@ -131,6 +131,84 @@ fn summarise(mut values: Vec<f64>, put_in: f64, target: Option<f64>) -> Simulati
         p90_multiple: num::percentile_of_sorted(&values, 90.0) / put_in,
         probability_of_loss,
         probability_of_target,
+    }
+}
+
+/// Monthly amounts already agreed and returns already in hand: what a saved plan
+/// is measured with.
+pub struct PlanPaths<'a> {
+    pub history: &'a [f64],
+    pub ceiling_pct: f64,
+    pub monthly_sip: f64,
+    pub step_up_pct: f64,
+    pub seed_text: &'a str,
+}
+
+impl PlanPaths<'_> {
+    fn returns(&self) -> Option<Vec<f64>> {
+        (self.history.len() >= MIN_MONTHLY_RETURNS)
+            .then(|| cap_annual_return(self.history, self.ceiling_pct))
+    }
+
+    /// Walks every future for `months`, starting `elapsed` months into the plan
+    /// with `value` rupees, and shows the values after each month. `paid_in`
+    /// says the first month's instalment is already part of `value`.
+    fn follow(
+        &self,
+        value: f64,
+        elapsed: usize,
+        months: usize,
+        paid_in: bool,
+        mut each: impl FnMut(usize, &[f64]),
+    ) -> Option<()> {
+        let returns = self.returns()?;
+        let mut values = vec![value; DEFAULT_PATHS];
+        let seed = seed_from(self.seed_text);
+        walk(
+            returns.len(),
+            months,
+            DEFAULT_PATHS,
+            seed,
+            |month, index| {
+                let paid = if paid_in && month == 0 {
+                    0.0
+                } else {
+                    self.monthly_sip * instalment(elapsed + month, self.step_up_pct)
+                };
+                for (value, &i) in values.iter_mut().zip(index) {
+                    *value = (*value + paid) * (1.0 + returns[i]);
+                }
+                each(month, &values);
+            },
+        );
+        Some(())
+    }
+
+    /// The poor, typical and good value at the end of each month of a plan that
+    /// starts with `capital`.
+    pub fn ranges(&self, capital: f64, months: usize) -> Option<Vec<[f64; 3]>> {
+        let mut ranges = Vec::with_capacity(months);
+        self.follow(capital, 0, months, false, |_, values| {
+            let mut sorted = values.to_vec();
+            sorted.sort_by(f64::total_cmp);
+            ranges.push(
+                [10.0, 50.0, 90.0].map(|q| num::round(num::percentile_of_sorted(&sorted, q), 2)),
+            );
+        })?;
+        Some(ranges)
+    }
+
+    /// The share of futures that end at `target` or more, from `value` rupees
+    /// `elapsed` months in, with `months` still to go, the running one counted.
+    /// The value includes this month's instalment, which is not added again.
+    pub fn chance(&self, value: f64, elapsed: usize, months: usize, target: f64) -> Option<f64> {
+        let mut reached = 0;
+        self.follow(value, elapsed, months, true, |month, values| {
+            if month + 1 == months {
+                reached = values.iter().filter(|v| **v >= target).count();
+            }
+        })?;
+        Some(num::round(reached as f64 / DEFAULT_PATHS as f64, 3))
     }
 }
 

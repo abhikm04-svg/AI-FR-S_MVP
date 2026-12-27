@@ -398,6 +398,58 @@ public class JourneyTests
     }
 
     [Fact]
+    public void APlanKeepsItsCheckInsWhenTheAppIsReopened()
+    {
+        using var fakes = new FakeServices(Fakes);
+        IsolatedData.Fresh(fakes.Address);
+        using (var app = InstalledApp.Launch())
+        {
+            app.Press("Acknowledge");
+            app.WaitForText("BackendStatus", "is running");
+            app.Press("Nav-plans");
+            app.Find("NoPlans");
+
+            app.Press("Nav-profile");
+            app.Find("Capital").AsTextBox().Text = "500000";
+            app.Find("TargetAmount").AsTextBox().Text = "900000";
+            Submit(app);
+            app.Find("PlanName").AsTextBox().Text = "A home";
+            app.Press("SavePlan");
+            app.WaitForText("PlanSummary", "Enter what your investments are worth");
+
+            foreach (var worth in new[] { "500000", "520000" })
+            {
+                var before = app.Find("PlanSummary").Name;
+                var entries = app.Window.FindAllDescendants(by => by.ByName("Correct")).Length;
+                app.Find("EntryValue").AsTextBox().Text = worth;
+                app.Find("EntryInvested").AsTextBox().Text = "500000";
+                app.Press("SaveEntry");
+                var added = Retry.WhileFalse(
+                    () => app.Window.FindAllDescendants(by => by.ByName("Correct")).Length > entries,
+                    TimeSpan.FromSeconds(30)).Success;
+                Assert.True(added, $"The entry of {worth} appeared after: {before}");
+            }
+
+            app.WaitForText("PlanSummary", "Chance of reaching the target");
+            var text = Check(app, "plan");
+            foreach (var expected in new[] { "A home", "₹5,20,000", "Your values against the plan's range", Flat(Legal.Disclaimer) })
+            {
+                Assert.True(text.Contains(expected, StringComparison.Ordinal), $"No '{expected}' in: {text}");
+            }
+
+            app.Window.Close();
+            Assert.True(Retry.WhileFalse(() => app.Application.HasExited, TimeSpan.FromSeconds(30)).Success);
+        }
+
+        using var again = InstalledApp.Launch();
+        again.WaitForText("BackendStatus", "is running");
+        again.Press("Nav-plans");
+        again.Press(again.Named("Open"));
+        again.WaitForText("PlanSummary", "Chance of reaching the target");
+        Assert.Contains("₹5,20,000", Check(again, "plan-reopened"), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void APageThatCannotLoadSaysSoAndOffersToTryAgain()
     {
         IsolatedData.Fresh(IsolatedData.Nowhere);

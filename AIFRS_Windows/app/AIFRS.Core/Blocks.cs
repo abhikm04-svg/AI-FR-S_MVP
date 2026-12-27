@@ -26,7 +26,10 @@ public sealed record Cards(IReadOnlyList<(string Title, string Big, string Small
 
 public sealed record Allocation(IReadOnlyList<(string Class, double Percent)> Parts) : Block;
 
-public sealed record LineChart(string Description, IReadOnlyList<(string Name, IReadOnlyList<PricePoint> Points)> Series) : Block;
+/// <param name="Dotted">A series whose every point is marked, so that even one shows.</param>
+public sealed record LineChart(
+    string Description, IReadOnlyList<(string Name, IReadOnlyList<PricePoint> Points)> Series,
+    string? Dotted = null) : Block;
 
 /// <summary>Where the price chart goes. It is filled in once the prices have arrived.</summary>
 public sealed record PriceSection(IReadOnlyList<Block> Blocks) : Block;

@@ -58,7 +58,21 @@ internal sealed partial class ResultsPage : UserControl
         // Above the closing disclaimer, which stays last.
         var sliders = Ui.Column(10);
         column.Children.Insert(column.Children.Count - 2, sliders);
-        await WhatIfPanel.Fill(sliders, _shell, _id);
+        if (session.Backtest?.GoalOutcome is { ProbabilityOfTarget: not null, TargetInr: not null })
+        {
+            var name = new TextBox { Header = "Name for this plan", Text = session.Goal, MaxLength = 80, Width = 320 }.Id("PlanName");
+            var save = Ui.Button("Save as a plan", "SavePlan", () => _shell.Do(async () =>
+            {
+                var plan = await _shell.Api.SavePlan(_id, name.Text);
+                _shell.Go(new PlanPage(_shell, plan));
+            }));
+            save.VerticalAlignment = VerticalAlignment.Bottom;
+            sliders.Children.Add(Ui.Row(8, name, save));
+        }
+
+        var whatIf = Ui.Column(10);
+        sliders.Children.Add(whatIf);
+        await WhatIfPanel.Fill(whatIf, _shell, _id);
         Dictionary<string, List<PricePoint>> history;
         try
         {

@@ -6,7 +6,7 @@ public sealed record Point(double X, double Y);
 
 public sealed record Tick(double Position, string Label);
 
-public sealed record Line(string Name, IReadOnlyList<Point> Points);
+public sealed record Line(string Name, IReadOnlyList<Point> Points, bool Dotted = false);
 
 /// <summary>A line chart laid out in a box of the given size; (0, 0) is the top left.</summary>
 public sealed record LineLayout(IReadOnlyList<Line> Lines, IReadOnlyList<Tick> Y, IReadOnlyList<Tick> X);
@@ -21,7 +21,8 @@ public static class Charts
     private const int Dates = 5;
 
     public static LineLayout Lines(
-        IReadOnlyList<(string Name, IReadOnlyList<PricePoint> Points)> series, double width, double height)
+        IReadOnlyList<(string Name, IReadOnlyList<PricePoint> Points)> series, double width, double height,
+        string? dotted = null)
     {
         var all = series.SelectMany(s => s.Points).ToList();
         if (all.Count == 0)
@@ -37,7 +38,7 @@ public static class Charts
 
         var lines = series
             .Where(s => s.Points.Count > 0)
-            .Select(s => new Line(s.Name, [.. s.Points.Select(p => new Point(X(p.Date), Y(p.Value)))]))
+            .Select(s => new Line(s.Name, [.. s.Points.Select(p => new Point(X(p.Date), Y(p.Value)))], s.Name == dotted))
             .ToList();
         var dates = Enumerable.Range(0, Dates)
             .Select(i => from + (to - from) * i / (Dates - 1))

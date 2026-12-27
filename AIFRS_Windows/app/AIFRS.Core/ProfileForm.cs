@@ -188,7 +188,7 @@ public sealed class ProfileForm
 
     private static int IndexOf(string risk) => RiskOptions.ToList().IndexOf(risk);
 
-    private static double? Number(string text) =>
+    internal static double? Number(string text) =>
         double.TryParse(
             text.Replace(",", "", StringComparison.Ordinal).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture,
             out var value) && double.IsFinite(value)

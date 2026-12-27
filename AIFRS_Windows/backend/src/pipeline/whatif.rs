@@ -118,6 +118,37 @@ impl Analysis<'_> {
         })
     }
 
+    /// The monthly returns the report's simulation used, the most they are
+    /// assumed to compound to, and what seeds its futures.
+    pub fn basis(&self) -> (Vec<f64>, f64, String) {
+        match self.saved {
+            Some(saved) => (
+                saved.returns.clone(),
+                saved.return_ceiling_pct,
+                saved.seed.clone(),
+            ),
+            None => (self.stored_returns(), self.stored_ceiling(), self.id.into()),
+        }
+    }
+
+    /// The stored curve is rounded month ends after the first day.
+    fn stored_returns(&self) -> Vec<f64> {
+        let points: Vec<f64> = self.backtest.curve.iter().map(|p| p.portfolio).collect();
+        points
+            .windows(2)
+            .skip(1)
+            .map(|w| w[1] / w[0] - 1.0)
+            .collect()
+    }
+
+    fn stored_ceiling(&self) -> f64 {
+        let total: f64 = self.positions.iter().map(|p| p.weight_pct).sum();
+        self.positions
+            .iter()
+            .map(|p| p.weight_pct / total * goals::long_run_return_pct(&p.asset_class))
+            .sum()
+    }
+
     pub fn start(&self) -> Start {
         Start {
             values: self.values(),
@@ -173,25 +204,16 @@ impl Analysis<'_> {
             }
             None => {
                 let mut mix = Mix::new();
-                let mut long_run = 0.0;
                 let total: f64 = self.positions.iter().map(|p| p.weight_pct).sum();
                 for p in self.positions {
                     let share = p.weight_pct / total;
                     *mix.entry(p.asset_class.clone()).or_insert(0.0) += 100.0 * share;
-                    long_run += share * goals::long_run_return_pct(&p.asset_class);
                 }
-                // The stored curve is rounded month ends after the first day.
-                let points: Vec<f64> = self.backtest.curve.iter().map(|p| p.portfolio).collect();
-                let returns = points
-                    .windows(2)
-                    .skip(1)
-                    .map(|w| w[1] / w[0] - 1.0)
-                    .collect();
                 notes.push(NOT_SAVED.into());
                 if prefs.tax.is_some() && !unchanged {
                     notes.push(NOT_SAVED_TAX.into());
                 }
-                (returns, long_run, None, mix)
+                (self.stored_returns(), self.stored_ceiling(), None, mix)
             }
         };
         if values.risk != self.risk() {

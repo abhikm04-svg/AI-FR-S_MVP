@@ -9,6 +9,8 @@ use crate::llm::{Llm, Provider};
 use crate::model::{Risk, TaxChoice, UserPrefs};
 use crate::pipeline::analyst::RISK_SLABS;
 use crate::pipeline::whatif;
+use crate::plans;
+use crate::series::today_local;
 use crate::server::{AppState, error};
 use crate::sessions::{RunState, Session};
 use crate::settings::{Settings, SettingsError};
@@ -80,6 +82,14 @@ pub fn routes() -> Router<AppState> {
             "/api/sessions/{id}/what-if",
             get(what_if_start).post(what_if),
         )
+        .route("/api/plans", post(save_plan).get(plan_list))
+        .route("/api/plans/{id}", get(plan).delete(delete_plan))
+        .route("/api/plans/{id}/entries", post(add_entry))
+        .route(
+            "/api/plans/{id}/entries/{entry}",
+            axum::routing::put(correct_entry).delete(delete_entry),
+        )
+        .route("/api/plan-reminders", axum::routing::put(plan_reminders))
         .route("/api/settings", get(settings).put(change_settings))
         .route("/api/settings/test", post(test_provider))
         .route("/api/settings/models", get(models))
@@ -113,6 +123,10 @@ impl From<SettingsError> for Refusal {
             SettingsError::Database(message) => DbError(message).into(),
         }
     }
+}
+
+fn no_plan() -> Refusal {
+    Refusal(StatusCode::NOT_FOUND, "Plan not found".into())
 }
 
 fn invalid(message: impl Into<String>) -> Refusal {
@@ -384,7 +398,7 @@ fn finished(session: &Session) -> Result<(UserPrefs, RunState), Refusal> {
     prefs.zip(run).ok_or_else(|| {
         Refusal(
             StatusCode::CONFLICT,
-            "Only a completed analysis can be asked \"what if?\".".into(),
+            "Only a completed analysis can be used for this.".into(),
         )
     })
 }
@@ -440,6 +454,132 @@ async fn what_if(
     .unwrap_or_else(|| Err("The question could not be answered.".into()))
     .map_err(|e| Refusal(StatusCode::UNPROCESSABLE_ENTITY, e))?;
     Ok(Json(json!(answer)).into_response())
+}
+
+#[derive(serde::Deserialize)]
+struct NewPlan {
+    session_id: String,
+    name: String,
+}
+
+#[derive(serde::Deserialize)]
+struct Reminders {
+    on: bool,
+}
+
+async fn save_plan(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    new: Result<Json<NewPlan>, JsonRejection>,
+) -> Reply {
+    let new = body(new)?;
+    let user = user(&headers)?;
+    let session = find(&state, &new.session_id, &user)?;
+    let (prefs, run) = finished(&session)?;
+    let made = session.created_at.parse::<jiff::Timestamp>().map_or_else(
+        |_| today_local(),
+        |at| at.to_zoned(jiff::tz::TimeZone::system()).date(),
+    );
+    let db = state.app.db.clone();
+    let saved = tokio::task::spawn_blocking(move || {
+        analysis(&session.id, &prefs, &run)
+            .map_or(Err(None), |a| plans::save(&db, &user, &new.name, &a, made))
+    })
+    .await
+    .unwrap_or(Err(None));
+    match saved {
+        Ok(id) => Ok(Json(json!({ "id": id })).into_response()),
+        Err(Some(why)) => Err(invalid(why)),
+        Err(None) => Err(DbError("the plan was not saved".into()).into()),
+    }
+}
+
+async fn plan_list(State(state): State<AppState>, headers: HeaderMap) -> Reply {
+    let plans = state.app.db.plans(&user(&headers)?, today_local())?;
+    Ok(Json(json!({ "plans": plans, "reminders": state.app.db.reminders()? })).into_response())
+}
+
+/// The plan as it now stands.
+async fn shown(state: &AppState, id: String, user: String) -> Reply {
+    let db = state.app.db.clone();
+    let plan = tokio::task::spawn_blocking(move || db.plan(&id, &user, today_local()))
+        .await
+        .map_err(|e| DbError(e.to_string()))??
+        .ok_or_else(no_plan)?;
+    Ok(Json(json!(plan)).into_response())
+}
+
+async fn plan(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<String>) -> Reply {
+    shown(&state, id, user(&headers)?).await
+}
+
+async fn delete_plan(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Reply {
+    if !state.app.db.delete_plan(&id, &user(&headers)?)? {
+        return Err(no_plan());
+    }
+    Ok(Json(json!({})).into_response())
+}
+
+async fn put_entry(
+    state: AppState,
+    headers: HeaderMap,
+    id: String,
+    entry: Option<i64>,
+    values: Result<Json<plans::Values>, JsonRejection>,
+) -> Reply {
+    let values = body(values)?;
+    let user = user(&headers)?;
+    state
+        .app
+        .db
+        .put_entry(&id, &user, entry, &values, today_local())?
+        .ok_or_else(no_plan)?
+        .map_err(invalid)?;
+    shown(&state, id, user).await
+}
+
+async fn add_entry(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    values: Result<Json<plans::Values>, JsonRejection>,
+) -> Reply {
+    put_entry(state, headers, id, None, values).await
+}
+
+async fn correct_entry(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((id, entry)): Path<(String, i64)>,
+    values: Result<Json<plans::Values>, JsonRejection>,
+) -> Reply {
+    put_entry(state, headers, id, Some(entry), values).await
+}
+
+async fn delete_entry(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((id, entry)): Path<(String, i64)>,
+) -> Reply {
+    let user = user(&headers)?;
+    if !state.app.db.delete_entry(&id, &user, entry)? {
+        return Err(no_plan());
+    }
+    shown(&state, id, user).await
+}
+
+async fn plan_reminders(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    wanted: Result<Json<Reminders>, JsonRejection>,
+) -> Reply {
+    user(&headers)?;
+    state.app.db.set_reminders(body(wanted)?.on)?;
+    Ok(Json(json!({})).into_response())
 }
 
 /// Which step a failed run stopped in. Each step leaves the status naming the

@@ -57,6 +57,19 @@ CREATE TABLE IF NOT EXISTS settings (
     name  TEXT PRIMARY KEY,
     value BLOB NOT NULL
 );
+CREATE TABLE IF NOT EXISTS plans (
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    data        TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS plan_entries (
+    id          INTEGER PRIMARY KEY,
+    plan_id     TEXT NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
+    day         INTEGER NOT NULL,
+    value       REAL NOT NULL CHECK (value >= 0),
+    invested    REAL NOT NULL CHECK (invested >= 0)
+);
 CREATE UNIQUE INDEX IF NOT EXISTS one_running_ingestion
     ON ingestion_runs (status) WHERE status = 'running';
 ";

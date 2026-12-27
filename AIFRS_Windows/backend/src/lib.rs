@@ -12,6 +12,7 @@ pub mod market;
 pub mod model;
 pub mod num;
 pub mod pipeline;
+pub mod plans;
 pub mod probe;
 pub mod report;
 pub mod secrets;

@@ -40,6 +40,25 @@ public sealed class ApiClient
     public Task<WhatIfAnswer> WhatIf(string id, WhatIfValues values) =>
         Send<WhatIfAnswer>(HttpMethod.Post, $"api/sessions/{id}/what-if", values);
 
+    public Task<PlanList> Plans() => Send<PlanList>(HttpMethod.Get, "api/plans");
+
+    public async Task<string> SavePlan(string session, string name) =>
+        (await Send<JsonElement>(HttpMethod.Post, "api/plans", new { session_id = session, name })).GetProperty("id").GetString()!;
+
+    public Task<Plan> Plan(string id) => Send<Plan>(HttpMethod.Get, $"api/plans/{id}");
+
+    public Task DeletePlan(string id) => Send<JsonElement>(HttpMethod.Delete, $"api/plans/{id}");
+
+    /// <summary>Adds an entry, or corrects the one given.</summary>
+    public Task<Plan> PutEntry(string plan, long? entry, EntryValues values) => entry is { } id
+        ? Send<Plan>(HttpMethod.Put, $"api/plans/{plan}/entries/{id}", values)
+        : Send<Plan>(HttpMethod.Post, $"api/plans/{plan}/entries", values);
+
+    public Task<Plan> DeleteEntry(string plan, long entry) =>
+        Send<Plan>(HttpMethod.Delete, $"api/plans/{plan}/entries/{entry}");
+
+    public Task SetReminders(bool on) => Send<JsonElement>(HttpMethod.Put, "api/plan-reminders", new { on });
+
     public Task<SettingsInfo> Settings() => Send<SettingsInfo>(HttpMethod.Get, "api/settings");
 
     /// <param name="provider">The provider for reports, empty for none, or null to leave it.</param>

@@ -34,8 +34,8 @@ worked examples and closed-form results, and a run that uses none of the new inp
 | 1 Monthly SIPs with a yearly step-up, and the monthly amount needed for a target | **done** (merged 27 Dec 2026, CI on develop green) |
 | 2 Inflation-adjusted goals | **done** (merged 27 Dec 2026, CI on develop green) |
 | 3 Tax, exit loads and trading costs | **done** (merged 27 Dec 2026) |
-| 4 "What if" sliders | in review |
-| 5 Goal check-ins | not started |
+| 4 "What if" sliders | **done** (merged 27 Dec 2026) |
+| 5 Goal check-ins | in review |
 | 6 Fund overlap | not started: needs a holdings source that is reliable, free and allowed |
 | 7 Import your own portfolio from a CAS statement | not started (added 27 Dec 2026; details in the plan doc) |
 
@@ -164,7 +164,7 @@ holdings. **4.3** turn a what-if into a full analysis; the original report is ne
 - [x] 4.e Sliders with keyboard and screen-reader support; overtaken answers dropped
 - [x] 4.f Inflation, tax and costs applied as in the report
 - [x] 4.g Equality with the report, more money never lowering the chance, slider limits, response time
-- [ ] 4.h Every slider moved in the installed app (ticked when CI has passed)
+- [x] 4.h Every slider moved in the installed app
 
 **A rule this phase had to decide.** The plan says a risk level changes the equity, debt and gold shares
 "within the goal's limits", but in this engine (as in the web app) the risk level only limits which
@@ -178,6 +178,34 @@ with eight holdings in an optimised build.
 
 Analyses made before this phase have no saved returns: their other sliders use the rounded curve stored
 with the report (close, not exact), and after-tax figures are not recomputed for them.
+
+### Phase 5: goal check-ins
+
+Stories: **5.1** save a finished analysis as a named plan that stays after a restart and an update. **5.2**
+record what the investments are worth (date, value, amount put in), and correct or delete an entry. **5.3**
+see ahead, on track or behind, the chance from today, and the rule. **5.4** progress against the plan's
+poor-to-good range, as a chart and as text. **5.5** a reminder on opening six months after the last entry,
+which can be turned off.
+
+- [x] 5.a Tables for plans and entries, added to existing databases without touching their data
+- [x] 5.b The plan's expected range saved for each month
+- [x] 5.c The chance recalculated from a value, the months left and the plan's monthly amount
+- [x] 5.d The on-track rule as one tested function
+- [x] 5.e Plans list, entry form, progress chart and reminder
+- [x] 5.f Wording checked against the no-advice rule; disclaimer shown
+- [x] 5.g Each side of the rule, a passed goal date, several entries on one day, upgrade from the old database
+- [ ] 5.h Save a plan, add two check-ins and reopen the installed app (ticked when CI has passed)
+
+**The rule.** On track when the chance from the latest value is within 5 percentage points of the chance the
+plan started with (decision 5); ahead above that, behind below it. The plan is silent on "ahead", so it
+mirrors "behind". After the goal date it only says whether the value reaches the target.
+
+Choices made here: the "current monthly amount" is the plan's own, stepped up on the plan's anniversaries
+(months are counted whole); a plan needs a target and money invested; chances and ranges are before tax and
+costs, because an entry says nothing about purchase dates; the plan's range ends exactly on the report's
+poor, typical and good figures; an entry cannot be dated before the analysis or after today. An entered
+value is taken to include that month's investment, so it is not added again (the screen says so); the running
+month's growth is still counted in full. A goal date passed with no entry since says so.
 
 ### How monthly investing is computed
 
@@ -249,6 +277,10 @@ per installation), kept for parity: another id's session reads as 404.
 | `GET /api/sessions` | Newest first |
 | `GET /api/sessions/{id}` | As the Python detail response |
 | `GET /api/sessions/{id}/price-history` | Weekly, rebased to 100; 502 if the source fails |
+| `GET`, `POST /api/plans` | Saved plans and whether reminders are on; save a finished analysis as one |
+| `GET`, `DELETE /api/plans/{id}` | Standing, monthly range and entries |
+| `POST /api/plans/{id}/entries`, `PUT`, `DELETE .../{entry}` | What the investments were worth |
+| `PUT /api/plan-reminders` | Turn check-in reminders on or off |
 | `GET /api/sessions/{id}/stream` | Server-sent `status` events, max 5 open streams |
 | `GET /api/settings` | Provider, and per provider: model, base URL, `has_key` |
 | `PUT /api/settings` | Choose provider, model, base URL; set or clear a key |
