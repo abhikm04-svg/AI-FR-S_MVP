@@ -732,6 +732,11 @@ The live probe of the data sources now gates like every other job.
 
 ## Needs the user
 
+- **GitHub Actions is not starting jobs** (seen 27 December 2026): "recent account payments have failed
+  or your spending limit needs to be increased". Fix under GitHub Settings, Billing and plans. Until
+  then no pull request can be merged, because every check must be green. Work goes on, checked on
+  Linux only. On `develop` at the #24 merge, `test (rust)` also failed once: the what-if speed check took
+  943 ms against its 500 ms limit (250 to 370 ms in earlier runs). The limit is unchanged; re-run that job.
 - **Try your own statement** in the installed app (phase 7). Only invented statements have been read. Do not
   put a real statement in the repository, a pull request or a chat.
 - **Try a fund house's file** you download yourself (phase 6). Apart from PPFAS's and Tata's, no house's real
