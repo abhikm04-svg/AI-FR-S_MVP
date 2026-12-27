@@ -22,7 +22,7 @@ pub const TARGET_UNTIL: &str = "31 March 2031";
 /// long-run assumption.
 const YIELD_YEARS: f64 = 10.0;
 /// Years over which inflation is assumed to reach the target.
-const EASING_YEARS: f64 = 2.0;
+const EASING_YEARS: f64 = 3.0;
 const SETTING: &str = "rates";
 /// What was last learnt about inflation.
 const FETCHED: &str = "rates_cpi";
@@ -59,9 +59,18 @@ fn expected(today: Date) -> Date {
     }
 }
 
-/// Asks for newer inflation when a month should be out that is not held: at most
-/// every few days, and not for a month after being turned away.
-pub async fn refresh(db: &Db, endpoints: &Endpoints, today: Date) {
+fn keep_fetched(db: &Db, held: &Fetched) {
+    let bytes = serde_json::to_vec(held).expect("plain values");
+    if let Err(error) = db.set_setting(FETCHED, &bytes) {
+        eprintln!("rates: inflation was not kept: {error}");
+    }
+}
+
+/// Takes the turn to ask, if it is time to: marked before asking, so that
+/// calls made meanwhile do not ask too.
+fn claim(db: &Db, today: Date) -> Option<Fetched> {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
     let mut held = fetched(db);
     let newest = held
         .found
@@ -73,9 +82,19 @@ pub async fn refresh(db: &Db, endpoints: &Endpoints, today: Date) {
         LOOK_AGAIN_DAYS
     };
     if newest >= expected(today) || held.checked.is_some_and(|d| days_between(d, today) < wait) {
-        return;
+        return None;
     }
     held.checked = Some(today);
+    keep_fetched(db, &held);
+    Some(held)
+}
+
+/// Asks for newer inflation when a month should be out that is not held: at most
+/// every few days, and not for a month after being turned away.
+pub async fn refresh(db: &Db, endpoints: &Endpoints, today: Date) {
+    let Some(mut held) = claim(db, today) else {
+        return;
+    };
     let answer = mospi::latest(endpoints).await;
     held.refused = answer == Err(mospi::Failure::Refused);
     held.failed = answer.is_err();
@@ -83,15 +102,15 @@ pub async fn refresh(db: &Db, endpoints: &Endpoints, today: Date) {
         let (low, high) = Kind::Inflation.bounds();
         // An impossible figure, or one from the future, is not kept.
         if (low..=high).contains(&value) && day <= today {
-            held.found = Some((day, value));
+            // An older month than the one held never replaces it.
+            if held.found.is_none_or(|(had, _)| day >= had) {
+                held.found = Some((day, value));
+            }
         } else {
             held.failed = true;
         }
     }
-    let bytes = serde_json::to_vec(&held).expect("plain values");
-    if let Err(error) = db.set_setting(FETCHED, &bytes) {
-        eprintln!("rates: inflation was not kept: {error}");
-    }
+    keep_fetched(db, &held);
 }
 
 /// One April-to-March year: `(year it starts in, 91-day Treasury bill yield %,
@@ -264,7 +283,11 @@ pub fn current(db: &Db, today: Date) -> Rates {
                 source: source.into(),
                 typed: own.is_some(),
                 old: days_between(as_of, today) > OLD_DAYS,
-                not_updated: kind == Kind::Inflation && own.is_none() && cpi.failed,
+                // Said only while a month that should be out is still missing.
+                not_updated: kind == Kind::Inflation
+                    && own.is_none()
+                    && cpi.failed
+                    && as_of < expected(today),
             }
         })
         .collect();
@@ -386,10 +409,11 @@ mod tests {
     fn inflation_eases_from_the_latest_figure_to_the_target() {
         let rates = with(8.0, Kind::Inflation);
         assert_eq!(rates.inflation_pct(1.0), 8.0);
-        // 8% then 6%: the square root of 1.08 × 1.06.
-        assert_eq!(rates.inflation_pct(2.0), 7.0);
-        // Then 4% for good.
-        let ten = (1.08f64 * 1.06 * 1.04f64.powi(8)).powf(0.1);
+        // Equal steps down: 8, 6.67, 5.33 and then 4% for good.
+        let two = (1.08f64 * (1.0 + (8.0 - 4.0 / 3.0) / 100.0)).sqrt();
+        assert_eq!(rates.inflation_pct(2.0), two_places((two - 1.0) * 100.0));
+        let steps = 1.08f64 * (1.0 + (8.0 - 4.0 / 3.0) / 100.0) * (1.0 + (8.0 - 8.0 / 3.0) / 100.0);
+        let ten = (steps * 1.04f64.powi(7)).powf(0.1);
         assert_eq!(rates.inflation_pct(10.0), two_places((ten - 1.0) * 100.0));
     }
 
@@ -495,6 +519,56 @@ mod tests {
         let db = Db::in_memory().unwrap();
         refresh(&db, &service(200, "99").await, today).await;
         assert!(fetched(&db).found.is_none() && fetched(&db).failed);
+    }
+
+    #[tokio::test]
+    async fn calls_made_together_ask_once() {
+        let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = asked.clone();
+        let answer = move || {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async move {
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                (axum::http::StatusCode::INTERNAL_SERVER_ERROR, "")
+            }
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let router = axum::Router::new().fallback(answer);
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let endpoints = Endpoints::all_at(&base);
+        let db = Db::in_memory().unwrap();
+        let today = date(2027, 2, 20);
+        tokio::join!(
+            refresh(&db, &endpoints, today),
+            refresh(&db, &endpoints, today),
+            refresh(&db, &endpoints, today)
+        );
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn an_older_month_is_not_taken_and_a_failure_ends_with_its_cause() {
+        let db = Db::in_memory().unwrap();
+        let held = Fetched {
+            found: Some((date(2027, 2, 28), 5.0)),
+            ..Fetched::default()
+        };
+        keep_fetched(&db, &held);
+        // The stand-in answers with January 2027, a month before the one held.
+        refresh(&db, &service(200, "4.00").await, date(2027, 4, 20)).await;
+        assert_eq!(fetched(&db).found, held.found);
+
+        let db = Db::in_memory().unwrap();
+        let failed = Fetched {
+            failed: true,
+            ..Fetched::default()
+        };
+        keep_fetched(&db, &failed);
+        // The shipped month is the newest that should be out.
+        let shipped = current(&db, date(2026, 12, 27)).rates.remove(3);
+        assert!(!shipped.not_updated);
+        assert!(current(&db, date(2027, 2, 20)).rates.remove(3).not_updated);
     }
 
     #[test]

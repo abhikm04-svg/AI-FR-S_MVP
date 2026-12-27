@@ -39,6 +39,8 @@ pub struct Benchmarks {
 }
 
 const ACCRUAL_NAME: &str = "6% debt accrual";
+/// The accrual's name when each year grows at its own safe return.
+pub const BILL_ACCRUAL_NAME: &str = "Treasury bill accrual";
 
 /// The value (base 100) of the median fund: each day's median return across the funds
 /// that have a price that day, so no fund needs to exist throughout.

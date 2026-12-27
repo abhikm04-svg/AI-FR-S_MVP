@@ -309,6 +309,24 @@ pub fn goal_outcome(curve: &Series, inputs: &GoalInputs) -> Option<GoalOutcome> 
 
 /// The same from monthly returns already in hand.
 pub fn goal_outcome_from(history: &[f64], inputs: &GoalInputs) -> Option<GoalOutcome> {
+    goal_outcome_moved(history, inputs, Move::default())
+}
+
+/// A change made to the futures of a run, leaving the goal as it was.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Move {
+    /// Percent the money held now changes in price at once. Instalments are
+    /// bought afterwards, so they are not touched.
+    pub price_pct: f64,
+    /// Percentage points a year added to what the holdings earn from then on.
+    pub extra_yearly_pct: f64,
+}
+
+pub fn goal_outcome_moved(
+    history: &[f64],
+    inputs: &GoalInputs,
+    moved: Move,
+) -> Option<GoalOutcome> {
     let capital = inputs.capital.filter(|c| *c > 0.0);
     let sip = inputs.monthly_sip.filter(|s| *s > 0.0);
     let step_up = inputs.step_up_pct.unwrap_or(0.0).max(0.0);
@@ -367,13 +385,22 @@ pub fn goal_outcome_from(history: &[f64], inputs: &GoalInputs) -> Option<GoalOut
         Some(ceiling) if !history.is_empty() => cap_annual_return(history, ceiling),
         _ => history.to_vec(),
     };
-    let drawn = draw(
+    let extra = (1.0 + moved.extra_yearly_pct / 100.0).powf(1.0 / 12.0);
+    let returns: Vec<f64> = if moved.extra_yearly_pct == 0.0 {
+        returns
+    } else {
+        returns.iter().map(|r| (1.0 + r) * extra - 1.0).collect()
+    };
+    let mut drawn = draw(
         &returns,
         inputs.horizon_years,
         step_up,
         DEFAULT_PATHS,
         seed_from(inputs.seed_text),
     )?;
+    for value in &mut drawn.lump {
+        *value *= 1.0 + moved.price_pct / 100.0;
+    }
     let needed = target_amount.map(|t| needed_monthly(&drawn, t, capital.unwrap_or(0.0)));
     // With neither capital nor instalments the figures are multiples of one rupee.
     let money = put_in.or(capital);

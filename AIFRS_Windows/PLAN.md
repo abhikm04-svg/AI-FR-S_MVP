@@ -403,7 +403,7 @@ not reach them.
   of base year. April to June 2026 gives the yield since then.
 
 **Assumptions, not measurements:** debt's assumed yearly return moves from today's 10-year yield to 6.5% over ten
-years; inflation eases from the latest figure to 4% over two years; a debt fund's price sensitivity to rates is
+years; inflation eases from the latest figure to 4% in equal steps over three years; a debt fund's price sensitivity to rates is
 taken from the kind of fund in its name, as the app has no history of yields to measure each fund's own.
 
 ## Architecture

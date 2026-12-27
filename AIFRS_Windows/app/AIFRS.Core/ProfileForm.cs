@@ -64,10 +64,17 @@ public sealed class ProfileForm
     public string Inflation { get; set; } = "4";
 
     /// <summary>What the box was last filled with; anything else in it was typed by the person.</summary>
-    private string _inflationStart = "4";
+    private string? _inflationStart = "4";
+
+    /// <summary>Puts in the rate an earlier analysis was made with, as the person's own.</summary>
+    public void KeepInflation(string value)
+    {
+        Inflation = value;
+        _inflationStart = null;
+    }
 
     /// <summary>The years the suggested figures are asked for.</summary>
-    public double RateYears => Number(Horizon) is { } years && years is >= 0.5 and <= 50 ? years : 10;
+    public double RateYears => Number(Horizon) is { } years && years is >= 0.5 and <= 50 ? Math.Min(years, LongestSimulated) : 10;
 
     /// <summary>Fills the inflation box from the latest official figure, unless the person has changed it.</summary>
     public bool Suggest(RatesNow rates)
@@ -77,7 +84,7 @@ public sealed class ProfileForm
             return false;
         }
 
-        Inflation = _inflationStart = rates.InflationPct.ToString("0.##", CultureInfo.InvariantCulture);
+        Inflation = _inflationStart = Math.Clamp(rates.InflationPct, 0, 20).ToString("0.##", CultureInfo.InvariantCulture);
         return true;
     }
 
@@ -89,7 +96,7 @@ public sealed class ProfileForm
             ? "the latest official figure"
             : $"the latest figure, {Format.Pct(latest.ValuePct, 2)} ({Results.Dated(latest)}),";
         return $"{Format.Pct(rates.InflationPct, 2)} a year over {Format.Years(rates.Years)} starts from {from} "
-            + $"and eases to the {Format.Pct(rates.TargetPct, 0)} official target (to {rates.TargetUntil}) within two years. "
+            + $"and eases to the {Format.Pct(rates.TargetPct, 0)} official target (to {rates.TargetUntil}) within three years. "
             + "It is not a forecast, and education and healthcare costs can differ. Change the rate to suit your goal.";
     }
 
@@ -117,6 +124,11 @@ public sealed class ProfileForm
 
         return (changes, "");
     }
+
+    /// <summary>What a typed rate changes.</summary>
+    public const string RatesNote =
+        "Interest rates come with the app and are not downloaded. Type newer official figures here, dated today. "
+        + "The calculations use the bond yield and inflation; the repo rate and Treasury bill yield you type are only shown.";
 
     /// <summary>The rates that can be typed over, with their names.</summary>
     public static IReadOnlyList<(string Kind, string Label)> RateKinds { get; } =

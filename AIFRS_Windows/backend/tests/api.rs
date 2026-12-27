@@ -295,6 +295,10 @@ async fn each_provider_writes_the_report_and_code_adds_the_disclaimer() {
     let prompt = w.fake.prompt.lock().unwrap().clone();
     assert!(prompt.contains("not an investment adviser"));
     assert!(prompt.contains("target_asset_class_mix_pct"));
+    // The AI is given rates only with their dates.
+    assert!(
+        prompt.contains("\"dated\": \"2026-12-23\"") || prompt.contains("\"dated\":\"2026-12-23\"")
+    );
 }
 
 #[tokio::test]
@@ -1578,8 +1582,8 @@ async fn rates_are_shown_dated_and_newer_ones_can_be_typed() {
     let inflation = |shown: &Value| shown["rates"][3].clone();
     assert_eq!(inflation(&now)["value_pct"], 8.0);
     assert_eq!(inflation(&now)["source"], "Typed by you");
-    // 8% then 6% over two years.
-    assert_eq!(w.get("/api/rates?years=2").await["inflation_pct"], 7.0);
+    // 8% then 6.67%: the square root of 1.08 × 1.0667.
+    assert_eq!(w.get("/api/rates?years=2").await["inflation_pct"], 7.33);
 
     for refused in [change(json!(99.0)), json!({"changes": [{"kind": "gold"}]})] {
         let (status, _) = w.call(Method::PUT, "/api/rates", Some(refused)).await;

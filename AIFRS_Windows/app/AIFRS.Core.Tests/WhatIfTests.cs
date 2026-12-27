@@ -87,6 +87,9 @@ public sealed class WhatIfTests(Engine engine) : IClassFixture<Engine>
         Assert.Equal(("20", "10", "2", "0.5"), (kept.Slab, kept.Surcharge, kept.ExitLoad, kept.TradingCost));
         Assert.Empty(kept.Errors());
         Assert.Equal(["Stocks"], kept.Instruments);
+        // The analysis's own 4% is not replaced by today's suggestion.
+        Assert.False(kept.Suggest(new([], 4, "31 March 2031", 10, 4.43, 6.5)));
+        Assert.Equal("4", kept.Inflation);
 
         model.Risk.Position = -1;
         model.Capital.Position = model.Capital.Lowest;

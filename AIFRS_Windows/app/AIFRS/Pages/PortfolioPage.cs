@@ -293,6 +293,7 @@ internal sealed partial class PortfolioPage : UserControl
         var stepUp = Box("Yearly step-up (%, optional)", "HeldStepUp");
         var inflation = Box("Inflation a year (%)", "HeldInflation", form.Inflation, 140);
         var todays = new CheckBox { Content = "My target is in today's rupees" }.Id("HeldTodays");
+        var basis = Ui.Muted("").Id("HeldInflationBasis");
         var slab = new ComboBox { Header = "Your income tax slab (%)", MinWidth = 260 }.Id("HeldSlab");
         foreach (var option in ProfileForm.SlabOptions)
         {
@@ -342,7 +343,30 @@ internal sealed partial class PortfolioPage : UserControl
 
         column.Children.Add(Ui.Row(8, goal, horizon, target));
         column.Children.Add(Ui.Row(8, sip, stepUp, inflation));
+        column.Children.Add(basis);
         column.Children.Add(todays);
+        async void Suggest()
+        {
+            (form.Horizon, form.Inflation) = (horizon.Text, inflation.Text);
+            try
+            {
+                var rates = await _shell.Api.Rates(form.RateYears);
+                if (form.Suggest(rates))
+                {
+                    inflation.Text = form.Inflation;
+                }
+
+                basis.Text = ProfileForm.InflationBasis(rates);
+            }
+            catch (ApiException)
+            {
+                // The box keeps what it has.
+                basis.Text = "";
+            }
+        }
+
+        column.Loaded += (_, _) => Suggest();
+        horizon.LostFocus += (_, _) => Suggest();
         column.Children.Add(slab);
         column.Children.Add(Ui.Muted("Results after tax and costs use the same assumptions as a new analysis."));
         column.Children.Add(test);

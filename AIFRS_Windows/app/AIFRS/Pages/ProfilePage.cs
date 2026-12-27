@@ -185,7 +185,7 @@ internal sealed partial class ProfilePage : UserControl
         var use = new Button { Content = "Use these values" }.Id("UseRates");
         use.Click += async (_, _) =>
         {
-            var (changes, error) = ProfileForm.RateChanges([.. boxes.Select(b => (b.Kind, b.Box.Text))]);
+            var (changes, error) = ProfileForm.RateChanges(boxes.Select(b => (b.Kind, b.Box.Text)).ToList());
             _ratesError.Text = error;
             if (changes.Count > 0 && await SendRates(changes))
             {
@@ -194,7 +194,7 @@ internal sealed partial class ProfilePage : UserControl
         };
         var back = new Button { Content = "Use the figures that came with the app" }.Id("ShippedRates");
         back.Click += async (_, _) =>
-            await SendRates([.. ProfileForm.RateKinds.Select(k => new RateChange(k.Kind, null))]);
+            await SendRates(ProfileForm.RateKinds.Select(k => new RateChange(k.Kind, null)).ToList());
         return new Expander
         {
             Header = "Today's interest and inflation rates",
@@ -202,7 +202,7 @@ internal sealed partial class ProfilePage : UserControl
             Content = Ui.Column(
                 8,
                 _rates,
-                Ui.Muted("Interest rates come with the app and are not downloaded. Type newer official figures here, dated today."),
+                Ui.Muted(ProfileForm.RatesNote),
                 Ui.Row(12, [.. boxes.Select(b => (FrameworkElement)b.Box)]),
                 Ui.Row(12, use, back),
                 _ratesError),

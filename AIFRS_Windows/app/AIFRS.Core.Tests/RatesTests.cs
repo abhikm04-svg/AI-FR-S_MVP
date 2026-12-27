@@ -28,6 +28,20 @@ public sealed class RatesTests(Engine engine) : IClassFixture<Engine>
     }
 
     [Fact]
+    public void A_suggestion_stays_within_what_the_form_takes()
+    {
+        var form = new ProfileForm();
+        Assert.True(form.Suggest(Now(-1.2)));
+        Assert.Equal("0", form.Inflation);
+        Assert.DoesNotContain(form.Errors(), e => e.Contains("nflation", StringComparison.Ordinal));
+        Assert.True(form.Suggest(Now(24)));
+        Assert.Equal("20", form.Inflation);
+        // Longer horizons are simulated for 40 years.
+        form.Horizon = "50";
+        Assert.Equal(40, form.RateYears);
+    }
+
+    [Fact]
     public void The_suggestion_and_each_rate_are_shown_with_date_and_source()
     {
         var basis = ProfileForm.InflationBasis(Now(4.32));
@@ -59,7 +73,7 @@ public sealed class RatesTests(Engine engine) : IClassFixture<Engine>
             Rates = new([Figure("repo", 6) with { Old = true, NotUpdated = true }]),
             AfterInflation = new(5, 6.5, 4.25),
             Scenarios = new(
-                [new("rates", 1, 62, 150000, null), new("inflation", -2, null, null, null)], ["A note."]),
+                [new("rates", 1, 62, 150000, 120000), new("inflation", -2, null, null, null)], ["A note."]),
         };
 
         var blocks = Results.Build(session, new Dictionary<string, List<PricePoint>>());
@@ -67,6 +81,7 @@ public sealed class RatesTests(Engine engine) : IClassFixture<Engine>
         Assert.Contains("Interest rates 1 point higher", cells);
         Assert.Contains("Inflation 2 points lower", cells);
         Assert.Contains("62%", cells);
+        Assert.Contains("₹1,20,000", cells);
         Assert.Contains(cells, c => c.Contains("(old: enter", StringComparison.Ordinal) && c.Contains("could not be downloaded", StringComparison.Ordinal));
         var text = Results.Export(session);
         Assert.Contains("- Interest rates 1 point higher: chance of the target 62%", text, StringComparison.Ordinal);

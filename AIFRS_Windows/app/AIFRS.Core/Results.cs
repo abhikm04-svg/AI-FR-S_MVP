@@ -292,6 +292,8 @@ public static class Results
     private static string Chance(Scenario s) =>
         s.ProbabilityOfTarget is { } chance ? Format.Pct(chance, 0) : "-";
 
+    private static string Money(double? value) => value is { } amount ? Format.Inr(amount) : "-";
+
     private static void RateBlocks(List<Block> blocks, SessionDetail session)
     {
         if (session.Rates is not { } used)
@@ -312,9 +314,9 @@ public static class Results
         {
             blocks.Add(new Subheading("If rates or inflation change"));
             blocks.Add(new Table(
-                ["Change", "Chance of the target", "Typical value at the end"],
+                ["Change", "Chance of the target", "Typical value at the end", "In today's rupees"],
                 [.. scenarios.List.Select(s => (IReadOnlyList<string>)
-                    [Change(s), Chance(s), s.P50Inr is { } value ? Format.Inr(value) : "-"])]));
+                    [Change(s), Chance(s), Money(s.P50Inr), Money(s.P50TodayInr)])]));
             blocks.AddRange(scenarios.Notes.Select(n => new Note(n)));
         }
     }
@@ -336,7 +338,8 @@ public static class Results
         if (session.Scenarios is { } scenarios)
         {
             lines.Add("If rates or inflation change:");
-            lines.AddRange(scenarios.List.Select(s => $"- {Change(s)}: chance of the target {Chance(s)}"));
+            lines.AddRange(scenarios.List.Select(s =>
+                $"- {Change(s)}: chance of the target {Chance(s)}, typical value {Money(s.P50Inr)}, in today's rupees {Money(s.P50TodayInr)}"));
             lines.AddRange(scenarios.Notes);
         }
 
