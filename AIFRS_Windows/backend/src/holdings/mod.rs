@@ -2,7 +2,9 @@
 //! publish. Only the houses whose terms permit downloading for personal use are
 //! ever contacted; every other fund's holdings are shown as unknown.
 
+pub mod houses;
 pub mod links;
+pub mod opened;
 pub mod overlap;
 pub mod sheet;
 pub mod xlsx;
@@ -32,6 +34,8 @@ const AFTER_REFUSAL_DAYS: i64 = 30;
 /// Holdings older than this are pointed out.
 const OLD_DAYS: i64 = 75;
 const BETWEEN_FILES: Duration = Duration::from_secs(1);
+/// Where schemes from opened files are kept.
+const OPENED: &str = "opened";
 /// All of one house's downloads together.
 const HOUSE_TIMEOUT: Duration = Duration::from_secs(40);
 
@@ -325,6 +329,43 @@ impl Holdings {
         Ok(())
     }
 
+    /// The schemes from files the person opened.
+    pub fn opened(&self) -> Vec<Scheme> {
+        self.db
+            .fund_holdings(OPENED)
+            .ok()
+            .flatten()
+            .and_then(|data| serde_json::from_str(&data).ok())
+            .unwrap_or_default()
+    }
+
+    /// Keeps the schemes of an opened file. One already held with a newer date
+    /// stays; their names are returned.
+    pub fn keep_opened(&self, schemes: Vec<Scheme>) -> crate::db::Result<Vec<String>> {
+        let mut held = self.opened();
+        let mut kept_newer = Vec::new();
+        for scheme in schemes {
+            let name = plain_name(&scheme.name);
+            let newer = held
+                .iter()
+                .any(|s| plain_name(&s.name) == name && s.as_of > scheme.as_of);
+            if newer {
+                kept_newer.push(scheme.name);
+                continue;
+            }
+            held.retain(|s| plain_name(&s.name) != name);
+            held.push(scheme);
+        }
+        self.save_opened(&held)?;
+        Ok(kept_newer)
+    }
+
+    fn save_opened(&self, held: &[Scheme]) -> crate::db::Result<()> {
+        // Names, dates and numbers always have a JSON form.
+        let data = serde_json::to_string(held).expect("plain values");
+        self.db.keep_fund_holdings(OPENED, &data)
+    }
+
     /// The overlap within an illustrative portfolio. Nothing is downloaded unless it has
     /// an equity fund of a house that may be asked.
     pub async fn overlap(&self, positions: &[PortfolioPosition], today: Date) -> Option<Overlap> {
@@ -341,14 +382,15 @@ impl Holdings {
                 houses.insert(house.id(), self.current(house, today).await);
             }
         }
+        let own = self.opened();
         let found: Vec<overlap::Fund> = funds
             .iter()
             .map(|p| {
-                let scheme = match House::of(&p.name) {
-                    None => Err("This fund house's files are not downloaded by the app.".into()),
+                let wanted = plain_name(&p.name);
+                let downloaded = match House::of(&p.name) {
+                    None => Err("The app does not download this fund house's files.".into()),
                     Some(house) => {
                         let kept = &houses[house.id()];
-                        let wanted = plain_name(&p.name);
                         kept.schemes
                             .iter()
                             .find(|s| plain_name(&s.name) == wanted)
@@ -359,6 +401,13 @@ impl Holdings {
                             })
                     }
                 };
+                // The person's own file counts unless the download is newer.
+                let own = own.iter().find(|s| plain_name(&s.name) == wanted);
+                let (scheme, opened) = match (own, downloaded) {
+                    (Some(own), Ok(theirs)) if theirs.as_of > own.as_of => (Ok(theirs), false),
+                    (Some(own), _) => (Ok(own), true),
+                    (None, theirs) => (theirs, false),
+                };
                 let old = scheme
                     .as_ref()
                     .is_ok_and(|s| s.as_of.is_none_or(|d| add_days(d, OLD_DAYS) < today));
@@ -367,6 +416,7 @@ impl Holdings {
                     weight_pct: p.weight_pct,
                     scheme,
                     old,
+                    opened,
                 }
             })
             .collect();

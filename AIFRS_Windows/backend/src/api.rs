@@ -1,5 +1,6 @@
 //! The routes the app calls. Shapes follow the web app's API.
 
+mod holdings;
 mod portfolio;
 
 use crate::analysis::goals::profile;
@@ -113,6 +114,8 @@ pub fn routes() -> Router<AppState> {
             axum::routing::put(correct_entry).delete(delete_entry),
         )
         .route("/api/plan-reminders", axum::routing::put(plan_reminders))
+        .route("/api/holdings", get(holdings::list))
+        .route("/api/holdings/file", post(holdings::open))
         .route("/api/portfolio/read", post(portfolio::read))
         .route(
             "/api/portfolio",

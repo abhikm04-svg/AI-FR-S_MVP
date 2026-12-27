@@ -2,6 +2,7 @@ use super::invented::{self, pack, workbook};
 use super::overlap::{Direct, Fund, overlap};
 use super::sheet::{Scheme, Security, date_in, schemes};
 use super::*;
+use super::{Holdings, MAX_DOWNLOAD, opened, sheet};
 use jiff::civil::date;
 use proptest::prelude::*;
 
@@ -32,6 +33,7 @@ fn pair(a: &Scheme, b: &Scheme) -> Option<f64> {
         weight_pct: 30.0,
         scheme: Ok(scheme),
         old: false,
+        opened: false,
     };
     let found = overlap(&[fund("a", a), fund("b", b)], &[], Vec::new()).unwrap();
     found.pairs[0].overlap_pct
@@ -59,18 +61,21 @@ fn an_unknown_fund_is_named_and_never_shown_as_no_overlap() {
             weight_pct: 40.0,
             scheme: Ok(&known),
             old: true,
+            opened: false,
         },
         Fund {
             name: "wrong",
             weight_pct: 20.0,
             scheme: Ok(&wrong),
             old: true,
+            opened: false,
         },
         Fund {
             name: "absent",
             weight_pct: 10.0,
             scheme: Err("Not covered.".into()),
             old: false,
+            opened: false,
         },
     ];
     let direct = [
@@ -355,4 +360,102 @@ fn an_indian_company_with_fund_in_its_name_is_still_a_company() {
     let found = schemes(&file, 1.0).unwrap().remove(0);
     assert!(found.securities[0].not_a_share);
     assert_eq!(pair(&found, &found), Some(50.0));
+}
+
+/// A sheet of an invented house: its name above the scheme's, and a total.
+fn another_house(scheme: &str, date: &str, shares: [&str; 2], total: &str) -> Vec<u8> {
+    let row = |cells: &[&str]| cells.iter().map(ToString::to_string).collect::<Vec<_>>();
+    let mut rows = vec![
+        row(&["HDFC Mutual Fund"]),
+        row(&["", scheme]),
+        row(&[date]),
+        row(&["ISIN", "Name Of the Instrument", "% to NAV"]),
+        row(&[A, "Alpha Ltd", shares[0]]),
+        row(&[B, "Beta Ltd", shares[1]]),
+    ];
+    if !total.is_empty() {
+        rows.push(row(&["", "Grand Total", total]));
+    }
+    workbook(&[("One", rows)])
+}
+
+const DATED: &str = "Portfolio as on 30-11-2026";
+
+fn weights(contents: &opened::Contents) -> Vec<f64> {
+    contents.schemes[0]
+        .securities
+        .iter()
+        .map(|s| crate::num::round(s.weight, 6))
+        .collect()
+}
+
+#[test]
+fn an_opened_file_says_itself_how_its_shares_are_written() {
+    let per_cent = another_house("HDFC Flexi Cap Fund", DATED, ["40", "35"], "100");
+    let fractions = another_house("HDFC Flexi Cap Fund", DATED, ["0.4", "0.35"], "1");
+    for file in [per_cent, fractions] {
+        let read = opened::judge(&file).unwrap();
+        assert_eq!(read.schemes[0].name, "HDFC Flexi Cap Fund");
+        assert_eq!(read.schemes[0].as_of, Some(date(2026, 11, 30)));
+        assert_eq!(weights(&read), [0.4, 0.35]);
+        assert!(read.refused.is_empty());
+    }
+}
+
+#[test]
+fn an_unclear_file_is_refused_and_never_guessed() {
+    let file = |date, total| another_house("HDFC Flexi Cap Fund", date, ["40", "35"], total);
+    let why = |bytes: &[u8]| opened::judge(bytes).unwrap_err();
+    for total in ["", "50", "10", "180"] {
+        assert!(
+            why(&file(DATED, total)).contains(sheet::NO_TOTAL),
+            "{total}"
+        );
+    }
+    assert!(why(&file("Portfolio", "100")).contains("which date"));
+    // Shares adding to more than the whole that the total claims.
+    let over = another_house("HDFC Flexi Cap Fund", DATED, ["80", "80"], "100");
+    assert!(why(&over).contains("No scheme's holdings"));
+    assert!(why(&[0xD0, 0xCF, 0x11, 0xE0, 1]).contains("old .xls"));
+    assert!(why(b"%PDF-1.7").contains("not an Excel workbook"));
+    assert!(why(b"PK\x03\x04 nonsense").contains("not a spreadsheet"));
+    assert!(why(&vec![b'P'; MAX_DOWNLOAD + 1]).contains("too large"));
+    let empty = workbook(&[("Notes", vec![vec!["nothing".to_string()]])]);
+    assert!(why(&empty).contains("layout"));
+}
+
+#[test]
+fn two_tables_for_one_fund_are_both_left_out() {
+    let holdings = [("Alpha", A, "60")];
+    let file = invented::tata(
+        "30-11-26",
+        &[
+            ("ONE", "Tata Flexi Cap Fund", &holdings),
+            ("TWO", "Tata Flexi Cap Fund", &holdings),
+            ("MID", "Tata Mid Cap Fund", &holdings),
+        ],
+    );
+    let read = opened::judge(&file).unwrap();
+    assert_eq!(read.schemes.len(), 1);
+    assert!(
+        read.refused[0].contains("listed twice"),
+        "{:?}",
+        read.refused
+    );
+}
+
+#[test]
+fn an_older_file_never_replaces_a_newer_one() {
+    let db = std::sync::Arc::new(crate::db::Db::in_memory().unwrap());
+    let holdings = Holdings::new(db, crate::sources::Endpoints::all_at("http://127.0.0.1:9"));
+    let dated = |month| {
+        let mut one = scheme(&[(A, 0.5)]);
+        one.as_of = Some(date(2026, month, 28));
+        one
+    };
+    assert!(holdings.keep_opened(vec![dated(10)]).unwrap().is_empty());
+    assert_eq!(holdings.keep_opened(vec![dated(9)]).unwrap().len(), 1);
+    assert_eq!(holdings.opened()[0].as_of, Some(date(2026, 10, 28)));
+    assert!(holdings.keep_opened(vec![dated(11)]).unwrap().is_empty());
+    assert_eq!(holdings.opened(), [dated(11)]);
 }

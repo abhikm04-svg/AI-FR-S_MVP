@@ -1553,3 +1553,74 @@ async fn a_finished_analysis_shows_what_its_funds_hold_in_common() {
     assert_eq!(first["held_directly_pct"], json!(10.0));
     assert_eq!(w.fake.hits("/ppfas"), 0, "no fund of this house is held");
 }
+
+#[tokio::test]
+async fn a_file_the_person_opens_fills_in_an_unknown_fund() {
+    let w = world().await;
+    w.ingest().await;
+    let detail = w.analyse(request()).await;
+    let unknown = detail["overlap"]["funds"][0].clone();
+    let name = unknown["name"].as_str().unwrap().to_string();
+    let id = detail["id"].as_str().unwrap().to_string();
+
+    let list = w.get("/api/holdings").await;
+    let houses = list["houses"].as_array().unwrap();
+    assert!(houses.len() > 40);
+    assert!(
+        houses
+            .iter()
+            .all(|h| h["url"].as_str().unwrap().starts_with("https://"))
+    );
+    assert_eq!(list["opened"], json!([]));
+    assert_eq!(unknown["opened"], json!(false));
+
+    let open = |file: Vec<u8>, id: &str| {
+        let path = w.folder.join("chosen.xlsx");
+        std::fs::write(&path, file).unwrap();
+        json!({"path": path, "session_id": id})
+    };
+    let holdings = [
+        ("INFOSYS", "INE009A01021", "0.3"),
+        ("TCS", "INE467B01029", "0.2"),
+    ];
+    let (status, reply) = w
+        .call(
+            Method::POST,
+            "/api/holdings/file",
+            Some(open(b"PDF".to_vec(), &id)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{reply}");
+    let ahead = common::fakes::workbook::ppfas(&name, "30-11-2999", &holdings);
+    let (status, reply) = w
+        .call(Method::POST, "/api/holdings/file", Some(open(ahead, &id)))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(reply.to_string().contains("in the future"), "{reply}");
+
+    let day = aifrs_backend::series::today_utc().to_string();
+    let day: Vec<&str> = day.split('-').collect();
+    let day = format!("{}-{}-{}", day[2], day[1], day[0]);
+    let file = common::fakes::workbook::ppfas(&name, &day, &holdings);
+    let (status, _) = w
+        .call_as(
+            "another-person",
+            Method::POST,
+            "/api/holdings/file",
+            Some(open(file.clone(), &id)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let reply = w.post("/api/holdings/file", open(file, &id)).await;
+    assert_eq!(reply["read"].as_array().unwrap().len(), 1, "{reply}");
+    let funds = &reply["overlap"]["funds"];
+    assert_eq!(funds[0]["opened"], json!(true));
+    assert_eq!(funds[0]["unknown_because"], Value::Null);
+    assert_eq!(reply["overlap"]["unknown_pct"], json!(0.0));
+    assert!(reply["overlap"]["pairs"][0]["overlap_pct"].is_number());
+    // Kept with the analysis, without running it again.
+    let after = w.get(&format!("/api/sessions/{id}")).await;
+    assert_eq!(after["overlap"], reply["overlap"]);
+    let opened = w.get("/api/holdings").await;
+    assert_eq!(opened["opened"][0]["name"], json!(name));
+}

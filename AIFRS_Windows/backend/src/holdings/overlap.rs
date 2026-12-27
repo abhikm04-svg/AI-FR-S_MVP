@@ -1,6 +1,7 @@
 //! How much of a portfolio's equity funds, and of its shares, is the same
 //! companies.
 
+use super::houses;
 use super::sheet::{Scheme, Security as Held};
 use crate::cas::read::{Security, security};
 use crate::model::{LargeStock, Overlap, OverlapFund, OverlapPair, SharedStock};
@@ -18,6 +19,7 @@ pub struct Fund<'a> {
     pub weight_pct: f64,
     pub scheme: Result<&'a Scheme, String>,
     pub old: bool,
+    pub opened: bool,
 }
 
 /// A share held by itself.
@@ -67,14 +69,19 @@ pub fn overlap(funds: &[Fund], direct: &[Direct], notes: Vec<String>) -> Option<
     let described = funds
         .iter()
         .zip(&held)
-        .map(|(f, h)| OverlapFund {
-            name: f.name.to_string(),
-            as_of: h
-                .as_ref()
-                .ok()
-                .and_then(|_| f.scheme.as_ref().ok().and_then(|s| s.as_of)),
-            old: h.is_ok() && f.old,
-            unknown_because: h.as_ref().err().cloned(),
+        .map(|(f, h)| {
+            let house = h.is_err().then(|| houses::of(f.name)).flatten();
+            OverlapFund {
+                name: f.name.to_string(),
+                opened: h.is_ok() && f.opened,
+                house: house.map(|x| x.name.into()),
+                as_of: h
+                    .as_ref()
+                    .ok()
+                    .and_then(|_| f.scheme.as_ref().ok().and_then(|s| s.as_of)),
+                old: h.is_ok() && f.old,
+                unknown_because: h.as_ref().err().cloned(),
+            }
         })
         .collect();
 

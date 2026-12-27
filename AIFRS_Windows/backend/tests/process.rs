@@ -267,3 +267,28 @@ fn the_reading_process_answers_even_nonsense() {
     assert!(output.status.success());
     assert!(String::from_utf8_lossy(&output.stdout).contains("could not be opened"));
 }
+
+#[test]
+fn a_holdings_file_is_read_in_a_process_of_its_own() {
+    let folder = data_folder();
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("chosen.xlsx");
+    let file = common::fakes::workbook::ppfas(
+        "Alpha Flexi Cap Fund",
+        "30-11-2026",
+        &[("Alpha", "INE000A01011", "0.5")],
+    );
+    std::fs::write(&path, file).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_aifrs-backend"))
+        .arg("read-holdings")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let request = serde_json::to_vec(&path).unwrap();
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), &request).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    let answer: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(answer["Ok"]["schemes"][0]["name"], "Alpha Flexi Cap Fund");
+}

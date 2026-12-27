@@ -305,6 +305,59 @@ both permit downloading for non-commercial or personal use only and forbid distr
 Tata's robots.txt allows everything; PPFAS's disallows some folders and PDF files, none of which the app asks
 for.
 
+#### Phase 6, step 3: files you open yourself (story 6.4)
+
+Your decision, passed on by the coordinating session: PPFAS and Tata stay as they are; for other houses the app
+links to each house's page and reads the file you download.
+
+- **6.4** I can fill in an unknown fund from the file its house publishes.
+
+- [x] 6.k Choose a downloaded file in the app
+- [x] 6.l It is read on your PC, in a second process with a time limit and, on Windows, a memory limit
+- [x] 6.m Unclear files are refused and never guessed: no date, a future date, no total of 100 to tell per cent
+  from fractions, two tables for one fund, old `.xls`, anything that is not a workbook
+- [x] 6.n Holdings from your file say so; an older file never replaces a newer one, nor a newer download
+- [ ] 6.o The installed app opens a file and shows its overlap
+- [ ] 6.p Each unknown fund shows its house's page; all pages are listed under "Fund files", without an analysis
+
+The overlap of the analysis on screen is worked out again when a file is opened; other saved analyses keep
+theirs until a file is opened from them. A scheme is matched by its name, as in step 2. Layouts are
+recognised by their ISIN, name and "% to NAV" style headings; files of other houses have not been tried (none
+is downloaded or committed here), so some will be refused.
+
+**Links.** Opened only when you click, in your own browser; the app never requests, checks or preloads them.
+They are https, from a list in `backend/src/holdings/houses.rs`, and the whole address is shown. Addresses as
+of 27 December 2026; this session visited none of them.
+
+| House | Address | Where it came from |
+|---|---|---|
+| Aditya Birla Sun Life | <https://mutualfund.adityabirlacapital.com/forms-and-downloads/portfolio> | Coordinating session; page opened |
+| Axis | <https://www.axismf.com/statutory-disclosures> | Coordinating session; page opened |
+| Bank of India | <https://www.boimf.in/investor-corner#t2> | Coordinating session; seen in search results only |
+| Baroda BNP Paribas | <https://www.barodabnpparibasmf.in/downloads/monthly-portfolio-scheme> | Coordinating session; seen in search results only |
+| DSP | <https://www.dspim.com/mandatory-disclosures/portfolio-disclosures> | Coordinating session; page opened |
+| Groww | <https://www.growwmf.in/statutory-disclosure/portfolio> | Coordinating session; seen in search results only |
+| HDFC | <https://www.hdfcfund.com/statutory-disclosure/portfolio/monthly-portfolio> | Coordinating session; seen in search results only |
+| HSBC | <https://www.assetmanagement.hsbc.co.in/en/mutual-funds/investor-resources/information-library> | Coordinating session; seen in search results only |
+| ICICI Prudential | <https://www.icicipruamc.com/news-and-media/downloads?currentTabFilter=Disclosures&subCatTabFilter=MonthlyPortfolioDisclosures> | Coordinating session; in search results, but an automated visit got 404 |
+| ITI | <https://www.itiamc.com/statuory-disclosure> | Coordinating session; seen in search results only |
+| JM Financial | <https://www.jmfinancialmf.com/downloads/Portfolio-Disclosure> | Coordinating session; seen in search results only |
+| Mirae Asset | <https://www.miraeassetmf.co.in/> | Home page: its terms bar other links without approval |
+| Navi | <https://navi.com/mutual-fund/downloads/portfolio> | Coordinating session; seen in search results only |
+| Nippon India | <https://mf.nipponindiaim.com/investor-service/downloads/factsheet-portfolio-and-other-disclosures> | Coordinating session; page opened |
+| PPFAS | <https://amc.ppfas.com/downloads/portfolio-disclosure/> | The page the app already reads (step 2) |
+| quant | <https://quantmutual.com/statutory-disclosures> | Coordinating session; seen in search results only |
+| Quantum | <https://www.quantumamc.com/portfolio/combined/-1/1/0/0> | Coordinating session; seen in search results only |
+| SBI | <https://www.sbimf.com/portfolios> | Coordinating session; page opened |
+| Tata | <https://www.tatamutualfund.com/schemes-related/portfolio> | The page the app already reads (step 2) |
+| Union | <https://www.unionmf.com/about-us/downloads/monthly-portfolio> | Coordinating session; seen in search results only |
+| UTI | <https://www.utimf.com/downloads/consolidate-all-portfolio-disclosure> | Coordinating session; page opened |
+| Zerodha | <https://www.zerodhafundhouse.com/resources/disclosures> | Coordinating session; seen in search results only |
+
+The other 25 houses listed link to AMFI's home page, the only AMFI link its
+[linking policy](https://www.amfiindia.com/terms-of-use) allows, with "look for Portfolio Disclosure"; so does a
+fund of a house not listed.
+
 ### Phase 7: import your own portfolio from a CAS statement
 
 - [x] 7.a Layouts studied
@@ -430,6 +483,8 @@ per installation), kept for parity: another id's session reads as 404.
 | `POST /api/portfolio/report`, `.../goal` | How the holdings stand; chosen holdings against a goal |
 | `POST /api/portfolio/commentary/preview`, `.../commentary` | The exact AI request; send the one you were shown, once |
 | `GET /api/sessions/{id}/stream` | Server-sent `status` events, max 5 open streams |
+| `GET /api/holdings` | Fund houses\' pages and the files opened |
+| `POST /api/holdings/file` | Read a chosen holdings file; recompute one analysis\'s overlap |
 | `GET /api/settings` | Provider, and per provider: model, base URL, `has_key` |
 | `PUT /api/settings` | Choose provider, model, base URL; set or clear a key |
 | `POST /api/settings/test` | One tiny request to the chosen model; returns ok or a readable reason |

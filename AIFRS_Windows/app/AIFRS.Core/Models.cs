@@ -199,7 +199,19 @@ public sealed record OverlapFund
     public string? AsOf { get; init; }
     public bool Old { get; init; }
     public string? UnknownBecause { get; init; }
+    /// <summary>The holdings come from a file the person opened.</summary>
+    public bool Opened { get; init; }
+    /// <summary>The fund house of a fund whose holdings are unknown.</summary>
+    public string? House { get; init; }
 }
+
+public sealed record FundHouse(string Name, string Url, string? Note);
+
+public sealed record OpenedScheme(string Name, string? AsOf);
+
+public sealed record FundHouses(List<FundHouse> Houses, List<OpenedScheme> Opened);
+
+public sealed record OpenedFile(List<OpenedScheme> Read, List<string> Refused, List<string> KeptNewer);
 
 public sealed record SharedStock
 {

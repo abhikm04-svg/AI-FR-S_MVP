@@ -6,7 +6,7 @@ use aifrs_backend::probe::probe;
 use aifrs_backend::secrets::SystemVault;
 use aifrs_backend::server::{AppState, router};
 use aifrs_backend::sources::{Endpoints, stand_in};
-use aifrs_backend::{cas, limits};
+use aifrs_backend::{cas, holdings, limits};
 use std::fs::{File, TryLockError};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -24,6 +24,9 @@ const CLAIM_WAIT: Duration = Duration::from_millis(100);
 async fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some(cas::open::COMMAND) {
         return read_statement();
+    }
+    if std::env::args().nth(1).as_deref() == Some(holdings::opened::COMMAND) {
+        return read_holdings();
     }
     if std::env::args().nth(1).as_deref() == Some("probe") {
         let today = aifrs_backend::series::today_utc();
@@ -45,8 +48,18 @@ async fn main() -> ExitCode {
     }
 }
 
+/// The second process that reads one holdings file: see `holdings::opened`.
+fn read_holdings() -> ExitCode {
+    answer_apart(holdings::opened::answer)
+}
+
 /// The second process that reads one statement: see `cas::open`.
 fn read_statement() -> ExitCode {
+    answer_apart(cas::open::answer)
+}
+
+/// Reads a request with a limit on memory and writes the answer to it.
+fn answer_apart(answer: fn(&[u8]) -> Vec<u8>) -> ExitCode {
     limits::cap_memory();
     let mut input = Vec::new();
     // A request is a path and a password.
@@ -57,7 +70,7 @@ fn read_statement() -> ExitCode {
     {
         return ExitCode::FAILURE;
     }
-    match std::io::stdout().write_all(&cas::open::answer(&input)) {
+    match std::io::stdout().write_all(&answer(&input)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(_) => ExitCode::FAILURE,
     }

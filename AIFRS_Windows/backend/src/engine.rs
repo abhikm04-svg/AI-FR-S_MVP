@@ -33,7 +33,7 @@ pub struct Engine {
     pub db: Arc<Db>,
     pub market: Market,
     pub settings: Arc<Settings>,
-    holdings: Holdings,
+    pub holdings: Holdings,
     /// Price series by session, never stored.
     prices: Mutex<Vec<(String, Arc<Prices>)>>,
     /// How long one analysis may take, in milliseconds.

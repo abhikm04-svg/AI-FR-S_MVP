@@ -200,7 +200,7 @@ public static class Results
 
     private static string Holdings(OverlapFund fund) =>
         fund.UnknownBecause is { } why ? $"Unknown. {why}"
-        : $"As on {Month(fund.AsOf)}" + (fund.Old ? " (out of date)" : "");
+        : $"As on {Month(fund.AsOf)}" + (fund.Opened ? ", from a file you opened" : "") + (fund.Old ? " (out of date)" : "");
 
     private static string Shared(OverlapPair pair) =>
         pair.OverlapPct is null ? "-"
@@ -225,6 +225,7 @@ public static class Results
         if (overlap.UnknownPct > 0)
         {
             blocks.Add(new Warning(UnknownHoldings(overlap)));
+            blocks.Add(new HoldingsFiles(overlap));
         }
 
         if (overlap.Pairs.Count > 0)
