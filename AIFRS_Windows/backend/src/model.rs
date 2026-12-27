@@ -389,3 +389,12 @@ pub struct BacktestSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rebalancing: Option<Rebalancing>,
 }
+
+/// Past returns with the rise in prices over the same years taken out.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct AfterInflation {
+    /// Yearly consumer price inflation over the backtest.
+    pub inflation_pct: f64,
+    pub portfolio_pct: f64,
+    pub benchmark_pct: Option<f64>,
+}

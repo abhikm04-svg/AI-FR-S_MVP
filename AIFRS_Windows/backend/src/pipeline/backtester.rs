@@ -21,6 +21,7 @@ use crate::num;
 use crate::pipeline::analyst::{shortlist as pick_shortlist, volatility_cap};
 use crate::pipeline::researcher::{MF_INSTRUMENT, asset_class_of, asset_metrics};
 use crate::pipeline::whatif;
+use crate::rates::{self, Rates};
 use crate::series::Series;
 use std::collections::{BTreeMap, HashMap};
 
@@ -200,6 +201,8 @@ pub struct Inputs<'a> {
     /// The benchmark downloads.
     pub downloaded: &'a BTreeMap<String, Series>,
     pub universe: &'a [AssetRef],
+    /// The rates to judge it by; `None` for the fixed ones of the original app.
+    pub rates: Option<&'a Rates>,
 }
 
 /// What each holding of the portfolio is for tax, in the order of its weights.
@@ -311,7 +314,11 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
         universe,
         ..
     } = *inputs;
-    let benchmarks = bm::select_benchmarks(inputs.downloaded, debt_peer_curve(universe, prices));
+    let mut benchmarks =
+        bm::select_benchmarks(inputs.downloaded, debt_peer_curve(universe, prices));
+    if inputs.rates.is_some() {
+        benchmarks.safe = rates::safe_rate();
+    }
     let shortlist = pf::attach_benchmark_stats(inputs.shortlist, prices, &benchmarks);
 
     let build = pf::build_portfolio(&shortlist, prices, &assessment.target_mix, prefs.capital)
@@ -325,12 +332,10 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
 
     let target_return = goals::target_return_pct(&prefs.target_return);
     let weight_total = num::py_sum(build.positions.iter().map(|p| p.weight_pct));
-    let long_run_pct = num::py_sum(
-        build
-            .positions
-            .iter()
-            .map(|p| p.weight_pct * goals::long_run_return_pct(&p.asset_class)),
-    ) / weight_total;
+    let ten_year = inputs.rates.map(|r| r.value(rates::Kind::TenYear));
+    let long_run_pct = num::py_sum(build.positions.iter().map(|p| {
+        p.weight_pct * rates::expected_pct(&p.asset_class, ten_year, assessment.horizon_years)
+    })) / weight_total;
     let rebalanced = prefs.tax.map(|choice| {
         rebalancing(
             &build,
@@ -369,6 +374,7 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
         &backtest.curve_series,
         held_series(&build, prices),
         long_run_pct,
+        ten_year,
     );
     let mut positions = build.positions;
     if let Some(monthly) = prefs.monthly_sip {

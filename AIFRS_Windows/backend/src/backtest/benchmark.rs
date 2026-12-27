@@ -354,7 +354,7 @@ mod safe_rate_tests {
 
     #[test]
     fn each_year_is_judged_by_its_own_safe_rate() {
-        let safe = SafeRate::new(vec![(2025, 0.07), (2024, 0.05)]);
+        let safe = SafeRate::new(vec![(date(2025, 1, 1), 0.07), (date(2024, 1, 1), 0.05)]);
         assert_eq!(
             safe.at(date(2023, 6, 1)),
             0.05,
@@ -382,8 +382,10 @@ mod safe_rate_tests {
             })
             .collect();
         let prices = Series::from_points(points);
-        let low = compute_risk_stats(&prices, &SafeRate::new(vec![(2000, 0.03)])).unwrap();
-        let high = compute_risk_stats(&prices, &SafeRate::new(vec![(2000, 0.08)])).unwrap();
+        let low =
+            compute_risk_stats(&prices, &SafeRate::new(vec![(date(2000, 1, 1), 0.03)])).unwrap();
+        let high =
+            compute_risk_stats(&prices, &SafeRate::new(vec![(date(2000, 1, 1), 0.08)])).unwrap();
         assert!(low.sharpe > high.sharpe);
         assert_eq!(low.cagr, high.cagr);
     }

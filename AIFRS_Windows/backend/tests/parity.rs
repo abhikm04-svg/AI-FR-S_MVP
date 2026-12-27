@@ -132,6 +132,7 @@ fn the_pipeline_matches_python() {
 
         let shortlist = analyst::shortlist(&screen.eligible);
         let outcome = backtester::analyse(&backtester::Inputs {
+            rates: None,
             shortlist: &shortlist,
             assessment: &screen.assessment,
             prefs: &prefs,

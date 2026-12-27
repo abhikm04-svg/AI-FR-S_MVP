@@ -11,25 +11,25 @@ use std::collections::BTreeMap;
 
 pub const RISK_FREE_RATE: f64 = 0.06;
 
-/// The safe yearly return as it stood in each year, used to judge risk taken.
+/// The safe yearly return as it stood at each time, used to judge risk taken.
 #[derive(Clone, Debug)]
 pub struct SafeRate {
-    /// `(year, rate as a fraction)`, oldest first.
-    by_year: Vec<(i16, f64)>,
+    /// `(from this date, rate as a fraction)`, oldest first.
+    steps: Vec<(Date, f64)>,
 }
 
 impl SafeRate {
-    /// `by_year` holds `(year, rate)`; with none, `RISK_FREE_RATE` holds always.
-    pub fn new(mut by_year: Vec<(i16, f64)>) -> Self {
-        by_year.sort_by_key(|(year, _)| *year);
-        Self { by_year }
+    /// With no steps, `RISK_FREE_RATE` holds always.
+    pub fn new(mut steps: Vec<(Date, f64)>) -> Self {
+        steps.sort_by_key(|(from, _)| *from);
+        Self { steps }
     }
 
-    /// The rate of the latest year known at `date`, else of the first year known.
+    /// The rate of the latest step begun by `date`, else of the first known.
     pub fn at(&self, date: Date) -> f64 {
-        let known = self.by_year.iter().rev().find(|(y, _)| *y <= date.year());
+        let known = self.steps.iter().rev().find(|(from, _)| *from <= date);
         known
-            .or(self.by_year.first())
+            .or(self.steps.first())
             .map_or(RISK_FREE_RATE, |(_, rate)| *rate)
     }
 }

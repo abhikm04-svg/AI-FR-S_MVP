@@ -2,14 +2,15 @@
 
 use crate::analysis::goals::resolve_goal;
 use crate::analysis::scoring::{is_investable_fund, no_match_message};
-use crate::backtest::metrics::SafeRate;
 use crate::backtest::portfolio::Prices;
 use crate::db::Db;
 use crate::holdings::Holdings;
 use crate::llm::Provider;
 use crate::market::{FUNDS, Market, STOCKS};
+use crate::model::{AfterInflation, BacktestSummary};
 use crate::model::{AssetMetrics, AssetRef, UserPrefs};
 use crate::pipeline::{analyst, backtester, researcher};
+use crate::rates::{self, Kind, Rates};
 use crate::report;
 use crate::sessions::RunState;
 use crate::settings::Settings;
@@ -168,9 +169,11 @@ impl Engine {
         let benchmarks = self.market.benchmarks(today).await;
         let prices = Arc::new(prices);
         self.keep_prices(session, prices.clone());
+        let rates = crate::rates::current(&self.db, today);
         let shortlist = state.analyzed_metrics.clone();
         let (assessment, owned_prefs, seed) =
             (screen.assessment, prefs.clone(), session.to_string());
+        let used = rates.clone();
         let outcome = spawn_blocking(move || {
             backtester::analyse(&backtester::Inputs {
                 shortlist: &shortlist,
@@ -180,6 +183,7 @@ impl Engine {
                 prices: &prices,
                 downloaded: &benchmarks,
                 universe: &universe,
+                rates: Some(&used),
             })
         })
         .await?;
@@ -194,8 +198,11 @@ impl Engine {
         state.analyzed_metrics = outcome.shortlist;
         state.goal_assessment = Some(outcome.assessment);
         state.portfolio = outcome.positions;
-        state.backtest = Some(outcome.summary);
+        let outcome_summary = outcome.summary;
         state.what_if = Some(outcome.saved);
+        state.after_inflation = after_inflation(&outcome_summary, &rates);
+        state.backtest = Some(outcome_summary);
+        state.rates = Some(rates);
         state.overlap = self.holdings.overlap(&state.portfolio, today).await;
         state.node_status = "reporting".into();
         self.db.save_state(session, &state)?;
@@ -263,7 +270,8 @@ impl Engine {
             ));
         }
         let (universe, prices, metrics) = spawn_blocking(move || {
-            let metrics = researcher::universe_metrics(&universe, &prices, &SafeRate::default());
+            let metrics =
+                researcher::universe_metrics(&universe, &prices, &crate::rates::safe_rate());
             (universe, prices, metrics)
         })
         .await?;
@@ -410,4 +418,16 @@ impl Engine {
             Err(error) => Err(error.reason(provider)),
         })
     }
+}
+
+/// The backtest's yearly returns with inflation over its own years taken out.
+fn after_inflation(summary: &BacktestSummary, rates: &Rates) -> Option<AfterInflation> {
+    let (from, to) = (summary.start.parse().ok()?, summary.end.parse().ok()?);
+    let inflation = rates::inflation_between(from, to, rates.value(Kind::Inflation))?;
+    let real = |pct: f64| rates::after_inflation_pct(pct, inflation);
+    Some(AfterInflation {
+        inflation_pct: inflation,
+        portfolio_pct: real(summary.portfolio.cagr_pct),
+        benchmark_pct: summary.benchmark.as_ref().map(|b| real(b.cagr_pct)),
+    })
 }

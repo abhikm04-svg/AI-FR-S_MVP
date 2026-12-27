@@ -143,6 +143,7 @@ fn whole_run(histories: Vec<Series>, prefs: &UserPrefs) {
     let assessment = screened.assessment;
     let shortlist = analyst::shortlist(&screened.eligible);
     let result = backtester::analyse(&backtester::Inputs {
+        rates: None,
         shortlist: &shortlist,
         assessment: &assessment,
         prefs,

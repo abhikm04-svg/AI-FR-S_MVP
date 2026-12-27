@@ -17,6 +17,7 @@ pub mod num;
 pub mod pipeline;
 pub mod plans;
 pub mod probe;
+pub mod rates;
 pub mod report;
 pub mod secrets;
 pub mod series;
