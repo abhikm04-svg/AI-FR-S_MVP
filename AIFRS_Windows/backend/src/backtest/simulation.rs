@@ -50,18 +50,31 @@ pub struct SimulationResult {
     pub probability_of_target: Option<f64>,
 }
 
-pub fn simulate(
-    returns: &[f64],
-    years: f64,
-    target_multiple: Option<f64>,
-    paths: usize,
-    seed: u32,
-) -> Option<SimulationResult> {
+/// What each simulated future made of the money.
+struct Paths {
+    /// What one rupee put in at the start became.
+    lump: Vec<f64>,
+    /// What instalments of one rupee a month, stepped up yearly, became.
+    monthly: Vec<f64>,
+}
+
+fn months_of(years: f64) -> usize {
+    ((years.min(MAX_HORIZON_YEARS) * 12.0).round_ties_even() as usize).max(1)
+}
+
+/// The instalment in a month (from 0), as a multiple of the first year's.
+fn instalment(month: usize, step_up_pct: f64) -> f64 {
+    let years = i32::try_from(month / 12).expect("horizons are short");
+    (1.0 + step_up_pct / 100.0).powi(years)
+}
+
+/// The futures both figures are read from, so that the instalments ride the
+/// same markets as the one-time investment. Instalments go in as each month starts.
+fn draw(returns: &[f64], years: f64, step_up_pct: f64, paths: usize, seed: u32) -> Option<Paths> {
     let n = returns.len();
     if n < MIN_MONTHLY_RETURNS || years <= 0.0 {
         return None;
     }
-    let months = ((years.min(MAX_HORIZON_YEARS) * 12.0).round_ties_even() as usize).max(1);
     let mut rng = Pcg64::new(seed);
     let restart_probability = 1.0 / MEAN_BLOCK_MONTHS;
     let n32 = u32::try_from(n).expect("monthly returns are few");
@@ -69,11 +82,14 @@ pub fn simulate(
     let mut index: Vec<usize> = (0..paths)
         .map(|_| rng.integer_below(n32) as usize)
         .collect();
-    let mut terminal = vec![1.0f64; paths];
+    let mut lump = vec![1.0f64; paths];
+    let mut monthly = vec![0.0f64; paths];
     let mut restarts = vec![false; paths];
-    for _ in 0..months {
-        for (value, &i) in terminal.iter_mut().zip(&index) {
+    for month in 0..months_of(years) {
+        let paid = instalment(month, step_up_pct);
+        for ((value, saved), &i) in lump.iter_mut().zip(&mut monthly).zip(&index) {
             *value *= 1.0 + returns[i];
+            *saved = (*saved + paid) * (1.0 + returns[i]);
         }
         // NumPy draws every restart flag first, then a fresh start for every path.
         for flag in &mut restarts {
@@ -84,21 +100,62 @@ pub fn simulate(
             *i = if restart { fresh } else { (*i + 1) % n };
         }
     }
+    Some(Paths { lump, monthly })
+}
 
+/// The percentiles and chances of a set of final values. A loss is ending below
+/// what was put in.
+fn summarise(mut values: Vec<f64>, put_in: f64, target: Option<f64>) -> SimulationResult {
+    let paths = values.len();
     let share = |test: &dyn Fn(f64) -> bool| {
-        terminal.iter().filter(|v| test(**v)).count() as f64 / paths as f64
+        values.iter().filter(|v| test(**v)).count() as f64 / paths as f64
     };
-    let probability_of_loss = share(&|v| v < 1.0);
-    let probability_of_target = target_multiple.map(|t| share(&|v| v >= t));
-    terminal.sort_by(f64::total_cmp);
-    Some(SimulationResult {
+    let probability_of_loss = share(&|v| v < put_in);
+    let probability_of_target = target.map(|t| share(&|v| v >= t));
+    values.sort_by(f64::total_cmp);
+    SimulationResult {
         paths,
-        p10_multiple: num::percentile_of_sorted(&terminal, 10.0),
-        p50_multiple: num::percentile_of_sorted(&terminal, 50.0),
-        p90_multiple: num::percentile_of_sorted(&terminal, 90.0),
+        p10_multiple: num::percentile_of_sorted(&values, 10.0) / put_in,
+        p50_multiple: num::percentile_of_sorted(&values, 50.0) / put_in,
+        p90_multiple: num::percentile_of_sorted(&values, 90.0) / put_in,
         probability_of_loss,
         probability_of_target,
-    })
+    }
+}
+
+pub fn simulate(
+    returns: &[f64],
+    years: f64,
+    target_multiple: Option<f64>,
+    paths: usize,
+    seed: u32,
+) -> Option<SimulationResult> {
+    let drawn = draw(returns, years, 0.0, paths, seed)?;
+    Some(summarise(drawn.lump, 1.0, target_multiple))
+}
+
+/// Up to the next whole rupee, so that investing the figure shown still reaches
+/// the target; a whole figure blurred by rounding error stays itself.
+fn whole_rupees(amount: f64) -> f64 {
+    (amount - 1e-6).ceil().max(0.0)
+}
+
+/// The monthly amounts that reach `target` in half and in eight of ten of the
+/// futures. A path's final value rises in a straight line with the instalment, so
+/// each path has one smallest instalment that reaches it, and the percentiles of
+/// those are the answers.
+fn needed_monthly(drawn: &Paths, target: f64, capital: f64) -> (f64, f64) {
+    let mut needed: Vec<f64> = drawn
+        .lump
+        .iter()
+        .zip(&drawn.monthly)
+        .map(|(lump, monthly)| ((target - capital * lump) / monthly).max(0.0))
+        .collect();
+    needed.sort_by(f64::total_cmp);
+    (
+        num::percentile_of_sorted(&needed, 50.0),
+        num::percentile_of_sorted(&needed, 80.0),
+    )
 }
 
 /// `₹1,234,567`, with the thousands grouping of Python's `{:,.0f}`.
@@ -122,21 +179,55 @@ pub struct GoalInputs<'a> {
     pub target_return_pct: Option<f64>,
     /// The most the portfolio is assumed to earn a year.
     pub return_ceiling_pct: Option<f64>,
+    /// Invested every month of the horizon, on top of any capital.
+    pub monthly_sip: Option<f64>,
+    /// How much the monthly amount rises each year, in percent.
+    pub step_up_pct: Option<f64>,
 }
 
-/// Simulates the horizon. The target is the rupee amount named (which needs capital to
-/// become a multiple), else the stated yearly return compounded over the horizon.
+/// Simulates the horizon. The target is the rupee amount named (which needs money
+/// put in to mean anything), else the stated yearly return on the money put in.
 pub fn goal_outcome(curve: &Series, inputs: &GoalInputs) -> Option<GoalOutcome> {
     let capital = inputs.capital.filter(|c| *c > 0.0);
+    let sip = inputs.monthly_sip.filter(|s| *s > 0.0);
+    let step_up = inputs.step_up_pct.unwrap_or(0.0).max(0.0);
     let target_amount = inputs.target_amount.filter(|t| *t != 0.0);
     let horizon = inputs.horizon_years.min(MAX_HORIZON_YEARS);
-    let mut target_multiple = None;
+    let return_target = inputs.target_return_pct.filter(|p| *p > 0.0);
+    let months = months_of(horizon);
+    // Everything put in: the capital now and every instalment.
+    let put_in = sip.map(|s| {
+        capital.unwrap_or(0.0) + s * (0..months).map(|m| instalment(m, step_up)).sum::<f64>()
+    });
+
+    let mut target = None;
     let mut description = "No target to test: showing the range of outcomes only".to_string();
-    if let (Some(target), Some(capital)) = (target_amount, capital) {
-        target_multiple = Some(target / capital);
-        description = format!("Reach {} from {}", rupees(target), rupees(capital));
-    } else if let Some(pct) = inputs.target_return_pct.filter(|p| *p > 0.0) {
-        target_multiple = Some((1.0 + pct / 100.0).powf(horizon));
+    if let Some(amount) = target_amount
+        && let Some(money) = put_in.or(capital)
+    {
+        target = Some(amount);
+        description = match (sip, capital) {
+            (None, _) => format!("Reach {} from {}", rupees(amount), rupees(money)),
+            (Some(s), None) => format!("Reach {} with {} a month", rupees(amount), rupees(s)),
+            (Some(s), Some(c)) => format!(
+                "Reach {} from {} and {} a month",
+                rupees(amount),
+                rupees(c),
+                rupees(s)
+            ),
+        };
+    } else if let Some(pct) = return_target {
+        let grown = |years: f64| (1.0 + pct / 100.0).powf(years);
+        // Each instalment grows for the months it is invested.
+        target = Some(match sip {
+            None => capital.unwrap_or(1.0) * grown(horizon),
+            Some(s) => {
+                capital.unwrap_or(0.0) * grown(months as f64 / 12.0)
+                    + (0..months)
+                        .map(|m| s * instalment(m, step_up) * grown((months - m) as f64 / 12.0))
+                        .sum::<f64>()
+            }
+        });
         description = format!(
             "Earn {}% a year for {} years",
             crate::analysis::scoring::g(pct),
@@ -149,19 +240,40 @@ pub fn goal_outcome(curve: &Series, inputs: &GoalInputs) -> Option<GoalOutcome> 
         Some(ceiling) if !history.is_empty() => cap_annual_return(&history, ceiling),
         _ => history.clone(),
     };
-    let result = simulate(
+    let drawn = draw(
         &returns,
         inputs.horizon_years,
-        target_multiple,
+        step_up,
         DEFAULT_PATHS,
         seed_from(inputs.seed_text),
     )?;
+    let needed = target_amount.map(|t| needed_monthly(&drawn, t, capital.unwrap_or(0.0)));
+    // With neither capital nor instalments the figures are multiples of one rupee.
+    let money = put_in.or(capital);
+    let result = match sip {
+        Some(s) => {
+            let values = drawn
+                .lump
+                .iter()
+                .zip(&drawn.monthly)
+                .map(|(lump, monthly)| capital.unwrap_or(0.0) * lump + s * monthly)
+                .collect();
+            summarise(values, money.unwrap_or(1.0), target)
+        }
+        None => summarise(
+            drawn.lump,
+            1.0,
+            // Kept as a multiple, so a run without instalments reads as it always has.
+            target.map(|t| match (target_amount, capital) {
+                (Some(_), Some(c)) => t / c,
+                _ => (1.0 + return_target.unwrap_or(0.0) / 100.0).powf(horizon),
+            }),
+        ),
+    };
 
-    let inr = |multiple: f64| capital.map(|c| num::round(c * multiple, 2));
-    let target_inr = capital.and_then(|c| match target_amount {
-        Some(t) => Some(num::round(t, 2)),
-        None => target_multiple.map(|m| num::round(c * m, 2)),
-    });
+    let inr = |multiple: f64| money.map(|m| num::round(m * multiple, 2));
+    let target_inr = money.and(target).map(|t| num::round(t, 2));
+    let finite = |v: f64| v.is_finite().then(|| num::round(v, 2));
     Some(GoalOutcome {
         history_return_pct: Some(num::round(annual_return_pct(&history), 2)),
         assumed_return_pct: Some(num::round(annual_return_pct(&returns), 2)),
@@ -178,5 +290,193 @@ pub fn goal_outcome(curve: &Series, inputs: &GoalInputs) -> Option<GoalOutcome> 
         p50_inr: inr(result.p50_multiple),
         p90_inr: inr(result.p90_multiple),
         target_inr,
+        monthly_sip_inr: sip,
+        step_up_pct: (step_up > 0.0).then_some(step_up),
+        invested_inr: put_in.and_then(finite),
+        needed_for_inr: target_amount,
+        needed_monthly_inr: needed.and_then(|n| finite(whole_rupees(n.0))),
+        needed_monthly_likely_inr: needed.and_then(|n| finite(whole_rupees(n.1))),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::series::add_days;
+    use jiff::civil::date;
+
+    /// 25 month ends, each 1% above the last, so every simulated month returns 1%.
+    fn steady() -> Series {
+        let mut day = date(2023, 1, 31);
+        let mut points = Vec::new();
+        for i in 0..40 {
+            points.push((day, 100.0 * 1.01f64.powi(i)));
+            day = add_days(day, 1).last_of_month();
+        }
+        Series::from_points(points)
+    }
+
+    fn inputs(
+        capital: Option<f64>,
+        sip: Option<f64>,
+        step_up: f64,
+        target: f64,
+    ) -> GoalInputs<'static> {
+        GoalInputs {
+            horizon_years: 2.0,
+            seed_text: "worked example",
+            capital,
+            target_amount: Some(target),
+            target_return_pct: None,
+            return_ceiling_pct: None,
+            monthly_sip: sip,
+            step_up_pct: Some(step_up),
+        }
+    }
+
+    /// Instalments paid as each month starts: the annuity-due formula.
+    fn annuity_due(r: f64, months: i32) -> f64 {
+        (1.0 + r) * ((1.0 + r).powi(months) - 1.0) / r
+    }
+
+    fn near(value: Option<f64>, expected: f64) {
+        let value = value.expect("a figure");
+        assert!((value - expected).abs() < 0.02, "{value} is not {expected}");
+    }
+
+    #[test]
+    fn a_level_instalment_grows_as_the_annuity_formula_says() {
+        let out = goal_outcome(&steady(), &inputs(None, Some(10_000.0), 0.0, 500_000.0)).unwrap();
+        let expected = 10_000.0 * annuity_due(0.01, 24);
+        near(out.p50_inr, expected);
+        near(out.p10_inr, expected);
+        near(out.invested_inr, 240_000.0);
+        near(
+            Some(out.p50_multiple * 240_000.0),
+            (out.p50_multiple * 240_000.0).round(),
+        );
+        assert_eq!(out.probability_of_loss, 0.0);
+        assert_eq!(out.probability_of_target, Some(0.0));
+        assert_eq!(
+            out.target_description,
+            "Reach ₹500,000 with ₹10,000 a month"
+        );
+        // Worked back: the instalment whose annuity is the target.
+        near(
+            out.needed_monthly_inr,
+            (500_000.0 / annuity_due(0.01, 24)).ceil(),
+        );
+        near(
+            out.needed_monthly_likely_inr,
+            (500_000.0 / annuity_due(0.01, 24)).ceil(),
+        );
+    }
+
+    #[test]
+    fn a_step_up_raises_each_years_instalment() {
+        let out = goal_outcome(
+            &steady(),
+            &inputs(Some(50_000.0), Some(1000.0), 10.0, 100_000.0),
+        )
+        .unwrap();
+        // Year one grows for a further twelve months after it ends.
+        let year = annuity_due(0.01, 12);
+        let saved = 1000.0 * year * 1.01f64.powi(12) + 1100.0 * year;
+        near(out.p50_inr, 50_000.0 * 1.01f64.powi(24) + saved);
+        near(out.invested_inr, 50_000.0 + 12.0 * 1000.0 + 12.0 * 1100.0);
+        assert_eq!(out.step_up_pct, Some(10.0));
+        assert_eq!(out.probability_of_target, Some(0.0));
+        near(
+            out.needed_monthly_inr,
+            ((100_000.0 - 50_000.0 * 1.01f64.powi(24)) / (saved / 1000.0)).ceil(),
+        );
+    }
+
+    #[test]
+    fn enough_capital_needs_no_instalment_and_no_money_needs_one() {
+        let rich =
+            goal_outcome(&steady(), &inputs(Some(1_000_000.0), None, 0.0, 500_000.0)).unwrap();
+        assert_eq!(rich.needed_monthly_inr, Some(0.0));
+        assert_eq!(rich.monthly_sip_inr, None);
+        assert_eq!(rich.invested_inr, None);
+        // Only a target: nothing to test it against, but it can be worked back.
+        let bare = goal_outcome(&steady(), &inputs(None, None, 0.0, 500_000.0)).unwrap();
+        assert_eq!(bare.probability_of_target, None);
+        near(
+            bare.needed_monthly_inr,
+            (500_000.0 / annuity_due(0.01, 24)).ceil(),
+        );
+    }
+
+    #[test]
+    fn a_return_target_applies_to_each_instalment_while_it_is_invested() {
+        let mut wanted = inputs(None, Some(1000.0), 0.0, 1.0);
+        wanted.target_amount = None;
+        // The portfolio earns 1% a month, about 12.68% a year.
+        wanted.target_return_pct = Some(12.0);
+        let out = goal_outcome(&steady(), &wanted).unwrap();
+        assert_eq!(out.probability_of_target, Some(1.0));
+        let monthly = 1.12f64.powf(1.0 / 12.0) - 1.0;
+        near(out.target_inr, 1000.0 * annuity_due(monthly, 24));
+        assert_eq!(out.needed_monthly_inr, None);
+        wanted.target_return_pct = Some(13.0);
+        assert_eq!(
+            goal_outcome(&steady(), &wanted)
+                .unwrap()
+                .probability_of_target,
+            Some(0.0)
+        );
+    }
+
+    #[test]
+    fn with_no_return_the_money_is_only_what_was_put_in() {
+        let flat = Series::from_points(steady().dates.iter().map(|d| (*d, 100.0)).collect());
+        let out = goal_outcome(&flat, &inputs(None, Some(1000.0), 0.0, 24_000.0)).unwrap();
+        near(out.p50_inr, 24_000.0);
+        assert_eq!(out.probability_of_loss, 0.0);
+        assert_eq!(out.probability_of_target, Some(1.0));
+        near(out.needed_monthly_inr, 1000.0);
+    }
+
+    #[test]
+    fn the_longest_horizon_is_forty_years() {
+        let mut long = inputs(None, Some(1000.0), 10.0, 1.0);
+        long.horizon_years = 50.0;
+        let out = goal_outcome(&steady(), &long).unwrap();
+        assert_eq!(out.horizon_years, 40.0);
+        let invested: f64 = (0..40).map(|y| 12_000.0 * 1.1f64.powi(y)).sum();
+        assert!((out.invested_inr.unwrap() / invested - 1.0).abs() < 1e-9);
+        assert!(out.p50_inr.unwrap().is_finite() && out.needed_monthly_inr == Some(1.0));
+    }
+
+    #[test]
+    fn investing_the_amount_shown_gives_the_chance_shown() {
+        // Months that swing, so the futures differ from one another.
+        let mut day = date(2021, 1, 31);
+        let mut value = 100.0;
+        let mut points = Vec::new();
+        for i in 0..60 {
+            points.push((day, value));
+            value *= 1.0 + 0.04 * f64::from(i * 7 % 11 - 5) / 5.0 + 0.005;
+            day = add_days(day, 1).last_of_month();
+        }
+        let curve = Series::from_points(points);
+        let asked = goal_outcome(&curve, &inputs(Some(10_000.0), None, 5.0, 300_000.0)).unwrap();
+        for (amount, chance) in [
+            (asked.needed_monthly_inr, 0.5),
+            (asked.needed_monthly_likely_inr, 0.8),
+        ] {
+            let mut inputs = inputs(Some(10_000.0), amount, 5.0, 300_000.0);
+            let again = goal_outcome(&curve, &inputs);
+            let reached = again.unwrap().probability_of_target.unwrap();
+            assert!(reached >= chance && reached < chance + 0.01, "{reached}");
+            // Another run draws other futures: close, not identical.
+            for seed_text in ["second run", "third run", "fourth run"] {
+                inputs.seed_text = seed_text;
+                let other = goal_outcome(&curve, &inputs).unwrap();
+                let reached = other.probability_of_target.unwrap();
+                assert!((reached - chance).abs() < 0.03, "{reached} for {chance}");
+            }
+        }
+    }
 }

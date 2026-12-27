@@ -141,12 +141,27 @@ fn the_pipeline_matches_python() {
             universe: &universe,
         })
         .unwrap_or_else(|e| panic!("{name}: {}", e.0));
-        let actual = json!({
+        let mut actual = json!({
             "shortlist": outcome.shortlist,
             "assessment": outcome.assessment,
             "positions": outcome.positions,
             "summary": outcome.summary,
         });
+        // The monthly amount worked back from a target is new here; the Python
+        // code has no figure to compare it with. Every other figure must match.
+        if let Some(goal) = actual["summary"]["goal_outcome"].as_object_mut() {
+            for added in [
+                "needed_for_inr",
+                "needed_monthly_inr",
+                "needed_monthly_likely_inr",
+            ] {
+                assert_eq!(
+                    goal.remove(added).is_some(),
+                    prefs.target_amount.is_some(),
+                    "{name} {added}"
+                );
+            }
+        }
         assert_matches(&format!("{name} result"), &scenario["result"], &actual);
     }
 }

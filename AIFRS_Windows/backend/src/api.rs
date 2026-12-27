@@ -148,6 +148,10 @@ struct NewSession {
     capital: Option<f64>,
     #[serde(default)]
     target_amount: Option<f64>,
+    #[serde(default)]
+    monthly_sip: Option<f64>,
+    #[serde(default)]
+    step_up_pct: Option<f64>,
 }
 
 /// The same checks as the web app, and the goal's words derived here so they
@@ -191,10 +195,26 @@ fn preferences(new: NewSession) -> Result<UserPrefs, String> {
     if !within(new.horizon_years, 0.5, 50.0) {
         return Err("Enter a horizon between 0.5 and 50 years.".into());
     }
-    for (amount, max) in [(new.capital, 1e11), (new.target_amount, 1e12)] {
+    for (amount, max) in [
+        (new.capital, 1e11),
+        (new.target_amount, 1e12),
+        (new.monthly_sip, 1e9),
+    ] {
         if amount.is_some_and(|a| !(a > 0.0 && a <= max)) {
             return Err("Enter an amount greater than zero, or leave it blank.".into());
         }
+    }
+    if new.monthly_sip.is_some_and(|s| s.fract() != 0.0) {
+        return Err("Enter the monthly investment in whole rupees.".into());
+    }
+    if new
+        .step_up_pct
+        .is_some_and(|p| (p * 100.0 - (p * 100.0).round()).abs() > 1e-6)
+    {
+        return Err("Enter the yearly step-up with at most two decimals.".into());
+    }
+    if new.step_up_pct.is_some_and(|p| !within(p, 0.0, 50.0)) {
+        return Err("Enter a yearly step-up between 0 and 50 per cent.".into());
     }
     Ok(UserPrefs {
         instruments: new.instruments,
@@ -206,6 +226,9 @@ fn preferences(new: NewSession) -> Result<UserPrefs, String> {
         goal_type: Some(new.goal_type),
         horizon_years: Some(new.horizon_years),
         target_amount: new.target_amount,
+        monthly_sip: new.monthly_sip,
+        // A step-up of nothing is no step-up, so nothing says it is stepped up.
+        step_up_pct: new.step_up_pct.filter(|p| *p > 0.0),
     })
 }
 

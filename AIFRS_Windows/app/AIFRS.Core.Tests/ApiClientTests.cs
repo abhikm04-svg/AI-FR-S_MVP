@@ -49,6 +49,19 @@ public sealed class ApiClientTests(Engine engine) : IClassFixture<Engine>
     }
 
     [Fact]
+    public async Task A_monthly_investment_reaches_the_engine_and_comes_back()
+    {
+        await Api.ChangeSettings("");
+        var (id, _) = await Run(new ProfileForm { MonthlySip = "10000", StepUp = "5", TargetAmount = "3000000" });
+        var outcome = (await Api.Session(id)).Backtest!.GoalOutcome!;
+
+        Assert.Equal((10000d, 5d), (outcome.MonthlySipInr, outcome.StepUpPct));
+        Assert.Equal(3000000, outcome.NeededForInr);
+        Assert.True(outcome.InvestedInr > 0);
+        Assert.True(outcome.NeededMonthlyLikelyInr >= outcome.NeededMonthlyInr);
+    }
+
+    [Fact]
     public async Task A_connected_provider_writes_the_commentary_and_the_disclaimer_stays()
     {
         var settings = await Api.ChangeSettings("gemini", new ProviderUpdate("gemini", Key: "test-key-123"));

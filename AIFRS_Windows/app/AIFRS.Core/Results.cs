@@ -80,9 +80,11 @@ public static class Results
                 "\n",
                 session.Portfolio.OrderByDescending(p => p.WeightPct).Select(p =>
                     $"- {p.Name} ({p.Ticker}), {Format.AssetClass(p.AssetClass)}: {Format.Pct(p.WeightPct)}"
-                    + (p.AmountInr is null ? "" : $", {Format.Inr(p.AmountInr)}")));
+                    + (p.AmountInr is null ? "" : $", {Format.Inr(p.AmountInr)}")
+                    + (p.SipInr is null ? "" : $", {Format.Inr(p.SipInr)} a month")));
         }
 
+        body += MonthlyText(session.Backtest?.GoalOutcome);
         return Legal.WithDisclaimer(body);
     }
 
@@ -133,30 +135,43 @@ public static class Results
             .GroupBy(p => p.AssetClass)
             .Select(g => (Format.AssetClass(g.Key), g.Sum(p => p.WeightPct)))
             .OrderByDescending(g => g.Item2)]));
+        // Money columns only for the money that was given.
+        var columns = new List<(string Heading, Func<Position, string> Cell, string Total)>
+        {
+            ("Holding", p => $"{p.Name} ({p.Ticker})", "Total"),
+            ("Class", p => Format.AssetClass(p.AssetClass), ""),
+            ("Weight", p => Format.Pct(p.WeightPct), ""),
+        };
         var amounts = positions.Any(p => p.AmountInr is not null);
-        var rows = positions
-            .OrderByDescending(p => p.WeightPct)
-            .Select(p => Row(
-                amounts,
-                $"{p.Name} ({p.Ticker})",
-                Format.AssetClass(p.AssetClass),
-                Format.Pct(p.WeightPct),
-                Format.Inr(p.AmountInr),
-                Format.Num(p.GoalScore, 0)))
-            .ToList();
         if (amounts)
         {
-            rows.Add(["Total", "", "", Format.Inr(positions.Sum(p => p.AmountInr ?? 0)), ""]);
+            columns.Add(("Amount", p => Format.Inr(p.AmountInr), Format.Inr(positions.Sum(p => p.AmountInr ?? 0))));
         }
 
-        blocks.Add(new Table(
-            Row(amounts, "Holding", "Class", "Weight", "Amount", "Goal fit"), rows,
-            new Dictionary<string, string> { ["Goal fit"] = GoalFitHelp }));
-    }
+        var monthly = positions.Any(p => p.SipInr is not null);
+        if (monthly)
+        {
+            columns.Add(("Monthly", p => Format.Inr(p.SipInr), Format.Inr(positions.Sum(p => p.SipInr ?? 0))));
+        }
 
-    /// <summary>The amount column is left out when no capital was given.</summary>
-    private static List<string> Row(bool amounts, string a, string b, string c, string amount, string d) =>
-        amounts ? [a, b, c, amount, d] : [a, b, c, d];
+        columns.Add(("Goal fit", p => Format.Num(p.GoalScore, 0), ""));
+        var rows = positions
+            .OrderByDescending(p => p.WeightPct)
+            .Select(p => (IReadOnlyList<string>)[.. columns.Select(c => c.Cell(p))])
+            .ToList();
+        if (amounts || monthly)
+        {
+            rows.Add([.. columns.Select(c => c.Total)]);
+        }
+
+        var help = new Dictionary<string, string> { ["Goal fit"] = GoalFitHelp };
+        if (monthly)
+        {
+            help["Monthly"] = "Each holding's share of the first year's monthly amount";
+        }
+
+        blocks.Add(new Table([.. columns.Select(c => c.Heading)], rows, help));
+    }
 
     private static readonly (string Label, Func<PortfolioStats, string> Value)[] StatRows =
     [
@@ -259,6 +274,11 @@ public static class Results
         }
 
         cards.Add(("Chance of a loss", Format.FractionPct(outcome.ProbabilityOfLoss), "ending below what you put in"));
+        if (outcome.InvestedInr is { } invested)
+        {
+            cards.Add(("Money put in", Format.Inr(invested), $"over {Format.Years(outcome.HorizonYears)}"));
+        }
+
         foreach (var (title, note, multiple, amount) in new[]
         {
             ("Poor case", "10th percentile", outcome.P10Multiple, outcome.P10Inr),
@@ -276,12 +296,87 @@ public static class Results
                 $"The tested years returned {Format.Pct(history)} a year. That is more than this mix is assumed to earn over the long run, so the simulation uses {Format.Pct(assumed)}."));
         }
 
-        if (outcome is { TargetInr: { } target, StartValueInr: { } start })
+        if (outcome.MonthlySipInr is { } sip)
+        {
+            var now = outcome.StartValueInr is { } capital ? $"{Format.Inr(capital)} now and " : "";
+            var rising = outcome.StepUpPct is { } step ? $", rising {StepUp(step)}% a year" : "";
+            var aim = outcome.TargetInr is { } goal ? $" Target {Format.Inr(goal)}." : "";
+            blocks.Add(new Note($"Simulated: {now}{Format.Inr(sip)} a month{rising}.{aim}"));
+            var yearly = outcome.StepUpPct is null ? "" : " and stepped up every 12 months";
+            blocks.Add(new Note($"The monthly amount is invested at the start of each month{yearly}."));
+        }
+        else if (outcome is { TargetInr: { } target, StartValueInr: { } start })
         {
             blocks.Add(new Note($"Starting from {Format.Inr(start)}; target {Format.Inr(target)}."));
         }
 
+        NeededMonthly(blocks, outcome);
+
         blocks.Add(new Note("Simulated outcomes are not forecasts: they reuse past returns, which may not repeat."));
+    }
+
+    /// <summary>The target worked backwards: what monthly amount got there, and how often.</summary>
+    private static void NeededMonthly(List<Block> blocks, GoalOutcome outcome)
+    {
+        if (outcome is not { NeededForInr: { } target, NeededMonthlyInr: { } half, NeededMonthlyLikelyInr: { } likely })
+        {
+            return;
+        }
+
+        var first = outcome.StepUpPct is { } step
+            ? $" in the first year, rising {StepUp(step)}% a year"
+            : "";
+        var besides = outcome.StartValueInr is { } capital ? $" besides {Format.Inr(capital)} now" : "";
+        blocks.Add(new Subheading($"Monthly amount that reached {Format.Inr(target)} in {Format.Years(outcome.HorizonYears)}"));
+        blocks.Add(new Facts(
+        [
+            ("In half of the simulations", $"{Format.Inr(half)} a month"),
+            ("In 8 of 10 simulations", $"{Format.Inr(likely)} a month"),
+        ]));
+        if (half == 0 || likely == 0)
+        {
+            blocks.Add(new Note("0 means the amount put in now reached the target without monthly investment."));
+        }
+
+        var stepped = outcome.StepUpPct is null ? "" : " and stepped up every 12 months";
+        blocks.Add(new Note(
+            $"Amounts are per month{first}{besides}, invested at the start of each month{stepped}. "
+            + "They come from the same simulation and are not a promise: another run draws new random futures, "
+            + "so its chance can differ by a point or two."));
+    }
+
+    private static string StepUp(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+
+    /// <summary>The monthly-investing figures for an export: an AI report need not repeat them.</summary>
+    private static string MonthlyText(GoalOutcome? outcome)
+    {
+        if (outcome is null || (outcome.MonthlySipInr is null && outcome.NeededForInr is null))
+        {
+            return "";
+        }
+
+        var lines = new List<string>();
+        var stepped = outcome.StepUpPct is { } step ? $", stepped up {StepUp(step)}% every 12 months" : "";
+        if (outcome.MonthlySipInr is { } sip)
+        {
+            lines.Add($"- Simulated: {Format.Inr(sip)} a month, invested at the start of each month{stepped}");
+            lines.Add($"- Money put in over {Format.Years(outcome.HorizonYears)}: {Format.Inr(outcome.InvestedInr)}");
+            lines.Add($"- Poor / middle / good outcome: {Format.Inr(outcome.P10Inr)} / {Format.Inr(outcome.P50Inr)} / {Format.Inr(outcome.P90Inr)}");
+            lines.Add($"- Chance of ending below what was put in: {Format.FractionPct(outcome.ProbabilityOfLoss)}");
+            if (outcome.ProbabilityOfTarget is { } chance)
+            {
+                lines.Add($"- Chance of reaching the target: {Format.FractionPct(chance)}");
+            }
+        }
+
+        if (outcome is { NeededForInr: { } target, NeededMonthlyInr: { } half, NeededMonthlyLikelyInr: { } likely })
+        {
+            lines.Add(
+                $"- Monthly amount that reached {Format.Inr(target)} in half of the simulations: {Format.Inr(half)}; "
+                + $"in 8 of 10: {Format.Inr(likely)} (start of each month{stepped}; another run can differ by a point or two)");
+        }
+
+        return "\n\n# **Monthly investing (simulated)**\n" + string.Join("\n", lines);
     }
 
     public static string Verdict(OutOfSample result)

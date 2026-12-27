@@ -2,6 +2,7 @@
 //! one, and the disclaimer that code puts on both.
 
 use crate::analysis::scoring::g;
+use crate::backtest::simulation::rupees;
 use crate::model::{
     AssetMetrics, BacktestSummary, GoalAssessment, PortfolioPosition, Risk, UserPrefs,
 };
@@ -68,7 +69,7 @@ pub fn fact_sheet(facts: &Facts) -> Value {
         map.remove("curve");
     }
     let top = &facts.metrics[..facts.metrics.len().min(TOP_SCREENED_IN_PROMPT)];
-    json!({
+    let mut sheet = json!({
         "goal": {
             "type": facts.assessment.goal_label,
             "horizon_years": facts.assessment.horizon_years,
@@ -82,7 +83,17 @@ pub fn fact_sheet(facts: &Facts) -> Value {
         "illustrative_portfolio": without_nulls(facts.portfolio),
         "backtest": backtest,
         "highest_scoring_in_screen": without_nulls(top),
-    })
+    });
+    // Named only when given, so that other runs are described as before.
+    for (name, value) in [
+        ("monthly_investment_inr", facts.prefs.monthly_sip),
+        ("yearly_step_up_pct", facts.prefs.step_up_pct),
+    ] {
+        if let Some(value) = value {
+            sheet["goal"][name] = json!(value);
+        }
+    }
+    sheet
 }
 
 pub fn prompt(facts: &Facts) -> String {
@@ -109,7 +120,7 @@ Write a structured report following the EXACT format below. The app separately s
 (Max 120 words: how the asset classes fit together, and why the mix differs from a list of the highest past returns.)
 
 # **What the Backtest Shows**
-(Max 120 words: illustrative portfolio against its benchmark, the worst fall, and the simulated chance of reaching the goal if one is given. The headline backtest holds today's picks over history they were chosen from, so it flatters them. If the fact sheet has an out_of_sample result (the whole rule re-run as it would have run each past year), give those figures against their benchmark and say how many years the rule beat it; treat that as the fairer guide.)
+(Max 120 words: monthly amounts in the fact sheet are simulation results only; never tell the person to start, raise or make any investment. Cover the illustrative portfolio against its benchmark, the worst fall, and the simulated chance of reaching the goal if one is given. The headline backtest holds today's picks over history they were chosen from, so it flatters them. If the fact sheet has an out_of_sample result (the whole rule re-run as it would have run each past year), give those figures against their benchmark and say how many years the rule beat it; treat that as the fairer guide.)
 
 # **Indian Market Context**
 (Max 50 words: general factors such as inflation, RBI policy and sector growth. No forecasts.)
@@ -190,6 +201,34 @@ pub fn plain(facts: &Facts, notice: &str) -> String {
             probability * 100.0
         ));
     }
+    if let Some(outcome) = &backtest.goal_outcome {
+        if let (Some(sip), Some(invested)) = (outcome.monthly_sip_inr, outcome.invested_inr) {
+            let rising = outcome
+                .step_up_pct
+                .map_or(String::new(), |p| format!(", rising {}% a year", g(p)));
+            lines.push(format!(
+                "The simulation invests {} a month{rising}: {} put in over {} years.",
+                rupees(sip),
+                rupees(invested),
+                g(outcome.horizon_years),
+            ));
+        }
+        if let (Some(target), Some(half), Some(likely)) = (
+            outcome.needed_for_inr,
+            outcome.needed_monthly_inr,
+            outcome.needed_monthly_likely_inr,
+        ) {
+            let stepped = outcome.step_up_pct.map_or(String::new(), |p| {
+                format!(", stepped up {}% every 12 months", g(p))
+            });
+            lines.push(format!(
+                "Monthly amount that reached {} in half of the simulations: {}; in eight of ten: {}. These are invested at the start of each month{stepped}. Another run draws new random futures, so its chance can differ by a point or two.",
+                rupees(target),
+                rupees(half),
+                rupees(likely),
+            ));
+        }
+    }
     if let Some(oos) = &backtest.out_of_sample {
         let against = oos.benchmark.as_ref().map_or(".".into(), |b| {
             format!(
@@ -220,7 +259,9 @@ static ADVICE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?ix)
         \b(?:we|i)\s+(?:strongly\s+)?(?:recommend|advise|suggest)\b
-        | \b(?:you|investors?)\s+(?:should|must|ought\s+to)\s+(?:consider\s+)?(?:buy|sell|hold|invest|allocat|purchas|exit|accumulat)
+        | \b(?:you|investors?)\s+(?:should|must|ought\s+to|needs?\s+to|ha(?:ve|s)\s+to|(?:would|will|may|might)\s+(?:need|have|want)\s+to)\s+(?:(?:also|now|consider)\s+)?(?:buy|sell|hold|invest|allocat|purchas|exit|accumulat|start|begin|increas|rais|step|top)
+        | \bconsider\s+(?:buying|selling|investing|starting|increasing|raising|stepping\s+up|topping\s+up)\b
+        | \b(?:start|begin|increase|raise|step\s+up|top\s+up)\s+(?:(?:a|an|the|your|this)\s+)?(?:monthly\s+)?(?:sip\b|monthly\s+(?:investment|amount|contribution|instalment))
         | \b(?:strong\s+)?(?:buy|sell|hold)\s+(?:rating|call|recommendation)\b
         | \bstrong\s+(?:buy|sell)\b
         | \b(?:price\s+target|target\s+price)s?\b
@@ -343,6 +384,13 @@ mod tests {
             "Our 12-month price target is higher",
             "This offers guaranteed returns",
             "A SIP is recommended",
+            "You should increase your SIP to ₹17,500.",
+            "You should start a SIP of ₹17,500 a month.",
+            "To reach the goal, increase your monthly SIP to ₹17,500.",
+            "Consider raising the monthly investment to ₹17,500.",
+            "You need to invest ₹17,500 a month to reach ₹50 lakh.",
+            "You would have to step up the amount.",
+            "Start a SIP today.",
         ] {
             assert!(advice_wording(text).is_some(), "{text}");
         }
@@ -350,6 +398,9 @@ mod tests {
             "The illustrative portfolio held 60% equity.",
             "Past performance does not guarantee future results.",
             "Annual rebalancing would sell part of the winners.",
+            "₹17,500 a month reached the target in 8 of 10 simulations.",
+            "The step-up raises the monthly investment once a year.",
+            "A monthly investment of ₹10,000, rising 10% a year, was simulated.",
         ] {
             assert_eq!(advice_wording(text), None, "{text}");
         }

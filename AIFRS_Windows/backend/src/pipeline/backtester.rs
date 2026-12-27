@@ -222,11 +222,17 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
             target_amount: prefs.target_amount,
             target_return_pct: target_return,
             return_ceiling_pct: Some(long_run_pct),
+            monthly_sip: prefs.monthly_sip,
+            step_up_pct: prefs.step_up_pct,
         },
     );
     let validation = validate_screen(universe, prices, assessment);
     let oos = out_of_sample(universe, prices, prefs, &benchmarks);
 
+    let mut positions = build.positions;
+    if let Some(monthly) = prefs.monthly_sip {
+        pf::split_monthly(&mut positions, monthly);
+    }
     let mut assessment = assessment.clone();
     let cagr = backtest.portfolio.cagr_pct;
     if let Some(target) = target_return {
@@ -244,18 +250,24 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
         }
     }
 
-    let notes: Vec<String> = validation
+    let mut notes: Vec<String> = validation
         .as_ref()
         .err()
         .map(|n| n.to_string())
         .into_iter()
         .chain(oos.as_ref().err().cloned())
         .collect();
+    if prefs.monthly_sip.is_some() {
+        notes.push(
+            "The backtest figures are for a one-time investment. The simulation invests the monthly amount at the start of each month and raises it every 12 months by any step-up."
+                .into(),
+        );
+    }
 
     Ok(Outcome {
         shortlist,
         assessment,
-        positions: build.positions,
+        positions,
         summary: BacktestSummary {
             start: backtest.start,
             end: backtest.end,

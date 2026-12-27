@@ -54,6 +54,7 @@ public sealed record Position
     public double WeightPct { get; init; }
     public double? GoalScore { get; init; }
     public double? AmountInr { get; init; }
+    public double? SipInr { get; init; }
 }
 
 public sealed record PortfolioStats
@@ -102,6 +103,12 @@ public sealed record GoalOutcome
     public int Paths { get; init; }
     public double? HistoryReturnPct { get; init; }
     public double? AssumedReturnPct { get; init; }
+    public double? MonthlySipInr { get; init; }
+    public double? StepUpPct { get; init; }
+    public double? InvestedInr { get; init; }
+    public double? NeededForInr { get; init; }
+    public double? NeededMonthlyInr { get; init; }
+    public double? NeededMonthlyLikelyInr { get; init; }
 }
 
 public sealed record RuleResult
@@ -192,7 +199,9 @@ public sealed record NewSession(
     string GoalType,
     double HorizonYears,
     double? Capital,
-    double? TargetAmount);
+    double? TargetAmount,
+    double? MonthlySip = null,
+    double? StepUpPct = null);
 
 public static class Json
 {

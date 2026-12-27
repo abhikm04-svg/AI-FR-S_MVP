@@ -47,6 +47,12 @@ public class JourneyTests
     private static void RunAnalysis(InstalledApp app)
     {
         app.Press("Nav-profile");
+        Submit(app);
+    }
+
+    /// <summary>Sends the form as it stands; opening it again would empty it.</summary>
+    private static void Submit(InstalledApp app)
+    {
         app.Press("Submit");
         Assert.True(
             Retry.WhileFalse(() => app.Has("CopyReport"), TimeSpan.FromMinutes(3)).Success,
@@ -253,6 +259,36 @@ public class JourneyTests
         Assert.True(
             read,
             $"the chart was read: line at {at}, page at {view}, window at {app.Window.BoundingRectangle}, under the pointer: {app.Under(target)}");
+    }
+
+    [Fact]
+    public void AMonthlyInvestmentIsSimulatedAndWorkedBack()
+    {
+        using var fakes = new FakeServices(Fakes);
+        IsolatedData.Fresh(fakes.Address);
+        using var app = InstalledApp.Launch();
+        app.Press("Acknowledge");
+        app.WaitForText("BackendStatus", "is running");
+
+        app.Find("StepUp").AsTextBox().Text = "99";
+        app.WaitForText("FormErrors", "Enter a yearly step-up between 0 and 50 per cent");
+        app.Find("StepUp").AsTextBox().Text = "10";
+        app.Find("MonthlySip").AsTextBox().Text = "10000";
+        app.Find("TargetAmount").AsTextBox().Text = "5000000";
+        Submit(app);
+
+        var text = Check(app, "results-with-sip");
+        foreach (var expected in new[]
+        {
+            "Money put in", "a month, rising 10% a year", "Target ₹50,00,000.", "In half of the simulations",
+            "Monthly", "₹10,000", Flat(Legal.Disclaimer),
+        })
+        {
+            // The whole screen in the message: CI is the only place this runs.
+            Assert.True(text.Contains(expected, StringComparison.Ordinal), $"No '{expected}' in: {text}");
+        }
+
+        CopyHasTheDisclaimer(app);
     }
 
     [Fact]

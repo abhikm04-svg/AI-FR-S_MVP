@@ -361,6 +361,12 @@ async fn requests_are_checked() {
         ("capital", json!(-1)),
         ("target_amount", json!(2e12)),
         ("horizon_years", json!("ten")),
+        ("monthly_sip", json!(0)),
+        ("monthly_sip", json!(2e9)),
+        ("monthly_sip", json!(100.5)),
+        ("step_up_pct", json!(-1)),
+        ("step_up_pct", json!(60)),
+        ("step_up_pct", json!(7.255)),
     ] {
         let mut bad = request();
         bad[field] = value;
@@ -737,4 +743,80 @@ async fn a_result_that_cannot_be_read_is_shown_as_failed() {
             .unwrap()
             .contains("could not be read")
     );
+}
+
+#[tokio::test]
+async fn monthly_investing_is_simulated_and_reported() {
+    let w = world().await;
+    w.ingest().await;
+    let mut wanted = request();
+    wanted["monthly_sip"] = json!(10_000);
+    wanted["step_up_pct"] = json!(10);
+    wanted["target_amount"] = json!(5_000_000);
+    let detail = w.analyse(wanted).await;
+    assert_eq!(detail["status"], "completed", "{detail}");
+
+    let goal = &detail["backtest"]["goal_outcome"];
+    assert_eq!(goal["monthly_sip_inr"], 10_000.0);
+    assert_eq!(goal["step_up_pct"], 10.0);
+    let years = goal["horizon_years"].as_f64().unwrap();
+    assert_eq!(years.fract(), 0.0);
+    let instalments: f64 = (0..years as i32).map(|y| 120_000.0 * 1.1f64.powi(y)).sum();
+    let invested = goal["invested_inr"].as_f64().unwrap();
+    assert!(
+        (invested - 500_000.0 - instalments).abs() < 0.02,
+        "{invested}"
+    );
+    let half = goal["needed_monthly_inr"].as_f64().unwrap();
+    let likely = goal["needed_monthly_likely_inr"].as_f64().unwrap();
+    assert!(likely >= half, "{likely} {half}");
+    let written = report(&detail);
+    assert!(written.contains("The simulation invests ₹10,000 a month, rising 10% a year"));
+    assert!(written.contains("Monthly amount that reached ₹5,000,000"));
+    assert!(written.contains("at the start of each month, stepped up 10% every 12 months"));
+    assert!(written.contains("can differ by a point or two"));
+    assert!(
+        detail["backtest"]["limitations"]
+            .to_string()
+            .contains("invests the monthly amount at the start of each month")
+    );
+    let split: f64 = detail["portfolio"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["sip_inr"].as_f64().unwrap())
+        .sum();
+    assert_eq!(split, 10_000.0);
+    assert_disclaimed(&detail);
+}
+
+#[test]
+fn sessions_saved_before_monthly_investing_still_read() {
+    let prefs: aifrs_backend::model::UserPrefs = serde_json::from_value(json!({
+        "instruments": ["Stocks"], "risk": "Moderate", "target_return": "12",
+        "horizon": "10 years", "goal": "Wealth creation"
+    }))
+    .unwrap();
+    assert_eq!((prefs.monthly_sip, prefs.step_up_pct), (None, None));
+    let position: aifrs_backend::model::PortfolioPosition = serde_json::from_value(json!({
+        "ticker": "A", "name": "A", "instrument_type": "Stocks", "asset_class": "equity",
+        "weight_pct": 100.0, "goal_score": null, "amount_inr": null
+    }))
+    .unwrap();
+    assert_eq!(position.sip_inr, None);
+}
+
+#[tokio::test]
+async fn a_step_up_of_nothing_is_never_called_stepped_up() {
+    let w = world().await;
+    w.ingest().await;
+    let mut wanted = request();
+    wanted["monthly_sip"] = json!(10_000);
+    wanted["step_up_pct"] = json!(0);
+    wanted["target_amount"] = json!(5_000_000);
+    let detail = w.analyse(wanted).await;
+    assert_eq!(detail["status"], "completed", "{detail}");
+    assert!(detail["backtest"]["goal_outcome"]["step_up_pct"].is_null());
+    let written = report(&detail);
+    assert!(!written.contains("stepped up") && !written.contains("rising 0%"));
 }

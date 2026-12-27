@@ -294,6 +294,7 @@ pub fn build_portfolio(
                 amount_inr: capital
                     .filter(|c| *c != 0.0)
                     .map(|c| num::round(c * weight, 2)),
+                sip_inr: None,
             }
         })
         .collect();
@@ -474,4 +475,63 @@ pub fn backtest_portfolio(
         curve: points,
         curve_series: curve,
     })
+}
+/// Splits a whole-rupee monthly amount by weight so the parts add up to it
+/// exactly: each gets its share rounded down, and the rupees left over go to the
+/// largest remainders.
+pub fn split_monthly(positions: &mut [PortfolioPosition], monthly: f64) {
+    let total: f64 = positions.iter().map(|p| p.weight_pct).sum();
+    if total.is_nan() || total <= 0.0 {
+        return;
+    }
+    let shares: Vec<f64> = positions
+        .iter()
+        .map(|p| monthly * p.weight_pct / total)
+        .collect();
+    let mut parts: Vec<f64> = shares.iter().map(|s| s.floor()).collect();
+    let mut order: Vec<usize> = (0..parts.len()).collect();
+    order.sort_by(|&a, &b| (shares[b] - parts[b]).total_cmp(&(shares[a] - parts[a])));
+    let left = monthly - parts.iter().sum::<f64>();
+    for (&i, _) in order.iter().zip(0..left.round() as u64) {
+        parts[i] += 1.0;
+    }
+    for (position, part) in positions.iter_mut().zip(parts) {
+        position.sip_inr = Some(part);
+    }
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::*;
+
+    fn holding(weight_pct: f64) -> PortfolioPosition {
+        PortfolioPosition {
+            ticker: "T".into(),
+            name: "N".into(),
+            instrument_type: "Stocks".into(),
+            asset_class: "equity".into(),
+            weight_pct,
+            goal_score: None,
+            amount_inr: None,
+            sip_inr: None,
+        }
+    }
+
+    #[test]
+    fn the_monthly_split_adds_up_to_the_rupee() {
+        for (weights, monthly) in [
+            (vec![33.33, 33.33, 33.33], 10_000.0),
+            (vec![50.0, 30.0, 20.0], 1.0),
+            (vec![10.0, 9.99, 40.01, 40.0], 12_347.0),
+        ] {
+            let mut positions: Vec<_> = weights.iter().copied().map(holding).collect();
+            split_monthly(&mut positions, monthly);
+            let parts: Vec<f64> = positions.iter().map(|p| p.sip_inr.unwrap()).collect();
+            assert_eq!(parts.iter().sum::<f64>(), monthly, "{parts:?}");
+            assert!(parts.iter().all(|p| p.fract() == 0.0 && *p >= 0.0));
+        }
+        let mut none = [holding(0.0)];
+        split_monthly(&mut none, 100.0);
+        assert_eq!(none[0].sip_inr, None);
+    }
 }

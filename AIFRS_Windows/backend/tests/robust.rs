@@ -95,6 +95,8 @@ fn exercise(close: &Series) {
 
 fn prefs(target: &str, capital: Option<f64>, amount: Option<f64>, years: f64) -> UserPrefs {
     UserPrefs {
+        monthly_sip: capital.map(|c| c / 10.0),
+        step_up_pct: amount.map(|_| 10.0),
         instruments: vec!["Stocks".into(), "Mutual Funds/ETFs".into()],
         risk: Risk::One("Aggressive".into()),
         target_return: target.into(),
