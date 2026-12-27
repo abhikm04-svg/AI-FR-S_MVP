@@ -30,6 +30,7 @@ internal static class BlockView
         Facts f => Table(new Table(new[] { "", "" }, f.Items.Select(i => (IReadOnlyList<string>)new[] { i.Label, i.Value }).ToArray()), header: false),
         Cards c => Cards(c),
         Allocation a => Allocation(a),
+        SuggestedTable t => Suggested(t),
         LineChart c => Lines(c),
         ScatterChart c => Scatter(c),
         Report r => Ui.Card(Report(r.Lines)),
@@ -222,13 +223,85 @@ internal static class BlockView
         {
             var (name, percent) = allocation.Parts[i];
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(percent, GridUnitType.Star) });
-            var part = new Rectangle { Fill = Palette[i % Palette.Length] };
+            var part = new Rectangle { Fill = Theme.OfClass(name) };
             Grid.SetColumn(part, i);
             bar.Children.Add(part);
-            legend.Children.Add(Legend(Palette[i % Palette.Length], $"{name} {Format.Pct(percent, 0)}"));
+            legend.Children.Add(Legend(Theme.OfClass(name), $"{name} {Format.Pct(percent, 0)}"));
         }
 
         return Ui.Column(8, bar, legend);
+    }
+
+    /// <summary>A card for each class: a holding's name and kind at the left, its share large at
+    /// the right with the money under it. Names wrap, so nothing is cut off in a small window.</summary>
+    private static UIElement Suggested(SuggestedTable table)
+    {
+        var all = Ui.Column(8);
+        all.Id("SuggestedPortfolio");
+        foreach (var group in table.Classes)
+        {
+            var colour = Theme.OfClass(group.Name);
+            var head = Line(
+                Ui.Row(8, new Rectangle { Width = 12, Height = 12, RadiusX = 3, RadiusY = 3, Fill = colour, VerticalAlignment = VerticalAlignment.Center }, Ui.Heading(group.Name, 16)),
+                Ui.Heading(Format.Pct(group.Percent), 16),
+                Money(group.Amount, group.Monthly));
+            var rows = Ui.Column(0, head);
+            foreach (var holding in group.Holdings)
+            {
+                var share = new TextBlock { Text = Format.Pct(holding.Percent), FontSize = 20, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right };
+                // How big the share is, drawn: the figure beside it says the same.
+                var track = new Grid { Width = 96, Height = 4, HorizontalAlignment = HorizontalAlignment.Right };
+                track.Children.Add(new Rectangle { Fill = Theme.Line, RadiusX = 2, RadiusY = 2 });
+                track.Children.Add(new Rectangle { Fill = colour, RadiusX = 2, RadiusY = 2, Width = 96 * Math.Clamp(holding.Percent, 0, 100) / 100, HorizontalAlignment = HorizontalAlignment.Left });
+                var row = Line(Ui.Column(2, Ui.Text(holding.Name), Ui.Muted(holding.Detail)), Ui.Column(2, share, track), Money(holding.Amount, holding.Monthly));
+                rows.Children.Add(new Border { Child = row, BorderBrush = Theme.Line, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 8, 0, 8) });
+            }
+
+            var card = Ui.Card(rows);
+            card.BorderThickness = new Thickness(4, 1, 1, 1);
+            card.BorderBrush = colour;
+            all.Children.Add(card);
+        }
+
+        if (table.Amount is not null || table.Monthly is not null)
+        {
+            var total = Ui.Card(Line(Ui.Heading("Total", 16), new TextBlock(), Money(table.Amount, table.Monthly)));
+            all.Children.Add(total);
+        }
+
+        return all;
+    }
+
+    private static FrameworkElement Money(string? amount, string? monthly)
+    {
+        var column = Ui.Column(2);
+        foreach (var text in new[] { amount, monthly is null ? null : monthly + " a month" })
+        {
+            if (text is not null)
+            {
+                column.Children.Add(new TextBlock { Text = text, HorizontalAlignment = HorizontalAlignment.Right });
+            }
+        }
+
+        return column;
+    }
+
+    /// <summary>A name that takes what room there is, then a share and money in columns that line up.</summary>
+    private static Grid Line(FrameworkElement name, FrameworkElement share, FrameworkElement money)
+    {
+        var grid = new Grid { ColumnSpacing = 16 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(112) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(128) });
+        share.HorizontalAlignment = HorizontalAlignment.Right;
+        money.HorizontalAlignment = HorizontalAlignment.Right;
+        share.VerticalAlignment = money.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(share, 1);
+        Grid.SetColumn(money, 2);
+        grid.Children.Add(name);
+        grid.Children.Add(share);
+        grid.Children.Add(money);
+        return grid;
     }
 
     private static UIElement Legend(Brush colour, string text) =>
@@ -252,14 +325,14 @@ internal static class BlockView
         var legend = Ui.Row(
             16,
             Legend(Palette[2], "● Bullish trend"),
-            Legend(Palette[4], "◆ Bearish trend"),
+            Legend(Palette[3], "◆ Bearish trend"),
             Ui.Muted("Larger mark: higher Sharpe ratio"));
         var key = Ui.Column(
             4,
             [.. chart.Assets.Select((a, i) => Ui.Text(
                 $"{i + 1}. {(a.Trend == "Bullish" ? "●" : "◆")} {a.Name} · {Format.AssetClass(a.AssetClass)}"))]);
         // Beside the chart where there is room, so a number can be looked up without scrolling.
-        var drawing = Ui.Column(8, new ScatterChartView(chart, Palette[2], Palette[4]), legend);
+        var drawing = Ui.Column(8, new ScatterChartView(chart, Palette[2], Palette[3]), legend);
         var whole = new Grid { ColumnSpacing = 24, RowSpacing = 8 };
         whole.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         whole.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

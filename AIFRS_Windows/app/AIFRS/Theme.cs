@@ -19,6 +19,21 @@ internal static class Theme
 
     public static SolidColorBrush Loss { get; } = new();
 
+    public static SolidColorBrush Equity { get; } = new();
+
+    public static SolidColorBrush Debt { get; } = new();
+
+    public static SolidColorBrush Gold { get; } = new();
+
+    /// <summary>The one colour of an asset class, the same wherever it is drawn.</summary>
+    public static SolidColorBrush OfClass(string name) => name switch
+    {
+        "Equity" => Equity,
+        "Debt" => Debt,
+        "Gold" => Gold,
+        _ => Muted,
+    };
+
     public static SolidColorBrush[] Series { get; } =
         Enumerable.Range(0, 8).Select(_ => new SolidColorBrush()).ToArray();
 
@@ -33,6 +48,9 @@ internal static class Theme
         Muted.Color = Of(colours.Muted);
         Gain.Color = Of(colours.Gain);
         Loss.Color = Of(colours.Loss);
+        Equity.Color = Of(colours.Equity);
+        Debt.Color = Of(colours.Debt);
+        Gold.Color = Of(colours.Gold);
         for (var i = 0; i < Series.Length; i++)
         {
             Series[i].Color = Of(colours.Series[i]);

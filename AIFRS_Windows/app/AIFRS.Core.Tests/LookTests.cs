@@ -16,6 +16,14 @@ public sealed class LookTests
         }
 
         Assert.Equal(8, colours.Series.Distinct().Count());
+        // Equity, debt and gold each keep a colour that no chart line borrows.
+        int[] classes = [colours.Equity, colours.Debt, colours.Gold];
+        Assert.Equal(3, classes.Distinct().Count());
+        Assert.Empty(classes.Intersect(colours.Series));
+        foreach (var behind in new[] { colours.Page, colours.Card })
+        {
+            Assert.All(classes, c => Assert.True(Look.Contrast(c, behind) >= 3, $"{c:X6} on {behind:X6}"));
+        }
     }
 
     [Fact]
@@ -82,7 +90,7 @@ public sealed class LookTests
     [Fact]
     public void Only_a_few_sections_are_linked_and_only_some_stops_are_retried()
     {
-        Assert.Equal("Portfolio", Look.Jump("Illustrative portfolio"));
+        Assert.Equal("Portfolio", Look.Jump("Suggested portfolio"));
         Assert.Null(Look.Jump("Stocks · Equity"));
         Assert.True(Failures.Retryable("NSE equity list failed: could not connect"));
         Assert.False(Failures.Retryable("No assets met the limits for a 5-year wealth goal."));
@@ -179,6 +187,44 @@ public sealed class LookTests
     }
 
     [Fact]
+    public void The_suggested_portfolio_comes_first_grouped_with_subtotals_and_says_what_it_lacks()
+    {
+        var session = new SessionDetail
+        {
+            Status = "completed",
+            FinalThesis = Legal.WithDisclaimer("Commentary."),
+            GoalAssessment = new() { GoalLabel = "Wealth", HorizonYears = 10, IdealMix = new() { ["equity"] = 60, ["debt"] = 30, ["gold"] = 10 } },
+            Portfolio =
+            [
+                new() { Name = "Gilt Fund", AssetClass = "debt", InstrumentType = "Mutual Funds", Ticker = "1", WeightPct = 30, AmountInr = 30000 },
+                new() { Name = "Small Share", AssetClass = "equity", InstrumentType = "Stocks", Ticker = "S.NS", WeightPct = 10, AmountInr = 10000 },
+                new() { Name = "A very long index fund name that has to wrap onto a second line", AssetClass = "equity", InstrumentType = "Mutual Funds", Ticker = "2", WeightPct = 60, GoalScore = 72.4, AmountInr = 60000 },
+            ],
+        };
+        var blocks = Results.Build(session, null).ToList();
+        var section = blocks.FindIndex(b => b is Section { Text: Results.PortfolioTitle });
+        // Straight after the summary and before the report.
+        Assert.True(section > blocks.FindIndex(b => b is Cards));
+        Assert.True(section < blocks.FindIndex(b => b is Report));
+        Assert.Equal(Results.PortfolioMeans, ((Section)blocks[section]).Subtitle);
+        var table = blocks.OfType<SuggestedTable>().Single();
+        Assert.Equal(["Equity", "Debt"], table.Classes.Select(c => c.Name));
+        Assert.Equal((70d, "₹70,000"), (table.Classes[0].Percent, table.Classes[0].Amount));
+        Assert.Equal([60d, 10d], table.Classes[0].Holdings.Select(h => h.Percent));
+        Assert.Equal("Mutual Funds · 2 · goal fit 72", table.Classes[0].Holdings[0].Detail);
+        Assert.Equal("₹1,00,000", table.Amount);
+        Assert.Contains(blocks, b => b is Note { Text: var t } && t.StartsWith("No gold here, though this goal's mix would hold some.", StringComparison.Ordinal));
+        var text = Results.Export(session);
+        Assert.StartsWith($"# **{Results.PortfolioTitle}**\nWealth · ", text, StringComparison.Ordinal);
+        Assert.Contains("**Equity: 70.0%, ₹70,000**", text, StringComparison.Ordinal);
+        Assert.True(text.IndexOf("**Total, ₹1,00,000**", StringComparison.Ordinal) < text.IndexOf("Commentary.", StringComparison.Ordinal));
+        Assert.EndsWith(Legal.DisclaimerWithoutAi, text.TrimEnd(), StringComparison.Ordinal);
+        Assert.Equal(text.IndexOf(Results.PortfolioTitle, StringComparison.Ordinal), text.LastIndexOf(Results.PortfolioTitle, StringComparison.Ordinal));
+        var none = Results.Build(session with { GoalAssessment = null }, null);
+        Assert.Contains(none, b => b is Note { Text: "No gold here: this goal's mix holds none." });
+    }
+
+    [Fact]
     public void The_results_open_with_what_a_person_looks_for()
     {
         var session = new SessionDetail
@@ -187,8 +233,9 @@ public sealed class LookTests
             Backtest = new() { GoalOutcome = new() { ProbabilityOfTarget = 0.8, P50Inr = 900000, HorizonYears = 10 } },
         };
         var glance = Results.Build(session, null).OfType<Cards>().First();
-        Assert.Equal(["Chance of reaching the goal", "Typical outcome", "Mix"], glance.Items.Select(i => i.Title));
-        Assert.Equal("75 / 25", glance.Items[2].Big);
+        Assert.Equal(["Chance of reaching the goal", "Typical outcome"], glance.Items.Select(i => i.Title));
+        // The mix is the coloured bar straight below the cards.
+        Assert.Equal([("Equity", 75d), ("Debt", 25d)], Results.Build(session, null).OfType<Allocation>().First().Parts);
         Assert.Contains(Results.Build(session, null).OfType<Section>(), s => Look.Jump(s.Text) == "Portfolio");
         Assert.All(glance.Items.Take(2), i => Assert.EndsWith("before tax and costs", i.Small, StringComparison.Ordinal));
         var outcome = session.Backtest.GoalOutcome! with

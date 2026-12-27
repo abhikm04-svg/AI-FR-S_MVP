@@ -41,7 +41,7 @@ public sealed class ApiClientTests(Engine engine) : IClassFixture<Engine>
         Assert.EndsWith(Legal.DisclaimerWithoutAi, session.FinalThesis.TrimEnd());
         Assert.EndsWith(Legal.DisclaimerWithoutAi, Results.Export(session).TrimEnd());
         Assert.Contains(blocks, b => b is Note { Text: var t } && t == Legal.DisclaimerWithoutAi);
-        Assert.Contains(blocks, b => b is Section { Text: "Illustrative portfolio" });
+        Assert.Contains(blocks, b => b is Section { Text: "Suggested portfolio" });
         Assert.Contains(blocks, b => b is Section { Text: "Highest-scoring in this screen" });
         Assert.Contains(blocks, b => b is LineChart);
         Assert.Contains(blocks, b => b is ScatterChart);

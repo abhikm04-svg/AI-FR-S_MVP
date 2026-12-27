@@ -4,7 +4,8 @@ namespace AIFRS.Core;
 
 /// <summary>A colour, as 0xRRGGBB.</summary>
 public sealed record Colours(
-    int Page, int Card, int Line, int Muted, int Gain, int Loss, IReadOnlyList<int> Series);
+    int Page, int Card, int Line, int Muted, int Gain, int Loss, IReadOnlyList<int> Series,
+    int Equity, int Debt, int Gold);
 
 public enum Tone
 {
@@ -19,7 +20,7 @@ public static partial class Look
 {
     private static readonly Dictionary<string, string> Jumps = new()
     {
-        ["Illustrative portfolio"] = "Portfolio",
+        [Results.PortfolioTitle] = "Portfolio",
         ["Will it reach your goal?"] = "Your goal",
         ["Backtest: portfolio and benchmark"] = "Backtest",
         ["Risk and return"] = "Risk and return",
@@ -32,11 +33,13 @@ public static partial class Look
 
     public static Colours Light { get; } = new(
         0xF5F5F5, 0xFFFFFF, 0xD8D7D2, 0x52514E, 0x0A6E47, 0xB3261E,
-        [0x2A78D6, 0xC2521F, 0x12855C, 0x9A6700, 0xC4507C, 0x7A4FC0, 0x0F7F7F, 0x5B6270]);
+        [0x2A78D6, 0xC2521F, 0x12855C, 0xC4507C, 0x5B6270, 0x8C3B2A, 0xA0329F, 0x5E6B00],
+        Equity: 0x5B4BC4, Debt: 0x0E7490, Gold: 0x8A6D00);
 
     public static Colours Dark { get; } = new(
         0x141414, 0x1F1F1F, 0x3A3A37, 0xC3C2B7, 0x4CC38A, 0xFF8A8A,
-        [0x3987E5, 0xE06A38, 0x1FAE7C, 0xC98500, 0xD9659A, 0x9B7BE0, 0x2AA7B0, 0x9AA3B2]);
+        [0x3987E5, 0xE06A38, 0x1FAE7C, 0xD9659A, 0x9AA3B2, 0xD07A66, 0xD77BD6, 0x9AAB2E],
+        Equity: 0x9C8CFF, Debt: 0x35B6D4, Gold: 0xE0B52E);
 
     /// <summary>The WCAG contrast ratio of two colours, from 1 to 21.</summary>
     public static double Contrast(int first, int second)

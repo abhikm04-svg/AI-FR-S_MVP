@@ -35,13 +35,14 @@ public static class Results
                 : "Written without AI. Figures computed on this PC."),
         };
         AtAGlance(blocks, session);
+        // First after the summary: it is what most people come for.
+        Portfolio(blocks, session.Portfolio, session.GoalAssessment);
         blocks.Add(new Report(Markdown.Parse(Legal.WithDisclaimer(session.FinalThesis, Legal.For(session.ReportSource)))));
         if (session.GoalAssessment is { } goal)
         {
             GoalFit(blocks, goal);
         }
 
-        Portfolio(blocks, session.Portfolio);
         if (session.Overlap is { } overlap)
         {
             OverlapBlocks(blocks, overlap);
@@ -86,16 +87,6 @@ public static class Results
         // The tables go before the disclaimer, which stays last.
         var at = text.LastIndexOf("\n---\n\n# **Disclaimer**", StringComparison.Ordinal);
         var body = at < 0 ? text : text[..at].TrimEnd();
-        if (session.Portfolio.Count > 0)
-        {
-            body += "\n\n# **Illustrative portfolio (table)**\n" + string.Join(
-                "\n",
-                session.Portfolio.OrderByDescending(p => p.WeightPct).Select(p =>
-                    $"- {p.Name} ({p.Ticker}), {Format.AssetClass(p.AssetClass)}: {Format.Pct(p.WeightPct)}"
-                    + (p.AmountInr is null ? "" : $", {Format.Inr(p.AmountInr)}")
-                    + (p.SipInr is null ? "" : $", {Format.Inr(p.SipInr)} a month")));
-        }
-
         if (session.Overlap is { } overlap)
         {
             body += OverlapText(overlap);
@@ -105,7 +96,7 @@ public static class Results
 
         body += InflationText(session.Backtest?.GoalOutcome) + MonthlyText(session.Backtest?.GoalOutcome)
             + TaxText(session.Backtest, today ?? DateOnly.FromDateTime(DateTime.Today));
-        return Legal.WithDisclaimer(body, Legal.For(session.ReportSource));
+        return Legal.WithDisclaimer(PortfolioText(session) + body, Legal.For(session.ReportSource));
     }
 
     private static void GoalFit(List<Block> blocks, GoalAssessment goal)
@@ -141,56 +132,103 @@ public static class Results
         blocks.AddRange(goal.Warnings.Select(w => new Warning(w)));
     }
 
-    private static void Portfolio(List<Block> blocks, List<Position> positions)
+    public const string PortfolioTitle = "Suggested portfolio";
+
+    public const string PortfolioMeans =
+        "An illustrative mix for this goal, worked out by fixed rules. It is not financial advice.";
+
+    private static readonly string[] Classes = ["equity", "debt", "gold"];
+
+    /// <summary>Equity, debt, then gold, each with its holdings from the largest.</summary>
+    private static SuggestedTable Suggested(List<Position> positions)
+    {
+        var amounts = positions.Any(p => p.AmountInr is not null);
+        var monthly = positions.Any(p => p.SipInr is not null);
+        string? Money(IEnumerable<double?> parts, bool shown) => shown ? Format.Inr(parts.Sum(v => v ?? 0)) : null;
+        var classes = positions
+            .GroupBy(p => p.AssetClass)
+            .OrderBy(g => Array.IndexOf(Classes, g.Key) is var at && at < 0 ? Classes.Length : at)
+            .Select(g => new SuggestedClass(
+                Format.AssetClass(g.Key),
+                g.Sum(p => p.WeightPct),
+                Money(g.Select(p => p.AmountInr), amounts),
+                Money(g.Select(p => p.SipInr), monthly),
+                [.. g.OrderByDescending(p => p.WeightPct).Select(p => new SuggestedHolding(
+                    p.Name,
+                    Detail(p),
+                    p.WeightPct,
+                    p.AmountInr is null ? null : Format.Inr(p.AmountInr),
+                    p.SipInr is null ? null : Format.Inr(p.SipInr)))]))
+            .ToList();
+        return new SuggestedTable(
+            classes,
+            Money(positions.Select(p => p.AmountInr), amounts),
+            Money(positions.Select(p => p.SipInr), monthly));
+    }
+
+    private static string Detail(Position p) => string.Join(" · ", new[]
+    {
+        p.InstrumentType,
+        p.Ticker,
+        p.GoalScore is null ? "" : $"goal fit {Format.Num(p.GoalScore, 0)}",
+    }.Where(part => part.Length > 0));
+
+    /// <summary>Which of the three classes the portfolio does without, so a gap is never silent.</summary>
+    private static IEnumerable<string> LeftOut(List<Position> positions, GoalAssessment? goal) =>
+        Classes
+            .Where(c => positions.All(p => p.AssetClass != c))
+            .Select(c => goal?.IdealMix.GetValueOrDefault(c) > 0
+                ? $"No {Format.AssetClass(c).ToLowerInvariant()} here, though this goal's mix would hold some. Goal fit, further down, says why."
+                : $"No {Format.AssetClass(c).ToLowerInvariant()} here: this goal's mix holds none.");
+
+    private static void Portfolio(List<Block> blocks, List<Position> positions, GoalAssessment? goal)
     {
         if (positions.Count == 0)
         {
             return;
         }
 
-        blocks.Add(new Section(
-            "Illustrative portfolio",
-            "Weights follow the goal's allocation target, capped per holding and sized by volatility."));
-        blocks.Add(new Allocation([.. positions
-            .GroupBy(p => p.AssetClass)
-            .Select(g => (Format.AssetClass(g.Key), g.Sum(p => p.WeightPct)))
-            .OrderByDescending(g => g.Item2)]));
-        // Money columns only for the money that was given.
-        var columns = new List<(string Heading, Func<Position, string> Cell, string Total)>
+        blocks.Add(new Section(PortfolioTitle, PortfolioMeans));
+        var table = Suggested(positions);
+        blocks.Add(new Allocation([.. table.Classes.Select(c => (c.Name, c.Percent))]));
+        blocks.Add(table);
+        blocks.AddRange(LeftOut(positions, goal).Select(line => new Note(line)));
+    }
+
+    /// <summary>The same table as text, at the head of a copied or saved report.</summary>
+    private static string PortfolioText(SessionDetail session)
+    {
+        if (session.Portfolio.Count == 0)
         {
-            ("Holding", p => $"{p.Name} ({p.Ticker})", "Total"),
-            ("Class", p => Format.AssetClass(p.AssetClass), ""),
-            ("Weight", p => Format.Pct(p.WeightPct), ""),
-        };
-        var amounts = positions.Any(p => p.AmountInr is not null);
-        if (amounts)
-        {
-            columns.Add(("Amount", p => Format.Inr(p.AmountInr), Format.Inr(positions.Sum(p => p.AmountInr ?? 0))));
+            return "";
         }
 
-        var monthly = positions.Any(p => p.SipInr is not null);
-        if (monthly)
+        var table = Suggested(session.Portfolio);
+        static string Money(string? amount, string? monthly) =>
+            (amount is null ? "" : $", {amount}") + (monthly is null ? "" : $", {monthly} a month");
+        var lines = new List<string> { $"# **{PortfolioTitle}**" };
+        if (session.GoalAssessment is { } goal)
         {
-            columns.Add(("Monthly", p => Format.Inr(p.SipInr), Format.Inr(positions.Sum(p => p.SipInr ?? 0))));
+            lines.Add($"{goal.GoalLabel} · {Format.Years(goal.HorizonYears)}");
         }
 
-        columns.Add(("Goal fit", p => Format.Num(p.GoalScore, 0), ""));
-        var rows = positions
-            .OrderByDescending(p => p.WeightPct)
-            .Select(p => (IReadOnlyList<string>)[.. columns.Select(c => c.Cell(p))])
-            .ToList();
-        if (amounts || monthly)
+        lines.Add(PortfolioMeans);
+        foreach (var group in table.Classes)
         {
-            rows.Add([.. columns.Select(c => c.Total)]);
+            lines.Add("");
+            lines.Add($"**{group.Name}: {Format.Pct(group.Percent)}{Money(group.Amount, group.Monthly)}**");
+            lines.AddRange(group.Holdings.Select(h =>
+                $"- {h.Name} ({h.Detail}): {Format.Pct(h.Percent)}{Money(h.Amount, h.Monthly)}"));
         }
 
-        var help = new Dictionary<string, string> { ["Goal fit"] = GoalFitHelp };
-        if (monthly)
+        if (table.Amount is not null || table.Monthly is not null)
         {
-            help["Monthly"] = "Each holding's share of the first year's monthly amount";
+            lines.Add("");
+            lines.Add($"**Total{Money(table.Amount, table.Monthly)}**");
         }
 
-        blocks.Add(new Table([.. columns.Select(c => c.Heading)], rows, help));
+        lines.AddRange(LeftOut(session.Portfolio, session.GoalAssessment));
+        return string.Join("\n", lines) + "\n\n";
     }
 
     private const string OverlapMethod =
@@ -966,17 +1004,6 @@ public static class Results
                 "Typical outcome",
                 typical is { } rupees ? Format.Inr(rupees) : Format.Num(outcome.P50Multiple) + "×",
                 $"the median after {Format.Years(outcome.HorizonYears)}, {basis}"));
-        }
-
-        var mix = session.Portfolio
-            .GroupBy(p => p.AssetClass)
-            .Select(g => (Name: Format.AssetClass(g.Key), Percent: g.Sum(p => p.WeightPct)))
-            .OrderByDescending(g => g.Percent)
-            .ToList();
-        if (mix.Count > 0)
-        {
-            cards.Add(("Mix", string.Join(" / ", mix.Select(m => Format.Num(m.Percent, 0))),
-                string.Join(" / ", mix.Select(m => m.Name))));
         }
 
         if (cards.Count > 0)

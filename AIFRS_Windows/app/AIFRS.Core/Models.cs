@@ -70,6 +70,7 @@ public sealed record Position
     public string Ticker { get; init; } = "";
     public string Name { get; init; } = "";
     public string AssetClass { get; init; } = "";
+    public string InstrumentType { get; init; } = "";
     public double WeightPct { get; init; }
     public double? GoalScore { get; init; }
     public double? AmountInr { get; init; }

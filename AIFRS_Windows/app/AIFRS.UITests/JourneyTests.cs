@@ -100,7 +100,7 @@ public partial class JourneyTests
         RunAnalysis(app);
         var report = Check(app, "results-without-ai");
         Assert.Contains(Flat(Legal.DisclaimerWithoutAi), report, StringComparison.Ordinal);
-        Assert.Contains("Illustrative portfolio", report, StringComparison.Ordinal);
+        Assert.Contains("Suggested portfolio", report, StringComparison.Ordinal);
         Assert.Contains("Highest-scoring in this screen", report, StringComparison.Ordinal);
         // One fund's house publishes its file to be downloaded; the other's is unknown.
         Assert.Contains("Fund overlap", report, StringComparison.Ordinal);
