@@ -28,6 +28,9 @@ The web app's Cancel, Share and Export PDF buttons were disabled placeholders an
 One at a time, each in its own pull request into `develop`, started only after the one before is merged
 with CI green and no open review finding. The Python app has none of these, so they are checked against
 worked examples and closed-form results, and a run that uses none of the new inputs gives the same figures.
+Phase 8 is the exception, on purpose: a new analysis in the app uses dated interest rates and inflation, so
+some figures differ from the web app's with no new input (see "Deliberate differences"). Only a run without
+rates, as in the parity tests, is unchanged.
 
 | Feature | State |
 |---|---|
@@ -36,8 +39,12 @@ worked examples and closed-form results, and a run that uses none of the new inp
 | 3 Tax, exit loads and trading costs | **done** (merged 27 Dec 2026) |
 | 4 "What if" sliders | **done** (merged 27 Dec 2026) |
 | 5 Goal check-ins | **done** (merged 27 Dec 2026) |
-| 6 Fund overlap | step 1 done; you chose automatic download; step 2 follows phase 7 and needs the terms confirmed first |
-| 7 Import your own portfolio from a CAS statement | built; in review |
+| 6 Fund overlap | **done** (merged 27 Dec 2026): PPFAS and Tata download automatically; other houses' files you download and open. 6.b (every source's terms read in full) is only done in part |
+| 7 Import your own portfolio from a CAS statement | **done** (merged 27 Dec 2026); only invented statements have been read |
+| 8 Current interest and inflation rates | **done** (merged 27 Dec 2026) |
+
+Every phase of the plan is now in `develop`. What is left is the plan's final step, **Release** (see "Needs
+the user"), and the items listed there.
 
 The phase plan the user reviews is a Claude Doc ("AIFRS Windows: plan for features 1 to 6"); each
 phase's stories and tasks are copied here as its pull request starts.
@@ -712,7 +719,7 @@ The live probe of the data sources now gates like every other job.
 ## Working notes
 
 - Branch: `aifrs-windows`. Finished work merges into `develop` (the user's instruction, 26 Dec 2026), not
-  `main`. No Release is published.
+  `main`. This session publishes no Release; see "Release" under "Needs the user".
 - The gate is `python scripts/gate.py` (in `AIFRS_Windows/`); the `windows` stage runs in CI.
 - Coverage floors: Rust 95% of lines, `AIFRS.Core` 98%, set at what is reached. What the floors leave
   uncovered is mostly error branches that need a failing disk, database or operating system to reach
@@ -727,8 +734,19 @@ The live probe of the data sources now gates like every other job.
 
 - **Try your own statement** in the installed app (phase 7). Only invented statements have been read. Do not
   put a real statement in the repository, a pull request or a chat.
-- **Fund overlap (phase 6):** only PPFAS's and Tata's terms permit the download. Decide whether files of
-  other fund houses may be opened by hand in the app, or whether their funds stay unknown.
+- **Try a fund house's file** you download yourself (phase 6). Apart from PPFAS's and Tata's, no house's real
+  file has been tried; the app lists what it finds before using it.
+- **Release (the plan's last step).** The coordinating session reports that you asked for it and that it will
+  publish it; the session that built the app has not seen that request. The questions under "Before
+  publishing" below are still open and are yours to settle. Its tasks:
+  - [ ] R.a Confirm that every phase is done, or that you decided to leave it out
+  - [ ] R.b Build and test `setup.exe` from the final commit on `develop`, with every check green
+  - [ ] R.c Publish that exact file, with its SHA-256 checksum, what is new, the known limits, the SmartScreen
+    warning, and the notice that reports are AI-generated and not financial advice under SEBI's rules
+  - [ ] R.d Download it from the release page and confirm that it matches the tested file
+
+  The tested file is the `aifrs-setup` artifact of the "AIFRS Windows" run on that commit. It expires after 7
+  days; a re-run builds a different file, so publish only one whose own run passed, and compare with that.
 - Optional: open the gazette notification of 25 March 2026 and confirm the 4% inflation target; it was read
   only through search results (see phase 2).
 
@@ -749,6 +767,9 @@ The live probe of the data sources now gates like every other job.
 ## Deliberate differences from the web app
 
 - SQLite instead of Postgres; no Docker.
+- Risk is measured against each year's 91-day Treasury bill yield instead of a flat 6%, debt's assumed
+  return follows today's bond yield, and inflation starts from the latest official figure. Sharpe and Sortino
+  ratios, the scores built on them and the chance of reaching a goal can differ from the web app's.
 - The report provider is chosen in the app; no `.env` file or `GEMINI_API_KEY` variable.
 - LLM timeout is 180 s (was 90 s), since current reasoning models can take longer.
 - A dividend yield is shown from Yahoo's fraction. The Python code multiplies Yahoo's percentage by 100
