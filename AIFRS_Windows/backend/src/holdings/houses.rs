@@ -58,14 +58,19 @@ const fn downloaded(
     }
 }
 
-pub const HOUSES: [House; 47] = [
-    unlisted("360 ONE Mutual Fund", &["360 one "]),
-    unlisted("Abakkus Mutual Fund", &["abakkus "]),
+pub const HOUSES: [House; 54] = [
+    home("360 ONE Mutual Fund", &["360 one "], "https://360.one/"),
+    page(
+        "Abakkus Mutual Fund",
+        &["abakkus "],
+        "https://www.abakkusmf.com/statutory-disclosures.html",
+    ),
     page(
         "Aditya Birla Sun Life Mutual Fund",
-        &["aditya birla sun life "],
+        &["aditya birla sun life ", "ask "],
         "https://mutualfund.adityabirlacapital.com/forms-and-downloads/portfolio",
     ),
+    unlisted("AlphaGrep Mutual Fund", &["alphagrep "]),
     unlisted("Angel One Mutual Fund", &["angel one "]),
     page(
         "Axis Mutual Fund",
@@ -73,7 +78,11 @@ pub const HOUSES: [House; 47] = [
         "https://www.axismf.com/statutory-disclosures",
     ),
     unlisted("Bajaj Finserv Mutual Fund", &["bajaj finserv "]),
-    unlisted("Bandhan Mutual Fund", &["bandhan "]),
+    home(
+        "Bandhan Mutual Fund",
+        &["bandhan ", "idfc "],
+        "https://bandhanmutual.com/",
+    ),
     page(
         "Bank of India Mutual Fund",
         &["bank of india "],
@@ -84,15 +93,32 @@ pub const HOUSES: [House; 47] = [
         &["baroda bnp paribas "],
         "https://www.barodabnpparibasmf.in/downloads/monthly-portfolio-scheme",
     ),
-    unlisted("Canara Robeco Mutual Fund", &["canara robeco "]),
-    unlisted("Capitalmind Mutual Fund", &["capitalmind "]),
+    home(
+        "Canara Robeco Mutual Fund",
+        &["canara robeco "],
+        "https://canararobeco.com/",
+    ),
+    page(
+        "Capitalmind Mutual Fund",
+        &["capitalmind "],
+        "https://capitalmindmf.com/statutory-disclosures.html",
+    ),
+    page(
+        "Carnelian Mutual Fund",
+        &["carnelian "],
+        "https://carnelianmf.com/statutory-disclosures",
+    ),
     unlisted("Choice Mutual Fund", &["choice "]),
     page(
         "DSP Mutual Fund",
         &["dsp "],
         "https://www.dspim.com/mandatory-disclosures/portfolio-disclosures",
     ),
-    unlisted("Edelweiss Mutual Fund", &["edelweiss ", "bharat bond "]),
+    home(
+        "Edelweiss Mutual Fund",
+        &["edelweiss ", "bharat bond "],
+        "https://edelweissmf.com/",
+    ),
     unlisted(
         "Franklin Templeton Mutual Fund",
         &["franklin ", "templeton "],
@@ -107,7 +133,7 @@ pub const HOUSES: [House; 47] = [
         &["hdfc "],
         "https://www.hdfcfund.com/statutory-disclosure/portfolio/monthly-portfolio",
     ),
-    unlisted("Helios Mutual Fund", &["helios "]),
+    home("Helios Mutual Fund", &["helios "], "https://heliosmf.in/"),
     page(
         "HSBC Mutual Fund",
         &["hsbc "],
@@ -115,33 +141,56 @@ pub const HOUSES: [House; 47] = [
     ),
     page(
         "ICICI Prudential Mutual Fund",
-        &["icici prudential "],
+        &["icici prudential ", "bharat 22 ", "il&fs "],
         "https://www.icicipruamc.com/news-and-media/downloads?currentTabFilter=Disclosures&subCatTabFilter=MonthlyPortfolioDisclosures",
     ),
-    unlisted("Invesco Mutual Fund", &["invesco "]),
+    home(
+        "Invesco Mutual Fund",
+        &["invesco "],
+        "https://invescomutualfund.com/",
+    ),
     page(
         "ITI Mutual Fund",
         &["iti "],
         "https://www.itiamc.com/statuory-disclosure",
     ),
-    unlisted(
+    home(
         "Jio BlackRock Mutual Fund",
         &["jioblackrock ", "jio blackrock "],
+        "https://jioblackrockamc.com/",
     ),
     page(
         "JM Financial Mutual Fund",
         &["jm "],
         "https://www.jmfinancialmf.com/downloads/Portfolio-Disclosure",
     ),
-    unlisted("Kotak Mahindra Mutual Fund", &["kotak "]),
-    unlisted("LIC Mutual Fund", &["lic "]),
-    unlisted("Mahindra Manulife Mutual Fund", &["mahindra manulife "]),
+    home(
+        "Kotak Mahindra Mutual Fund",
+        &["kotak "],
+        "https://kotakmf.com/",
+    ),
+    unlisted("Lakshya Mutual Fund", &["lakshya "]),
+    page(
+        "LIC Mutual Fund",
+        &["lic "],
+        "https://www.licmf.com/sid-disclosure",
+    ),
+    home(
+        "Mahindra Manulife Mutual Fund",
+        &["mahindra manulife ", "mahindramanulife "],
+        "https://mahindramanulife.com/",
+    ),
     home(
         "Mirae Asset Mutual Fund",
         &["mirae asset "],
         "https://www.miraeassetmf.co.in/",
     ),
-    unlisted("Motilal Oswal Mutual Fund", &["motilal oswal "]),
+    unlisted("Monarch Mutual Fund", &["monarch "]),
+    page(
+        "Motilal Oswal Mutual Fund",
+        &["motilal oswal "],
+        "https://www.motilaloswalmf.com/downloads/scheme-portfolio-details",
+    ),
     page(
         "Navi Mutual Fund",
         &["navi "],
@@ -149,11 +198,15 @@ pub const HOUSES: [House; 47] = [
     ),
     page(
         "Nippon India Mutual Fund",
-        &["nippon india ", "cpse etf"],
+        &["nippon india ", "reliance ", "cpse "],
         "https://mf.nipponindiaim.com/investor-service/downloads/factsheet-portfolio-and-other-disclosures",
     ),
     unlisted("NJ Mutual Fund", &["nj "]),
-    unlisted("Old Bridge Mutual Fund", &["old bridge "]),
+    page(
+        "Old Bridge Mutual Fund",
+        &["old bridge "],
+        "https://oldbridgemf.com/statutory-disclosures.html",
+    ),
     unlisted("PGIM India Mutual Fund", &["pgim india "]),
     downloaded(
         "PPFAS Mutual Fund",
@@ -170,20 +223,35 @@ pub const HOUSES: [House; 47] = [
         &["quantum "],
         "https://www.quantumamc.com/portfolio/combined/-1/1/0/0",
     ),
-    unlisted("Samco Mutual Fund", &["samco "]),
+    home("Samco Mutual Fund", &["samco "], "https://samcomf.com/"),
     page(
         "SBI Mutual Fund",
         &["sbi "],
         "https://www.sbimf.com/portfolios",
     ),
     unlisted("Shriram Mutual Fund", &["shriram "]),
-    unlisted("Sundaram Mutual Fund", &["sundaram "]),
+    page(
+        "Sundaram Mutual Fund",
+        &["sundaram "],
+        "https://www.sundarammutual.com/Statutory-Disclosures",
+    ),
     downloaded(
         "Tata Mutual Fund",
         &["tata "],
         "https://www.tatamutualfund.com/schemes-related/portfolio",
     ),
-    unlisted("Taurus Mutual Fund", &["taurus "]),
+    home(
+        "Taurus Mutual Fund",
+        &["taurus "],
+        "https://taurusmutualfund.com/",
+    ),
+    unlisted("The Wealth Company Mutual Fund", &["the wealth company "]),
+    unlisted("Trust Mutual Fund", &["trustmf ", "trust mf "]),
+    page(
+        "Unifi Mutual Fund",
+        &["unifi "],
+        "https://unifimf.com/statutorydocuments/",
+    ),
     page(
         "Union Mutual Fund",
         &["union "],
@@ -229,34 +297,117 @@ mod tests {
         }
     }
 
+    /// A scheme of every house, as named in AMFI's NAV file of 24 December 2026.
     #[test]
     fn scheme_names_find_their_house() {
-        for (scheme, house) in [
+        let listed = [
+            ("360 ONE Flexicap Fund", "360 ONE Mutual Fund"),
+            ("Abakkus Flexi Cap Fund", "Abakkus Mutual Fund"),
             (
-                "Aditya Birla Sun Life Flexi Cap Fund",
+                "Aditya Birla Sun Life Corporate Bond Fund",
                 "Aditya Birla Sun Life Mutual Fund",
             ),
-            ("Axis Bluechip Fund - Direct Plan", "Axis Mutual Fund"),
-            ("HDFC Flexi Cap Fund", "HDFC Mutual Fund"),
+            ("AlphaGrep Flexi Cap Fund", "AlphaGrep Mutual Fund"),
+            ("ANGEL ONE NIFTY 50 ETF", "Angel One Mutual Fund"),
+            ("Axis Children's Fund", "Axis Mutual Fund"),
+            ("Bajaj Finserv Flexi Cap Fund", "Bajaj Finserv Mutual Fund"),
+            ("BANDHAN Corporate Bond Fund", "Bandhan Mutual Fund"),
             (
-                "ICICI Prudential Value Discovery Fund",
+                "BANK OF INDIA CREDIT RISK FUND",
+                "Bank of India Mutual Fund",
+            ),
+            (
+                "Baroda BNP Paribas Dividend Yield Fund",
+                "Baroda BNP Paribas Mutual Fund",
+            ),
+            (
+                "Canara Robeco ELSS - Tax Saver Fund",
+                "Canara Robeco Mutual Fund",
+            ),
+            ("Capitalmind Liquid Fund", "Capitalmind Mutual Fund"),
+            ("Carnelian Small Cap Fund", "Carnelian Mutual Fund"),
+            ("Choice Large & Mid Cap Fund", "Choice Mutual Fund"),
+            ("DSP Corporate Bond Fund", "DSP Mutual Fund"),
+            ("Edelweiss Liquid Fund", "Edelweiss Mutual Fund"),
+            (
+                "Franklin India Banking & PSU Debt Fund",
+                "Franklin Templeton Mutual Fund",
+            ),
+            ("Groww ELSS Tax Saver Fund", "Groww Mutual Fund"),
+            ("HDFC Banking and PSU Debt Fund", "HDFC Mutual Fund"),
+            ("Helios Flexi Cap Fund", "Helios Mutual Fund"),
+            ("HSBC ELSS Tax saver Fund", "HSBC Mutual Fund"),
+            (
+                "ICICI Prudential Corporate Bond Fund",
                 "ICICI Prudential Mutual Fund",
             ),
-            ("Kotak Emerging Equity Fund", "Kotak Mahindra Mutual Fund"),
-            ("Mirae Asset Large Cap Fund", "Mirae Asset Mutual Fund"),
-            ("Nippon India Small Cap Fund", "Nippon India Mutual Fund"),
-            ("quant Small Cap Fund", "quant Mutual Fund"),
-            ("Quantum Long Term Equity Value Fund", "Quantum Mutual Fund"),
-            ("SBI Contra Fund", "SBI Mutual Fund"),
+            ("Invesco India Contra Fund", "Invesco Mutual Fund"),
+            ("ITI Banking & PSU Debt Fund", "ITI Mutual Fund"),
+            ("JioBlackRock Flexi Cap Fund", "Jio BlackRock Mutual Fund"),
+            ("JM Money Market Fund", "JM Financial Mutual Fund"),
+            (
+                "Kotak Banking and PSU Debt Fund",
+                "Kotak Mahindra Mutual Fund",
+            ),
+            ("LAKSHYA OVERNIGHT FUND", "Lakshya Mutual Fund"),
+            ("LIC MF Liquid Fund", "LIC Mutual Fund"),
+            (
+                "Mahindra Manulife Overnight Fund",
+                "Mahindra Manulife Mutual Fund",
+            ),
+            ("Mirae Asset Contra Fund", "Mirae Asset Mutual Fund"),
+            ("Monarch Overnight Fund", "Monarch Mutual Fund"),
+            ("Motilal Oswal Liquid Fund", "Motilal Oswal Mutual Fund"),
+            ("Navi Liquid Fund", "Navi Mutual Fund"),
+            (
+                "Nippon India Corporate Bond Fund",
+                "Nippon India Mutual Fund",
+            ),
+            ("NJ ELSS Tax Saver Fund", "NJ Mutual Fund"),
+            ("Old Bridge Flexi Cap Fund", "Old Bridge Mutual Fund"),
+            ("PGIM India Corporate Bond Fund", "PGIM India Mutual Fund"),
+            ("Parag Parikh Liquid Fund", "PPFAS Mutual Fund"),
+            ("quant Gilt Fund", "quant Mutual Fund"),
+            ("Quantum Dynamic Term Fund", "Quantum Mutual Fund"),
+            ("Samco ELSS Tax Saver Fund", "Samco Mutual Fund"),
+            ("SBI Corporate Bond Fund", "SBI Mutual Fund"),
+            ("Shriram ELSS Tax Saver Fund", "Shriram Mutual Fund"),
+            ("Sundaram Corporate Bond Fund", "Sundaram Mutual Fund"),
+            ("Tata Corporate Bond Fund", "Tata Mutual Fund"),
+            ("Taurus Liquid Fund", "Taurus Mutual Fund"),
+            (
+                "The Wealth Company Liquid Fund",
+                "The Wealth Company Mutual Fund",
+            ),
+            ("TRUSTMF CORPORATE BOND FUND", "Trust Mutual Fund"),
+            ("UNIFI LIQUID FUND", "Unifi Mutual Fund"),
+            ("Union Corporate Bond Fund", "Union Mutual Fund"),
+            (
+                "UTI - Bond Fund ( Segregated - 17022020 )",
+                "UTI Mutual Fund",
+            ),
+            (
+                "WhiteOak Capital Contra Fund",
+                "WhiteOak Capital Mutual Fund",
+            ),
+            (
+                "Zerodha CASE Nifty 1D Rate Liquid ETF",
+                "Zerodha Mutual Fund",
+            ),
+        ];
+        assert_eq!(listed.len(), HOUSES.len());
+        // Names that do not begin with their house's.
+        let others = [
             (
                 "Templeton India Value Fund",
                 "Franklin Templeton Mutual Fund",
             ),
-            ("UTI Nifty 50 Index Fund", "UTI Mutual Fund"),
-            ("Parag Parikh Flexi Cap Fund", "PPFAS Mutual Fund"),
-            ("Tata Small Cap Fund", "Tata Mutual Fund"),
-            ("Union Flexi Cap Fund", "Union Mutual Fund"),
-        ] {
+            ("BHARAT Bond ETF April 2031", "Edelweiss Mutual Fund"),
+            ("BHARAT 22 ETF", "ICICI Prudential Mutual Fund"),
+            ("CPSE ETF", "Nippon India Mutual Fund"),
+            ("IDFC Banking Debt Fund", "Bandhan Mutual Fund"),
+        ];
+        for (scheme, house) in listed.into_iter().chain(others) {
             assert_eq!(of(scheme).map(|h| h.name), Some(house), "{scheme}");
         }
         assert!(of("Alpha Liquid Fund").is_none());

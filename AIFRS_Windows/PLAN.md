@@ -331,32 +331,52 @@ of 27 December 2026; this session visited none of them.
 
 | House | Address | Where it came from |
 |---|---|---|
-| Aditya Birla Sun Life | <https://mutualfund.adityabirlacapital.com/forms-and-downloads/portfolio> | Coordinating session; page opened |
-| Axis | <https://www.axismf.com/statutory-disclosures> | Coordinating session; page opened |
-| Bank of India | <https://www.boimf.in/investor-corner#t2> | Coordinating session; seen in search results only |
-| Baroda BNP Paribas | <https://www.barodabnpparibasmf.in/downloads/monthly-portfolio-scheme> | Coordinating session; seen in search results only |
-| DSP | <https://www.dspim.com/mandatory-disclosures/portfolio-disclosures> | Coordinating session; page opened |
-| Groww | <https://www.growwmf.in/statutory-disclosure/portfolio> | Coordinating session; seen in search results only |
-| HDFC | <https://www.hdfcfund.com/statutory-disclosure/portfolio/monthly-portfolio> | Coordinating session; seen in search results only |
-| HSBC | <https://www.assetmanagement.hsbc.co.in/en/mutual-funds/investor-resources/information-library> | Coordinating session; seen in search results only |
-| ICICI Prudential | <https://www.icicipruamc.com/news-and-media/downloads?currentTabFilter=Disclosures&subCatTabFilter=MonthlyPortfolioDisclosures> | Coordinating session; in search results, but an automated visit got 404 |
-| ITI | <https://www.itiamc.com/statuory-disclosure> | Coordinating session; seen in search results only |
-| JM Financial | <https://www.jmfinancialmf.com/downloads/Portfolio-Disclosure> | Coordinating session; seen in search results only |
+| 360 ONE | <https://360.one/> | The house's home page: its domain was seen answering |
+| Abakkus | <https://www.abakkusmf.com/statutory-disclosures.html> | Portfolio or disclosures page, seen in the house's own search results or documents |
+| Aditya Birla Sun Life | <https://mutualfund.adityabirlacapital.com/forms-and-downloads/portfolio> | Portfolio page, opened |
+| Axis | <https://www.axismf.com/statutory-disclosures> | Portfolio page, opened |
+| Bandhan | <https://bandhanmutual.com/> | The house's home page: its domain was seen answering |
+| Bank of India | <https://www.boimf.in/investor-corner#t2> | Portfolio or disclosures page, seen in the house's own search results or documents |
+| Baroda BNP Paribas | <https://www.barodabnpparibasmf.in/downloads/monthly-portfolio-scheme> | Portfolio or disclosures page, seen in the house's own search results or documents |
+| Canara Robeco | <https://canararobeco.com/> | The house's home page: its domain was seen answering |
+| Capitalmind | <https://capitalmindmf.com/statutory-disclosures.html> | Portfolio or disclosures page, seen in the house's own search results or documents |
+| Carnelian | <https://carnelianmf.com/statutory-disclosures> | Portfolio or disclosures page, seen in the house's own search results or documents |
+| DSP | <https://www.dspim.com/mandatory-disclosures/portfolio-disclosures> | Portfolio page, opened |
+| Edelweiss | <https://edelweissmf.com/> | The house's home page: its domain was seen answering |
+| Groww | <https://www.growwmf.in/statutory-disclosure/portfolio> | Portfolio or disclosures page, seen in the house's own search results or documents |
+| HDFC | <https://www.hdfcfund.com/statutory-disclosure/portfolio/monthly-portfolio> | Portfolio or disclosures page, seen in the house's own search results or documents |
+| Helios | <https://heliosmf.in/> | The house's home page: its domain was seen answering |
+| HSBC | <https://www.assetmanagement.hsbc.co.in/en/mutual-funds/investor-resources/information-library> | Portfolio or disclosures page, seen in the house's own search results or documents |
+| ICICI Prudential | <https://www.icicipruamc.com/news-and-media/downloads?currentTabFilter=Disclosures&subCatTabFilter=MonthlyPortfolioDisclosures> | Portfolio page in search results; an automated visit got 404 |
+| Invesco | <https://invescomutualfund.com/> | The house's home page: its domain was seen answering |
+| ITI | <https://www.itiamc.com/statuory-disclosure> | Portfolio or disclosures page, seen in the house's own search results or documents |
+| Jio BlackRock | <https://jioblackrockamc.com/> | The house's home page: its domain was seen answering |
+| JM Financial | <https://www.jmfinancialmf.com/downloads/Portfolio-Disclosure> | Portfolio or disclosures page, seen in the house's own search results or documents |
+| Kotak Mahindra | <https://kotakmf.com/> | The house's home page: its domain was seen answering |
+| LIC | <https://www.licmf.com/sid-disclosure> | Portfolio or disclosures page, seen in the house's own search results or documents |
+| Mahindra Manulife | <https://mahindramanulife.com/> | The house's home page: its domain was seen answering |
 | Mirae Asset | <https://www.miraeassetmf.co.in/> | Home page: its terms bar other links without approval |
-| Navi | <https://navi.com/mutual-fund/downloads/portfolio> | Coordinating session; seen in search results only |
-| Nippon India | <https://mf.nipponindiaim.com/investor-service/downloads/factsheet-portfolio-and-other-disclosures> | Coordinating session; page opened |
+| Motilal Oswal | <https://www.motilaloswalmf.com/downloads/scheme-portfolio-details> | Portfolio or disclosures page, seen in the house's own search results or documents |
+| Navi | <https://navi.com/mutual-fund/downloads/portfolio> | Portfolio or disclosures page, seen in the house's own search results or documents |
+| Nippon India | <https://mf.nipponindiaim.com/investor-service/downloads/factsheet-portfolio-and-other-disclosures> | Portfolio page, opened |
+| Old Bridge | <https://oldbridgemf.com/statutory-disclosures.html> | Portfolio or disclosures page, seen in the house's own search results or documents |
 | PPFAS | <https://amc.ppfas.com/downloads/portfolio-disclosure/> | The page the app already reads (step 2) |
-| quant | <https://quantmutual.com/statutory-disclosures> | Coordinating session; seen in search results only |
-| Quantum | <https://www.quantumamc.com/portfolio/combined/-1/1/0/0> | Coordinating session; seen in search results only |
-| SBI | <https://www.sbimf.com/portfolios> | Coordinating session; page opened |
+| quant | <https://quantmutual.com/statutory-disclosures> | Portfolio or disclosures page, seen in the house's own search results or documents |
+| Quantum | <https://www.quantumamc.com/portfolio/combined/-1/1/0/0> | Portfolio or disclosures page, seen in the house's own search results or documents |
+| Samco | <https://samcomf.com/> | The house's home page: its domain was seen answering |
+| SBI | <https://www.sbimf.com/portfolios> | Portfolio page, opened |
+| Sundaram | <https://www.sundarammutual.com/Statutory-Disclosures> | Portfolio or disclosures page, seen in the house's own search results or documents |
 | Tata | <https://www.tatamutualfund.com/schemes-related/portfolio> | The page the app already reads (step 2) |
-| Union | <https://www.unionmf.com/about-us/downloads/monthly-portfolio> | Coordinating session; seen in search results only |
-| UTI | <https://www.utimf.com/downloads/consolidate-all-portfolio-disclosure> | Coordinating session; page opened |
-| Zerodha | <https://www.zerodhafundhouse.com/resources/disclosures> | Coordinating session; seen in search results only |
+| Taurus | <https://taurusmutualfund.com/> | The house's home page: its domain was seen answering |
+| Unifi | <https://unifimf.com/statutorydocuments/> | Portfolio or disclosures page, seen in the house's own search results or documents |
+| Union | <https://www.unionmf.com/about-us/downloads/monthly-portfolio> | Portfolio or disclosures page, seen in the house's own search results or documents |
+| UTI | <https://www.utimf.com/downloads/consolidate-all-portfolio-disclosure> | Portfolio page, opened |
+| Zerodha | <https://www.zerodhafundhouse.com/resources/disclosures> | Portfolio or disclosures page, seen in the house's own search results or documents |
 
-The other 25 houses listed link to AMFI's home page, the only AMFI link its
-[linking policy](https://www.amfiindia.com/terms-of-use) allows, with "look for Portfolio Disclosure"; so does a
-fund of a house not listed.
+No page or site of these could be confirmed, so they link to AMFI's home page with "look for Portfolio
+Disclosure" (the only AMFI link its [linking policy](https://www.amfiindia.com/terms-of-use) allows): AlphaGrep, Angel One, Bajaj Finserv, Choice, Franklin Templeton, Lakshya, Monarch, NJ, PGIM India, Shriram, The Wealth Company, Trust, WhiteOak Capital. So
+does a fund of a house not listed. The 54 houses and a scheme of each come from AMFI's NAV file of 24 December
+2026; all addresses and names were gathered by the coordinating session.
 
 ### Phase 7: import your own portfolio from a CAS statement
 
