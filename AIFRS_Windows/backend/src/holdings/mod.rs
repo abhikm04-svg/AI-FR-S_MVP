@@ -399,9 +399,12 @@ impl Holdings {
 
     /// Whether one of `schemes` is the fund of this name.
     pub fn names(schemes: &[Scheme], fund: &str) -> bool {
-        schemes
-            .iter()
-            .any(|s| plain_name(&s.name) == plain_name(fund))
+        schemes.iter().any(|s| Self::same(&s.name, fund))
+    }
+
+    /// Whether two spellings are one scheme.
+    pub fn same(one: &str, other: &str) -> bool {
+        plain_name(one) == plain_name(other)
     }
 
     /// Forgets the opened scheme of this name; false if none was held.

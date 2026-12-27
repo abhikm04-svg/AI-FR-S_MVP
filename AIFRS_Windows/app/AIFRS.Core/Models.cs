@@ -219,6 +219,8 @@ public sealed record OpenedFile(List<OpenedScheme> Read, List<string> Refused, L
     /// <summary>The analysis's unknown funds that the file has, and those it has not.</summary>
     public List<string> Filled { get; init; } = [];
     public List<string> Missing { get; init; } = [];
+    /// <summary>Unknown funds the file names but lists too little of to compare.</summary>
+    public List<string> Unusable { get; init; } = [];
     public bool Used { get; init; }
 }
 

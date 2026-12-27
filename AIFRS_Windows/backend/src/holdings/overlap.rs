@@ -53,6 +53,11 @@ fn shares(scheme: &Scheme) -> Option<Shares<'_>> {
     (held.values().map(|h| h.1).sum::<f64>() >= LEAST_EQUITY).then_some(held)
 }
 
+/// Whether a scheme's holdings can stand for its fund.
+pub fn comparable(scheme: &Scheme) -> bool {
+    shares(scheme).is_some()
+}
+
 /// `None` when the portfolio has no equity fund to look into.
 pub fn overlap(funds: &[Fund], direct: &[Direct], notes: Vec<String>) -> Option<Overlap> {
     if funds.is_empty() {

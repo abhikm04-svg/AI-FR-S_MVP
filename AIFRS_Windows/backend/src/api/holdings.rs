@@ -1,7 +1,7 @@
 //! The fund houses' pages, and the holdings files the person opens.
 
 use super::{Reply, body, find, invalid, user};
-use crate::holdings::{Holdings, houses, opened};
+use crate::holdings::{Holdings, houses, opened, overlap};
 use crate::series::today_local;
 use crate::server::AppState;
 use axum::Json;
@@ -83,8 +83,9 @@ pub async fn open(
         .map(|s| json!({"name": s.name, "as_of": s.as_of, "securities": s.securities.len()}))
         .collect();
     let holdings = &state.app.engine.holdings;
-    // Which of the analysis's unknown funds this file does and does not have.
-    let (filled, missing): (Vec<_>, Vec<_>) = session
+    // Which of the analysis's unknown funds this file does and does not have,
+    // and which it has in a form that cannot be compared.
+    let (named, missing): (Vec<_>, Vec<_>) = session
         .as_ref()
         .and_then(|s| s.state.as_ref()?.overlap.as_ref())
         .into_iter()
@@ -92,8 +93,13 @@ pub async fn open(
         .filter(|f| f.unknown_because.is_some() && !f.no_file)
         .map(|f| f.name.clone())
         .partition(|name| Holdings::names(&schemes, name));
+    let (mut filled, mut unusable): (Vec<_>, Vec<_>) = named.into_iter().partition(|name| {
+        schemes
+            .iter()
+            .any(|s| Holdings::same(&s.name, name) && overlap::comparable(s))
+    });
     let mut kept_newer = holdings.older_than_held(&schemes);
-    let mut overlap = None;
+    let mut shown = None;
     if request.confirmed {
         kept_newer = holdings.keep_opened(schemes)?;
         if let Some(mut session) = session
@@ -102,7 +108,16 @@ pub async fn open(
         {
             run.overlap = holdings.overlap(&run.portfolio, today).await;
             state.app.db.save_state(&session.id, &run)?;
-            overlap = run.overlap;
+            shown = run.overlap;
+            // What the analysis now shows decides what counts as filled in.
+            let unknown = |name: &String| {
+                shown
+                    .iter()
+                    .flat_map(|o| &o.funds)
+                    .any(|f| f.name == *name && f.unknown_because.is_some())
+            };
+            let all: Vec<_> = filled.drain(..).chain(unusable.drain(..)).collect();
+            (unusable, filled) = all.into_iter().partition(unknown);
         }
     }
     Ok(Json(json!({
@@ -111,8 +126,9 @@ pub async fn open(
         "kept_newer": kept_newer,
         "filled": filled,
         "missing": missing,
+        "unusable": unusable,
         "used": request.confirmed,
-        "overlap": overlap,
+        "overlap": shown,
     }))
     .into_response())
 }
@@ -139,10 +155,11 @@ pub async fn remove(
     let today = today_local();
     for mut session in state.app.db.sessions(&user)? {
         if let Some(mut run) = session.state.take()
-            && run
-                .overlap
-                .as_ref()
-                .is_some_and(|o| o.funds.iter().any(|f| f.opened))
+            && run.overlap.as_ref().is_some_and(|o| {
+                o.funds
+                    .iter()
+                    .any(|f| f.opened || Holdings::same(&f.name, &request.name))
+            })
         {
             run.overlap = holdings.overlap(&run.portfolio, today).await;
             state.app.db.save_state(&session.id, &run)?;

@@ -61,6 +61,9 @@ public class FundFilesTests
         Assert.Contains("Not in this file, or named differently in it: Axis Fund.", FundFiles.Summary(seen), StringComparison.Ordinal);
         Assert.False(FundFiles.FilledNothing(seen with { Filled = ["Axis Fund"] }));
         Assert.False(FundFiles.Usable(seen with { KeptNewer = ["Other"] }));
+        var thin = seen with { Missing = [], Unusable = ["Axis Fund"] };
+        Assert.True(FundFiles.FilledNothing(thin));
+        Assert.Contains("too few shares to compare, so still unknown: Axis Fund.", FundFiles.Summary(thin), StringComparison.Ordinal);
     }
 
     [Fact]

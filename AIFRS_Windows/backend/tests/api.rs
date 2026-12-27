@@ -1639,6 +1639,27 @@ async fn a_file_the_person_opens_fills_in_an_unknown_fund() {
     assert_eq!(seen["filled"], json!([]));
     assert_eq!(seen["missing"], json!([name]));
 
+    // Its scheme, but holding only units of another fund: not filled in.
+    let units = [("Invented Liquid Fund", "INF879O01027", "0.9")];
+    let only_units = common::fakes::workbook::ppfas(&name, &day_text(), &units);
+    let mut look = open(only_units.clone(), &id);
+    look["use"] = json!(false);
+    let seen = w.post("/api/holdings/file", look).await;
+    assert_eq!(seen["filled"], json!([]), "{seen}");
+    assert_eq!(seen["unusable"], json!([name]));
+    let reply = w.post("/api/holdings/file", open(only_units, &id)).await;
+    assert_eq!(reply["filled"], json!([]), "{reply}");
+    assert_eq!(reply["unusable"], json!([name]));
+    let too_few = &reply["overlap"]["funds"][0]["unknown_because"];
+    assert!(
+        too_few.as_str().unwrap().contains("too few shares"),
+        "{reply}"
+    );
+    // Removing it takes its message out of the analysis too.
+    w.post("/api/holdings/remove", json!({"name": name})).await;
+    let after = w.get(&format!("/api/sessions/{id}")).await;
+    assert_eq!(after["overlap"]["funds"][0], unknown);
+
     let reply = w.post("/api/holdings/file", open(file, &id)).await;
     assert_eq!(reply["read"].as_array().unwrap().len(), 1, "{reply}");
     let funds = &reply["overlap"]["funds"];

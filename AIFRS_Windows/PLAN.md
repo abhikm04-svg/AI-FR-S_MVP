@@ -337,6 +337,11 @@ of exchange-traded funds cannot be added yet** (they are known here by their NSE
 prints); the app says so and offers no link for them. A file opened from an analysis works out that
 analysis's overlap again; other saved analyses keep theirs until a file is opened from them.
 
+**Checked on real files.** The coordinating session opened the November 2026 Tata and PPFAS workbooks by hand:
+dates, security counts and totals equal the automatic reading. Four Tata schemes are not read: the gold and
+silver ETFs, which hold no shares, and Tata Ultra Short Term and Tata Floating Interest Rates, whose rows add
+to more than the fund because they also list interest rate swaps; the app says so.
+
 **Links.** Opened only when you click, in your own browser; the app never requests, checks or preloads them.
 They are https, from a list in `backend/src/holdings/houses.rs`, and the whole address is shown. Addresses as
 of 27 December 2026; this session visited none of them.

@@ -37,7 +37,7 @@ public static class FundFiles
     public static bool Usable(OpenedFile file) => file.Read.Exists(s => !file.KeptNewer.Contains(s.Name));
 
     /// <summary>A file that filled in none of the funds asked for is not a success.</summary>
-    public static bool FilledNothing(OpenedFile file) => file.Filled.Count == 0 && file.Missing.Count > 0;
+    public static bool FilledNothing(OpenedFile file) => file.Filled.Count == 0 && file.Missing.Count + file.Unusable.Count > 0;
 
     /// <summary>What a file holds, or what came of using it.</summary>
     public static string Summary(OpenedFile file)
@@ -63,6 +63,11 @@ public static class FundFiles
         if (file.Filled.Count > 0)
         {
             parts.Add($"{(file.Used ? "Filled in" : "It would fill in")}: {string.Join(", ", file.Filled)}.");
+        }
+
+        if (file.Unusable.Count > 0)
+        {
+            parts.Add($"In the file but with too few shares to compare, so still unknown: {string.Join(", ", file.Unusable)}.");
         }
 
         if (file.Missing.Count > 0)
