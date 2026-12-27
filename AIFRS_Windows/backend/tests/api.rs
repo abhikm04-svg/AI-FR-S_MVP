@@ -992,6 +992,10 @@ async fn results_after_tax_and_costs_sit_beside_those_before() {
     assert!(written.contains("Typical outcome after tax and costs"));
     assert!(written.contains("Rules for tax year 2026-27"));
     assert!(written.contains("Yearly rebalancing:"));
+    // The sources come last, after what they are sources for.
+    let sources = written.find("# **Tax Assumptions and Sources**").unwrap();
+    assert!(sources > written.find("# **Risk Factors**").unwrap());
+    assert!(written.find("Rules for tax year").unwrap() > sources);
     assert!(written.contains("The amounts are before tax and costs."));
     assert!(!report(&before).contains("The amounts are before tax and costs."));
     assert_disclaimed(&detail);

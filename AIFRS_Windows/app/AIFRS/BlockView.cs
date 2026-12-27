@@ -25,6 +25,13 @@ internal static class BlockView
         Note n => Ui.Text(n.Text),
         Warning w => new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Warning, Message = w.Text },
         Bullets b => Ui.Column(4, [.. b.Items.Select(i => Ui.Text(AIFRS.Core.Markdown.Numbered(i) ? i : "• " + i))]),
+        Fold f => new Expander
+        {
+            Header = f.Title,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = Ui.Column(4, [.. f.Items.Select(i => Ui.Text("• " + i))]),
+        }.Id("Fold"),
         Table t => Table(t),
         PriceSection p => Ui.Column(10, [.. p.Blocks.Select(Draw)]),
         Facts f => Table(new Table(new[] { "", "" }, f.Items.Select(i => (IReadOnlyList<string>)new[] { i.Label, i.Value }).ToArray()), header: false),

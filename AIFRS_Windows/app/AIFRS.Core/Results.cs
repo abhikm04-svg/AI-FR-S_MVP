@@ -37,7 +37,8 @@ public static class Results
         AtAGlance(blocks, session);
         // First after the summary: it is what most people come for.
         Portfolio(blocks, session.Portfolio, session.GoalAssessment);
-        blocks.Add(new Report(Markdown.Parse(Legal.WithDisclaimer(session.FinalThesis, Legal.For(session.ReportSource)))));
+        var report = Markdown.Parse(Legal.WithDisclaimer(session.FinalThesis, Legal.For(session.ReportSource)));
+        blocks.Add(new Report(session.Backtest?.Rebalancing is null ? report : WithoutAssumptions(report)));
         if (session.GoalAssessment is { } goal)
         {
             GoalFit(blocks, goal);
@@ -78,6 +79,22 @@ public static class Results
         blocks.Add(new Section("Disclaimer"));
         blocks.Add(new Note(Legal.For(session.ReportSource)));
         return blocks;
+    }
+
+    /// <summary>On screen the assumptions are folded under the backtest, so the report does not list
+    /// them a second time; copies and saved files keep them.</summary>
+    private static IReadOnlyList<MarkdownLine> WithoutAssumptions(IReadOnlyList<MarkdownLine> lines)
+    {
+        var inside = false;
+        return [.. lines.Where(line =>
+        {
+            if (line.Kind is LineKind.Heading or LineKind.Rule)
+            {
+                inside = line.Text == "Tax Assumptions and Sources";
+            }
+
+            return !inside;
+        })];
     }
 
     /// <summary>The report and illustrative portfolio as text, for copying or saving.</summary>
@@ -674,8 +691,7 @@ public static class Results
 
         blocks.Add(new Facts(Rates(rebalancing)));
         blocks.Add(new Note(RebalancingMeans(rebalancing)));
-        blocks.Add(new Subheading("Tax and cost assumptions"));
-        blocks.Add(new Bullets(rebalancing.Assumptions));
+        blocks.Add(new Fold("Tax and cost assumptions, with their sources", rebalancing.Assumptions));
     }
 
     /// <summary>The same for an export: an AI report need not repeat any of it.</summary>

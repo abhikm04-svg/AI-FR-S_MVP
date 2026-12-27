@@ -15,6 +15,9 @@ public sealed record Warning(string Text) : Block;
 
 public sealed record Bullets(IReadOnlyList<string> Items) : Block;
 
+/// <summary>A list kept closed until asked for.</summary>
+public sealed record Fold(string Title, IReadOnlyList<string> Items) : Block;
+
 /// <param name="Help">What a column means, by its heading.</param>
 public sealed record Table(
     IReadOnlyList<string> Headers, IReadOnlyList<IReadOnlyList<string>> Rows,

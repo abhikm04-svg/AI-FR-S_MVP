@@ -226,6 +226,23 @@ public sealed class LookTests
     }
 
     [Fact]
+    public void The_report_on_screen_leaves_the_assumptions_to_their_fold_and_a_copy_keeps_them()
+    {
+        var session = new SessionDetail
+        {
+            FinalThesis = "# **Risk Factors**\n- One.\n\n# **Tax Assumptions and Sources**\n- Rules for a year.\n\n---\n\n# **Disclaimer**\n" + Legal.DisclaimerWithoutAi,
+            Backtest = new() { Rebalancing = new() { Assumptions = ["Rules for a year."] } },
+        };
+        var shown = Results.Build(session, null);
+        var report = string.Join("\n", shown.OfType<Report>().Single().Lines.Select(l => l.Text));
+        Assert.DoesNotContain("Rules for a year.", report, StringComparison.Ordinal);
+        Assert.Contains("One.", report, StringComparison.Ordinal);
+        Assert.Contains(Legal.DisclaimerWithoutAi.Split('.')[0], report, StringComparison.Ordinal);
+        Assert.Equal(["Rules for a year."], shown.OfType<Fold>().Single().Items);
+        Assert.Contains("Rules for a year.", Results.Export(session), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_suggested_portfolio_comes_first_grouped_with_subtotals_and_says_what_it_lacks()
     {
         var session = new SessionDetail

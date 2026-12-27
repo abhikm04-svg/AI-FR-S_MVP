@@ -835,7 +835,7 @@ ones agreed from the live test.
 - [x] 6: goal form order, one "Assumptions" line, messages under their fields, last values kept
 - [x] Progress: time passed, step of 4, what takes the time, Cancel that stops the run. No "typical
       length" in minutes: none has been measured, and a guess would mislead
-- [ ] 8, 15: report after the table without repeating it; sources folded; chart line colours
+- [x] 8, 15: report after the table without repeating it; sources folded; chart line colours
 - [ ] 10: history shows horizon, risk, target and mix; whole row opens; filter
 - [ ] 11 to 13: empty states, one AI setup offer, fund file search and order
 - [ ] Narrow tables keep name, share and amount; risk chart read-out near a dot

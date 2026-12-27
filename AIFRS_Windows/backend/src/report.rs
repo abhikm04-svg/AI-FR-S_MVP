@@ -305,16 +305,9 @@ pub fn plain(facts: &Facts, notice: &str) -> String {
             g(assessment.effective_max_volatility_pct),
             g(assessment.max_drawdown_limit_pct.abs()),
         ),
+        // The holdings themselves are in the table shown and saved above this report.
         String::new(),
-        "# **Illustrative Portfolio**".into(),
     ];
-    lines.extend(
-        facts
-            .portfolio
-            .iter()
-            .map(|p| format!("- {}: {}% ({})", p.name, g(p.weight_pct), p.asset_class)),
-    );
-    lines.push(String::new());
     lines.push("# **What the Backtest Shows**".into());
     let benchmark = backtest.benchmark.as_ref().map_or(".".into(), |b| {
         format!(", which returned {}% a year.", g(b.cagr_pct))
@@ -421,8 +414,10 @@ pub fn plain(facts: &Facts, notice: &str) -> String {
             ));
         }
     }
+    let mut assumed = Vec::new();
     if let Some(rebalancing) = &backtest.rebalancing {
         lines.extend(tax_lines(rebalancing, jiff::Zoned::now().date()));
+        assumed.extend(rebalancing.assumptions.iter().map(|a| format!("- {a}")));
     }
     if let Some(oos) = &backtest.out_of_sample {
         let against = oos.benchmark.as_ref().map_or(".".into(), |b| {
@@ -447,6 +442,12 @@ pub fn plain(facts: &Facts, notice: &str) -> String {
             .chain(&backtest.limitations)
             .map(|w| format!("- {w}")),
     );
+    // Last, so that the sources do not stand between the figures.
+    if !assumed.is_empty() {
+        lines.push(String::new());
+        lines.push("# **Tax Assumptions and Sources**".into());
+        lines.extend(assumed);
+    }
     signed(&lines.join("\n"), DISCLAIMER_NO_AI)
 }
 
@@ -580,7 +581,6 @@ fn tax_lines(rebalancing: &Rebalancing, today: jiff::civil::Date) -> Vec<String>
             rebalancing.rules_year
         ));
     }
-    lines.extend(rebalancing.assumptions.iter().map(|a| format!("- {a}")));
     lines
 }
 
@@ -601,7 +601,7 @@ mod tax_line_tests {
         let said = |day| tax_lines(&rebalancing, day).join("\n");
         assert!(!said(jiff::civil::date(2027, 3, 31)).contains("out of date"));
         assert!(said(jiff::civil::date(2027, 4, 1)).contains("out of date"));
-        assert!(said(jiff::civil::date(2027, 4, 1)).ends_with("- One."));
+        assert!(said(jiff::civil::date(2027, 4, 1)).ends_with("may be out of date."));
     }
 }
 
