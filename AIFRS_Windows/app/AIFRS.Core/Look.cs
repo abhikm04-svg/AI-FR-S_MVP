@@ -17,6 +17,19 @@ public enum Tone
 /// deserves a colour or a side of its column.</summary>
 public static partial class Look
 {
+    private static readonly Dictionary<string, string> Jumps = new()
+    {
+        ["Illustrative portfolio"] = "Portfolio",
+        ["Will it reach your goal?"] = "Your goal",
+        ["Backtest: portfolio and benchmark"] = "Backtest",
+        ["Risk and return"] = "Risk and return",
+        ["Interest and inflation rates"] = "Rates",
+        ["Disclaimer"] = "Disclaimer",
+    };
+
+    /// <summary>The short link to a section of the results, for the few worth jumping to.</summary>
+    public static string? Jump(string section) => Jumps.GetValueOrDefault(section);
+
     public static Colours Light { get; } = new(
         0xF5F5F5, 0xFFFFFF, 0xD8D7D2, 0x52514E, 0x0A6E47, 0xB3261E,
         [0x2A78D6, 0xC2521F, 0x12855C, 0x9A6700, 0xC4507C, 0x7A4FC0, 0x0F7F7F, 0x5B6270]);

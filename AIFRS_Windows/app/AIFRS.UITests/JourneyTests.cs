@@ -635,7 +635,11 @@ public partial class JourneyTests
             Retry.WhileFalse(() => app.Has("RunError"), TimeSpan.FromMinutes(3)).Success,
             "the failure was shown: " + app.ScreenText());
         Check(app, "run-failed");
+        app.WaitForText("RunTitle", "Analysis stopped");
+        // The same choices again, without going back to the form.
         app.Press("TryAgain");
+        Assert.True(Retry.WhileFalse(() => app.Has("RunError"), TimeSpan.FromMinutes(3)).Success, app.ScreenText());
+        app.Press("Adjust");
         app.Find("Submit");
 
         app.Press("Nav-history");

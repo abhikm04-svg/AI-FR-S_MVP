@@ -11,9 +11,14 @@ internal sealed partial class RunPage : UserControl
     private readonly CancellationTokenSource _left = new();
     private readonly List<(TextBlock State, ProgressRing Ring, FontIcon Mark)> _cards = [];
     private readonly StackPanel _end = Ui.Column(8);
+    private readonly TextBlock _title = Ui.Heading("Analysis in progress", 28).Id("RunTitle");
+    private readonly NewSession? _request;
 
-    public RunPage(IShell shell, string id)
+    /// <param name="request">What was asked for, where this screen's run was started from the form:
+    /// it can then be sent again as it is.</param>
+    public RunPage(IShell shell, string id, NewSession? request = null)
     {
+        _request = request;
         _shell = shell;
         _id = id;
         var cards = Ui.Column(12);
@@ -34,7 +39,8 @@ internal sealed partial class RunPage : UserControl
                 state)));
         }
 
-        Content = Ui.Page(Ui.Column(16, Ui.Heading("Analysis in progress", 28), cards, _end));
+        // What stops a run is said above the steps, in view in a small window.
+        Content = Ui.Page(Ui.Column(16, _title, _end, cards));
         Show(null);
         Loaded += (_, _) => _shell.Do(Follow);
         Unloaded += (_, _) => _left.Cancel();
@@ -81,9 +87,15 @@ internal sealed partial class RunPage : UserControl
                 else if (progress.SessionStatus == "failed")
                 {
                     var why = progress.ErrorMessage ?? "The analysis could not be completed.";
+                    _title.Text = "Analysis stopped";
+                    var again = _request is { } request && Failures.Retryable(why)
+                        ? Ui.Button("Try again", "TryAgain", () => _shell.Do(() => Again(request)), accent: true)
+                        : null;
+                    var adjust = Ui.Button(
+                        "Adjust your profile", "Adjust", () => _shell.Go(new ProfilePage(_shell)), accent: again is null);
                     Stopped(
                         "The analysis stopped", why, Failures.NextStep(why),
-                        Ui.Button("Adjust your profile and try again", "TryAgain", () => _shell.Go(new ProfilePage(_shell)), accent: true));
+                        again is null ? adjust : Ui.Row(8, again, adjust));
                 }
                 else if (progress.SessionStatus == Follower.Lost)
                 {
@@ -99,8 +111,15 @@ internal sealed partial class RunPage : UserControl
         }
     }
 
+    private async Task Again(NewSession request)
+    {
+        var id = await _shell.Api.CreateSession(request);
+        await _shell.Api.Run(id);
+        _shell.Go(new RunPage(_shell, id, request));
+    }
+
     /// <summary>Why the run stopped and what to do, where it cannot be missed.</summary>
-    private void Stopped(string heading, string why, string next, Button action)
+    private void Stopped(string heading, string why, string next, FrameworkElement action)
     {
         // A red cross only for a run that did stop.
         var failed = heading == "The analysis stopped";

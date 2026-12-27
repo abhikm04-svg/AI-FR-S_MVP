@@ -80,6 +80,15 @@ public sealed class LookTests
     }
 
     [Fact]
+    public void Only_a_few_sections_are_linked_and_only_some_stops_are_retried()
+    {
+        Assert.Equal("Portfolio", Look.Jump("Illustrative portfolio"));
+        Assert.Null(Look.Jump("Stocks · Equity"));
+        Assert.True(Failures.Retryable("NSE equity list failed: could not connect"));
+        Assert.False(Failures.Retryable("No assets met the limits for a 5-year wealth goal."));
+    }
+
+    [Fact]
     public void The_results_open_with_what_a_person_looks_for()
     {
         var session = new SessionDetail
@@ -90,6 +99,7 @@ public sealed class LookTests
         var glance = Results.Build(session, null).OfType<Cards>().First();
         Assert.Equal(["Chance of reaching the goal", "Typical outcome", "Mix"], glance.Items.Select(i => i.Title));
         Assert.Equal("75 / 25", glance.Items[2].Big);
+        Assert.Contains(Results.Build(session, null).OfType<Section>(), s => Look.Jump(s.Text) == "Portfolio");
         Assert.All(glance.Items.Take(2), i => Assert.EndsWith("before tax and costs", i.Small, StringComparison.Ordinal));
         var outcome = session.Backtest.GoalOutcome! with
         {

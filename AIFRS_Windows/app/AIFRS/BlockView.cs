@@ -254,9 +254,28 @@ internal static class BlockView
             Legend(Palette[2], "● Bullish trend"),
             Legend(Palette[4], "◆ Bearish trend"),
             Ui.Muted("Larger mark: higher Sharpe ratio"));
-        var names = Ui.Row(
-            16,
-            [.. chart.Assets.Select((a, i) => Ui.Text($"{i + 1}. {a.Name}{(a.Trend == "Bullish" ? "" : " ◆")}"))]);
-        return Ui.Column(8, new ScatterChartView(chart, Palette[2], Palette[4]), legend, names);
+        var key = Ui.Column(
+            4,
+            [.. chart.Assets.Select((a, i) => Ui.Text(
+                $"{i + 1}. {(a.Trend == "Bullish" ? "●" : "◆")} {a.Name} · {Format.AssetClass(a.AssetClass)}"))]);
+        // Beside the chart where there is room, so a number can be looked up without scrolling.
+        var drawing = Ui.Column(8, new ScatterChartView(chart, Palette[2], Palette[4]), legend);
+        var whole = new Grid { ColumnSpacing = 24, RowSpacing = 8 };
+        whole.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        whole.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        whole.ColumnDefinitions.Add(new ColumnDefinition());
+        whole.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0) });
+        whole.Children.Add(drawing);
+        whole.Children.Add(key);
+        Grid.SetRow(key, 1);
+        whole.SizeChanged += (_, args) =>
+        {
+            var wide = args.NewSize.Width >= 800;
+            whole.ColumnSpacing = wide ? 24 : 0;
+            whole.ColumnDefinitions[1].Width = new GridLength(wide ? 280 : 0);
+            Grid.SetRow(key, wide ? 0 : 1);
+            Grid.SetColumn(key, wide ? 1 : 0);
+        };
+        return whole;
     }
 }

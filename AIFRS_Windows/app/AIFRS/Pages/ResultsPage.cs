@@ -39,9 +39,9 @@ internal sealed partial class ResultsPage : UserControl
             Ui.Muted($"Generated {Format.Ago(session.CreatedAt, DateTimeOffset.UtcNow)}"),
             Ui.Button("Copy report", "CopyReport", () => _shell.Do(() => Copy(session))),
             Ui.Button("Save report…", "SaveReport", () => _shell.Do(() => Save(session)))));
-        // Filled once the sections are there to jump to.
+        // Filled once the sections are there to jump to, and placed under the summary.
         var jumps = Ui.Row(4);
-        column.Children.Add(jumps);
+        var summarised = false;
         var prices = Ui.Column(10);
         var files = Ui.Column(10);
         Overlap? unknown = null;
@@ -61,13 +61,23 @@ internal sealed partial class ResultsPage : UserControl
             {
                 var drawn = BlockView.Draw(block);
                 column.Children.Add(drawn);
-                if (block is AIFRS.Core.Section heading)
+                if (block is Cards && !summarised)
                 {
-                    var jump = new HyperlinkButton { Content = heading.Text }.Id($"Jump-{jumps.Children.Count}");
+                    summarised = true;
+                    column.Children.Add(jumps);
+                }
+                else if (block is AIFRS.Core.Section heading && Look.Jump(heading.Text) is { } label)
+                {
+                    var jump = new HyperlinkButton { Content = label }.Id($"Jump-{jumps.Children.Count}");
                     jump.Click += (_, _) => drawn.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0 });
                     jumps.Children.Add(jump);
                 }
             }
+        }
+
+        if (!summarised)
+        {
+            column.Children.Insert(1, jumps);
         }
 
         // The report is on this PC and shows at once; the prices may need the market again.

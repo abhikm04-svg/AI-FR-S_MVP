@@ -92,7 +92,7 @@ internal sealed partial class ProfilePage : UserControl
         Taxed(_form.ShowAfterTax);
 
         var data = Ui.Muted("").Id("DataStatus");
-        Content = Ui.Page(Ui.Column(
+        var page = Ui.Page(Ui.Column(
             16,
             Ui.Heading("Your goal and limits", 28),
             Ui.Muted("These set which instruments are screened and how the illustrative portfolio is built."),
@@ -130,10 +130,27 @@ internal sealed partial class ProfilePage : UserControl
             RatesPanel(),
             afterTax,
             assumed,
-            _errors,
-            _submit,
-            Ui.Muted("A run screens the market, backtests the picks and compiles the report, which takes a few minutes."),
             data));
+        // Below the form and outside its scrolling, so that it is always in view.
+        var start = new Border
+        {
+            Padding = new Thickness(32, 8, 32, 8),
+            Background = Theme.Page,
+            BorderBrush = Theme.Line,
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            Child = Ui.Column(
+                4,
+                _errors,
+                Ui.Row(12, _submit, Ui.Muted("A run screens the market, backtests the picks and compiles the report, which takes a few minutes."))),
+        };
+        var whole = new Grid();
+        whole.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        whole.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRow(start, 1);
+        whole.Children.Add(page);
+        whole.Children.Add(start);
+        Content = whole;
+        Tidy();
         if (filled is not null)
         {
             Change(() => { });
@@ -144,6 +161,14 @@ internal sealed partial class ProfilePage : UserControl
             ShowData(data);
             LoadRates();
         };
+    }
+
+    private void Tidy()
+    {
+        foreach (var line in new[] { _errors, _inflationHint, _targetNote })
+        {
+            line.Visibility = line.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        }
     }
 
     private async void ShowData(TextBlock data)
@@ -180,6 +205,7 @@ internal sealed partial class ProfilePage : UserControl
         _inflationHint.Text = _form.InflationHint;
         _targetNote.Text = _form.TargetNote;
         _submit.IsEnabled = errors.Count == 0;
+        Tidy();
         if (IsLoaded && _form.RateYears != _ratesFor)
         {
             LoadRates();
@@ -301,9 +327,10 @@ internal sealed partial class ProfilePage : UserControl
         {
             try
             {
-                var id = await _shell.Api.CreateSession(_form.Request());
+                var request = _form.Request();
+                var id = await _shell.Api.CreateSession(request);
                 await _shell.Api.Run(id);
-                _shell.Go(new RunPage(_shell, id));
+                _shell.Go(new RunPage(_shell, id, request));
             }
             finally
             {

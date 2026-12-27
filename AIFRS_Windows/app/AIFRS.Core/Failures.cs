@@ -22,6 +22,9 @@ public static class Failures
                 : "Change your goal or limits, then try again.";
     }
 
+    /// <summary>Whether the same choices are worth sending again, rather than changing them.</summary>
+    public static bool Retryable(string message) => !NextStep(message).StartsWith("Change", StringComparison.Ordinal);
+
     /// <summary>The kind and place only: a message could carry something the person typed.</summary>
     public static string ForLog(Exception error) => $"Unexpected error: {error.GetType().Name}\n{error.StackTrace}";
 }
