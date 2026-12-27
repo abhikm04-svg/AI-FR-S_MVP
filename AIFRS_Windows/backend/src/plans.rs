@@ -178,13 +178,14 @@ fn name_of(name: &str) -> std::result::Result<&str, Refused> {
 /// The plan to store for a finished analysis made on `made`.
 pub fn plan_of(analysis: &Analysis<'_>, made: Date) -> std::result::Result<String, Refused> {
     let outcome = analysis.backtest.goal_outcome.as_ref();
-    let (target, chance, horizon) = outcome
-        .and_then(|o| Some((o.target_inr?, o.probability_of_target?, o.horizon_years)))
+    let (target, chance) = outcome
+        .and_then(|o| Some((o.target_inr?, o.probability_of_target?)))
         .ok_or("A plan needs a target and an amount invested. Run an analysis with both.")?;
     let (returns, ceiling_pct, seed) = analysis.basis();
     let mut data = PlanData {
         start_day: day_number(made),
-        months: months_of(horizon),
+        // Not the outcome's horizon, which is rounded for showing.
+        months: months_of(analysis.assessment.horizon_years),
         capital: analysis.prefs.capital.unwrap_or(0.0).max(0.0),
         monthly_sip: analysis.prefs.monthly_sip.unwrap_or(0.0).max(0.0),
         step_up_pct: analysis.prefs.step_up_pct.unwrap_or(0.0).max(0.0),

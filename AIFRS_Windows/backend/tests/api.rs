@@ -1269,6 +1269,22 @@ async fn a_saved_plan_is_checked_against_later_values() {
     let (_, theirs) = w.call_as(other, Method::GET, "/api/plans", None).await;
     assert_eq!(theirs["plans"], json!([]));
 
+    // The plan runs for the months the report simulated, not the rounded years.
+    let mut uneven = request();
+    uneven["horizon_years"] = json!(1.0417);
+    uneven["target_amount"] = json!(520_000);
+    let uneven = w.analyse(uneven).await;
+    assert_eq!(
+        uneven["backtest"]["goal_outcome"]["horizon_years"],
+        json!(1.04)
+    );
+    let body = json!({"session_id": uneven["id"], "name": "Uneven"});
+    let short = w.post("/api/plans", body).await;
+    let short = format!("/api/plans/{}", short["id"].as_str().unwrap());
+    assert_eq!(w.get(&short).await["range"].as_array().unwrap().len(), 13);
+    let (status, _) = w.call(Method::DELETE, &short, None).await;
+    assert_eq!(status, StatusCode::OK);
+
     // An analysis with no target cannot be a plan, nor can one not yet run.
     let mut aimless = request();
     aimless["capital"] = json!(null);
