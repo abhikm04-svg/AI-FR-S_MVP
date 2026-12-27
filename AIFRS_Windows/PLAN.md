@@ -733,6 +733,10 @@ The live probe of the data sources now gates like every other job.
 
 ## Needs the user
 
+- **Cite the Budget memoranda for the tax rules.** Another session reports that the memoranda to the
+  Finance Bills on `www.indiabudget.gov.in` cover the rates the app uses and need no rate changed.
+  This session cannot reach that host, so it has not read them and the app still names its old
+  sources. Allow the host in the environment's network settings and they can be checked and cited.
 - **GitHub Actions is not starting jobs** (seen 27 December 2026): "recent account payments have failed
   or your spending limit needs to be increased". Fix under GitHub Settings, Billing and plans. Until
   then no pull request can be merged, because every check must be green. Work goes on, checked on
@@ -847,3 +851,7 @@ ones agreed from the live test.
 Not done: the pictures in the job log use the stand-in's short fund names; long names and five or six
 holdings have not been pictured (the stand-in's schemes are matched by name across many tests).
 Nothing on this list has been seen on Windows yet.
+
+The what-if speed check (story 4.1) is now judged on the fastest of five timings after a warm-up,
+all printed, because one timing on a shared runner read 943 ms for code that takes 250 to 370 ms.
+The 500 ms limit is unchanged; six times the work still fails it on the development machine.
