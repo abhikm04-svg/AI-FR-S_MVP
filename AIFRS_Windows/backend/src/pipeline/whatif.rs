@@ -4,7 +4,9 @@
 
 use crate::analysis::goals::{self, DEBT, EQUITY, GOLD};
 use crate::analysis::scoring::g;
-use crate::backtest::simulation::{self, AfterInputs, GoalInputs, Holding, monthly_returns};
+use crate::backtest::simulation::{
+    self, AfterInputs, GoalInputs, Holding, MAX_HORIZON_YEARS, monthly_returns,
+};
 use crate::backtest::tax::{self, Kind};
 use crate::model::{
     BacktestSummary, GoalAssessment, GoalOutcome, Mix, PortfolioPosition, Risk, UserPrefs,
@@ -206,6 +208,14 @@ impl Analysis<'_> {
                 "Same holdings and mix as for {} years. A full analysis for {} years may choose others.",
                 g(self.assessment.horizon_years),
                 g(values.horizon_years)
+            ));
+        }
+
+        if values.horizon_years > MAX_HORIZON_YEARS {
+            notes.push(format!(
+                "Simulations run for at most {} years, so these figures are for {} years.",
+                g(MAX_HORIZON_YEARS),
+                g(MAX_HORIZON_YEARS)
             ));
         }
 

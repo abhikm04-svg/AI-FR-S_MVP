@@ -1027,6 +1027,17 @@ async fn what_if_answers_from_the_finished_analysis() {
     assert_eq!(longer["goal_outcome"]["step_up_pct"], json!(10.0));
     assert!(longer["notes"].to_string().contains("may choose others"));
 
+    // Beyond what is simulated, the answer says which years it is for.
+    let longest = w
+        .post(&path, moved(&start, &json!({"horizon_years": 45})))
+        .await;
+    assert_eq!(longest["goal_outcome"]["horizon_years"], json!(40.0));
+    assert!(
+        longest["notes"]
+            .to_string()
+            .contains("these figures are for 40 years")
+    );
+
     // A lower risk level moves equity to the safer holdings; a higher one cannot
     // go past the goal's own mix.
     let safer = w

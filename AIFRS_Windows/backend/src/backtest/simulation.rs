@@ -14,7 +14,7 @@ use std::collections::VecDeque;
 pub const DEFAULT_PATHS: usize = 5000;
 const MEAN_BLOCK_MONTHS: f64 = 6.0;
 const MIN_MONTHLY_RETURNS: usize = 24;
-const MAX_HORIZON_YEARS: f64 = 40.0;
+pub(crate) const MAX_HORIZON_YEARS: f64 = 40.0;
 
 pub fn seed_from(text: &str) -> u32 {
     let digest = Sha256::digest(text.as_bytes());
