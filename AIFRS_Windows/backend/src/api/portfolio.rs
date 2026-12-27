@@ -41,7 +41,20 @@ pub async fn read(
             .await
             .unwrap_or_else(|_| Err("The file could not be read.".into())),
     };
-    Ok(Json(read.map_err(invalid)?).into_response())
+    let mut statement = read.map_err(invalid)?;
+    name(&state, &mut statement).await;
+    Ok(Json(statement).into_response())
+}
+
+/// Gives each holding the name AMFI or NSE lists it under.
+async fn name(state: &AppState, statement: &mut Statement) {
+    let isins: Vec<String> = statement.holdings.iter().map(|h| h.isin.clone()).collect();
+    let (found, _) = lookup::listed(&state.app.ingestion.endpoints, &isins).await;
+    for h in &mut statement.holdings {
+        if let Some(name) = found.get(&h.isin).and_then(|p| p.public_name.clone()) {
+            h.name = name;
+        }
+    }
 }
 
 fn shown(portfolio: &Portfolio, temporary: bool) -> Reply {
@@ -58,8 +71,13 @@ fn load(state: &AppState, user: &str) -> Result<(Portfolio, bool), Refusal> {
     Ok(app.portfolios.load(&app.db, &app.settings, user)?)
 }
 
-fn keep(state: &AppState, user: &str, portfolio: &Portfolio) -> Reply {
+fn keep(state: &AppState, user: &str, mut portfolio: Portfolio) -> Reply {
+    // What the statement printed is only for the review.
+    for h in &mut portfolio.holdings {
+        h.read_as = None;
+    }
     let app = &state.app;
+    let portfolio = &portfolio;
     let temporary = app
         .portfolios
         .save(&app.db, &app.settings, user, portfolio)?;
@@ -87,7 +105,7 @@ pub async fn import(
     let (before, _) = load(&state, &user)?;
     let after = portfolio::merge(before, statement);
     checked(&after.holdings)?;
-    keep(&state, &user, &after)
+    keep(&state, &user, after)
 }
 
 #[derive(Deserialize)]
@@ -106,7 +124,7 @@ pub async fn correct(
     checked(&corrected.holdings)?;
     let (mut portfolio, _) = load(&state, &user)?;
     portfolio.holdings = corrected.holdings;
-    keep(&state, &user, &portfolio)
+    keep(&state, &user, portfolio)
 }
 
 pub async fn delete(State(state): State<AppState>, headers: HeaderMap) -> Reply {

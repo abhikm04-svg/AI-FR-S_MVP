@@ -273,15 +273,22 @@ with `lopdf` (MIT), passwords included, and `cas/pdf/glyphs.rs` works out where 
 which `cargo audit` flags.) The running app reads each file in a second
 process with a 90-second limit and, on Windows, a 1 GiB memory limit; files over 25 MiB, 500 pages or 3
 million characters are refused. Rows of demat statements are read by arithmetic (quantity x price = value),
-and rows that do not add up are listed for you instead of guessed.
+and rows that do not add up, or that add up in two different ways, are listed for you instead of guessed.
+Company bonds, debentures and preference shares (by the security type in the ISIN) and government securities
+are counted as debt, sovereign gold bonds as gold.
 
 **Limits.** A summary or demat statement has no purchase history, so it gives no yearly return of your own.
 Splits and mergers are not reconstructed: a holding whose transactions do not add up to its units is flagged.
 Bonds and other holdings without a free price history keep the statement's value and are left out of the
-backtest, named with their share. Tax in the holdings' goal result is worked out as if bought today.
+backtest, named with their share. Tax in the holdings' goal result includes gains already made where the cost
+is known (the others are named), but treats every holding as held from today for the long-term and exit-load
+rules, and taxes a bond like a debt fund. A registrar statement does not count units held in demat form: when
+the two kinds of statement differ, the holding says so.
 
-**Privacy.** The parsers never read PAN, name, address, contacts, nominee, bank, demat or folio details into a
-value. The PDF, its password and lines not understood are never stored or logged. The portfolio is sealed with
+**Privacy.** A holding's stored name comes from AMFI's or NSE's list, or is typed by you, or is built from
+fixed words and the ISIN. Statement text beside a row is shown only on the review screen and never stored,
+because it can hold a person's name. To fetch listed names, reading a statement asks AMFI and NSE for their
+lists. The PDF, its password and lines not understood are never stored or logged. The portfolio is sealed with
 Windows DPAPI (held in memory only if that fails). The AI request is built from a fixed structure: the fund's
 name in AMFI's list or the share's exchange symbol, percentages and results. Pricing sends AMFI, NSE, Yahoo
 and mfapi requests about the funds and shares held, as an analysis does.

@@ -38,7 +38,11 @@ fn a_detailed_statement_gives_holdings_and_their_history() {
     assert_eq!(s.holdings.len(), 2);
 
     let fund = held(&s, EQUITY_ISIN);
-    assert_eq!(fund.name, "Invented Flexi Cap Fund - Direct Growth");
+    assert_eq!(
+        fund.read_as.as_deref(),
+        Some("Invented Flexi Cap Fund - Direct Growth")
+    );
+    assert_eq!(fund.name, format!("Unnamed holding {EQUITY_ISIN}"));
     assert_eq!(
         (fund.units, fund.value, fund.cost),
         (250.0, Some(40_000.0), Some(26_000.0))
@@ -74,7 +78,10 @@ fn a_summary_statement_gives_balances() {
     assert_eq!(s.total, Some(80_700.0));
     assert_eq!(s.as_of, Some(jiff::civil::date(2025, 12, 31)));
     let fund = held(&s, EQUITY_ISIN);
-    assert_eq!(fund.name, "Invented Flexi Cap Fund Direct Growth");
+    assert_eq!(
+        fund.read_as.as_deref(),
+        Some("Invented Flexi Cap Fund Direct Growth")
+    );
     assert_eq!(
         (fund.units, fund.cost, fund.value),
         (250.0, Some(26_000.0), Some(40_000.0))
@@ -98,7 +105,10 @@ fn demat_statements_give_holdings_by_their_arithmetic() {
         (share.units, share.price, share.value),
         (40.0, Some(500.0), Some(20_000.0))
     );
-    assert_eq!(share.name, "INVENTED INDUSTRIES LIMITED");
+    assert_eq!(
+        share.read_as.as_deref(),
+        Some("INVENTED INDUSTRIES LIMITED")
+    );
     assert_eq!(held(&s, GOLD_ISIN).units, 100.0);
     let fund = held(&s, EQUITY_ISIN);
     assert_eq!(
@@ -371,7 +381,10 @@ fn case() -> Case {
         ),
         (
             DEBT_ISIN.to_string(),
-            priced("101", prices_to(1100.0, 0.06, 6)),
+            Priced {
+                category: Some("Open Ended Schemes(Debt Scheme - Liquid Fund)".into()),
+                ..priced("101", prices_to(1100.0, 0.06, 6))
+            },
         ),
     ]);
     let mut downloaded = BTreeMap::new();
@@ -588,4 +601,311 @@ fn a_page_without_text_or_with_endless_drawing_is_refused() {
         pdf::lines(&drawn(&again, &again), ""),
         Err(pdf::ReadError::TooBig)
     );
+}
+
+#[test]
+fn a_name_near_a_row_never_becomes_the_holdings_name() {
+    // A folio with a letter in the row, a nameless row above a person's name, a
+    // nominee under a summary row, and a name above a bare ISIN heading.
+    let mut demat = invented::cdsl();
+    demat.last_mut().unwrap().extend([
+        row(&[
+            (30, "INF000TEST01"),
+            (130, "Invented Fund"),
+            (330, "N5554443"),
+            (450, "10.000"),
+            (550, "20.0000"),
+            (650, "200.00"),
+        ]),
+        row(&[
+            (30, "INF000TEST02"),
+            (450, "10.000"),
+            (550, "30.0000"),
+            (650, "300.00"),
+        ]),
+        row(&[(30, "ZZNAME INVESTOR")]),
+    ]);
+    let mut summary = invented::summary();
+    summary[0].push(row(&[(30, "Nominee: ZZNOMINEE")]));
+    let mut detailed = invented::detailed("31-Dec-2025");
+    detailed[1].extend([
+        row(&[(30, "ZZNAME INVESTOR")]),
+        row(&[(30, "ISIN: INF000TEST04")]),
+        row(&[(30, "Opening Unit Balance: 0.000")]),
+        row(&[(30, "Closing Unit Balance: 5.000")]),
+    ]);
+    for pages in [demat, summary, detailed] {
+        let mut s = open(&pages);
+        for h in &s.holdings {
+            assert!(
+                h.name == format!("Unnamed holding {}", h.isin)
+                    || h.name.ends_with(&format!(" {}", h.isin)),
+                "{}",
+                h.name
+            );
+        }
+        // What was read is for the review only, and is not stored.
+        for h in &mut s.holdings {
+            h.read_as = None;
+        }
+        let kept = serde_json::to_string(&s.holdings).unwrap();
+        for detail in ["ZZNAME", "ZZNOMINEE", "N5554443"] {
+            assert!(!kept.contains(detail), "{detail}: {kept}");
+        }
+    }
+}
+
+#[test]
+fn an_idcw_plan_bought_or_switched_into_is_not_a_payout() {
+    let descriptions = [
+        (
+            "Switch In - From Invented Liquid Fund - Daily IDCW",
+            Kind::SwitchIn,
+        ),
+        (
+            "Switch In - From Invented Fund - IDCW Reinvestment Plan",
+            Kind::SwitchIn,
+        ),
+        ("Purchase - IDCW Payout", Kind::Purchase),
+        ("Purchase - IDCW Reinvestment Plan", Kind::Purchase),
+        ("Dividend Reinvestment", Kind::DividendReinvested),
+    ];
+    for (what, kind) in descriptions {
+        let mut pages = invented::detailed("31-Dec-2025");
+        for r in &mut pages[1] {
+            for piece in r.iter_mut() {
+                if piece.1 == "Purchase" {
+                    piece.1 = what.to_string();
+                }
+            }
+        }
+        let s = open(&pages);
+        assert_eq!(held(&s, EQUITY_ISIN).transactions[0].kind, kind, "{what}");
+    }
+    // A payout moves money and no units.
+    let mut pages = invented::detailed("31-Dec-2025");
+    for r in &mut pages[1] {
+        for piece in r.iter_mut() {
+            if piece.1 == "*** Stamp Duty ***" {
+                piece.1 = "IDCW Payout".to_string();
+            }
+        }
+    }
+    let s = open(&pages);
+    assert_eq!(
+        held(&s, EQUITY_ISIN).transactions[1].kind,
+        Kind::DividendPaid
+    );
+}
+
+/// An NSDL-style fund row: units, average cost, total cost, NAV, value, gain
+/// and return.
+fn fund_row(numbers: &[&str]) -> Vec<invented::Row> {
+    let mut pieces = vec![(30, "INF000TEST05"), (130, "Invented Fund")];
+    for (i, n) in numbers.iter().enumerate() {
+        pieces.push((250 + 75 * i as i64, n));
+    }
+    vec![row(&pieces)]
+}
+
+fn read_row(numbers: &[String]) -> Option<(f64, f64, Option<f64>)> {
+    let mut pages = invented::nsdl();
+    let strs: Vec<&str> = numbers.iter().map(String::as_str).collect();
+    pages.last_mut().unwrap().extend(fund_row(&strs));
+    let s = open(&pages);
+    s.holdings
+        .iter()
+        .find(|h| h.isin == "INF000TEST05")
+        .map(|h| (h.units, h.value.unwrap(), h.cost))
+}
+
+#[test]
+fn a_fund_that_doubled_is_valued_at_its_value_not_its_gain() {
+    let row = |n: [&str; 7]| read_row(&n.map(str::to_string));
+    assert_eq!(
+        row([
+            "421.212", "31.4756", "13257.90", "63.0647", "26563.61", "13305.71", "100.36"
+        ]),
+        Some((421.212, 26_563.61, Some(13_257.90)))
+    );
+    // Gain equal to the cost.
+    assert_eq!(
+        row([
+            "100.000", "50.0000", "5000.00", "100.0000", "10000.00", "5000.00", "100.00"
+        ]),
+        Some((100.0, 10_000.0, Some(5_000.0)))
+    );
+    // Two readings that nothing tells apart are not guessed.
+    assert_eq!(
+        read_row(&["2.000", "50.0000", "100.00", "4.000", "25.0000", "100.00"].map(str::to_string)),
+        None
+    );
+}
+
+#[test]
+fn many_invented_fund_rows_are_read_right_or_not_at_all() {
+    // A fixed, repeatable spread of rows around the doubling that once misled.
+    let mut pages = invented::nsdl();
+    let mut expected = Vec::new();
+    let mut seed = 7_u64;
+    let mut next = move || {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (seed >> 33) as f64 / (1_u64 << 31) as f64
+    };
+    for i in 0..200 {
+        let units = (next() * 1000.0 + 1.0) * 1000.0;
+        let units = units.round() / 1000.0;
+        let cost_each = ((next() * 500.0 + 10.0) * 10_000.0).round() / 10_000.0;
+        let nav = ((cost_each * (1.8 + 0.4 * next())) * 10_000.0).round() / 10_000.0;
+        let cost = (units * cost_each * 100.0).round() / 100.0;
+        let value = (units * nav * 100.0).round() / 100.0;
+        let numbers = [
+            format!("{units:.3}"),
+            format!("{cost_each:.4}"),
+            format!("{cost:.2}"),
+            format!("{nav:.4}"),
+            format!("{value:.2}"),
+            format!("{:.2}", value - cost),
+            format!("{:.2}", (value / cost - 1.0) * 100.0),
+        ];
+        let isin = format!("INF000R{i:04}1");
+        let mut pieces = vec![(30, isin.as_str()), (130, "Invented Fund")];
+        for (k, n) in numbers.iter().enumerate() {
+            pieces.push((250 + 75 * k as i64, n));
+        }
+        if i % 40 == 0 {
+            pages.push(Vec::new());
+        }
+        pages.last_mut().unwrap().push(row(&pieces));
+        expected.push((isin, units, value));
+    }
+    let s = open(&pages);
+    for (isin, units, value) in expected {
+        let h = held(&s, &isin);
+        assert_eq!((h.units, h.value), (units, Some(value)), "{isin}");
+    }
+}
+
+#[test]
+fn bonds_and_government_securities_are_not_shares() {
+    use read::Security;
+    for (isin, kind) in [
+        ("INF000TEST01", Security::Fund),
+        ("INE009A01021", Security::Share),
+        ("IN9002A01024", Security::Share),
+        ("INE000A07012", Security::CompanyDebt),
+        ("IN0020230012", Security::Government),
+    ] {
+        assert_eq!(read::security(isin), kind, "{isin}");
+    }
+    let mut pages = invented::cdsl();
+    let line = |isin: &'static str, name: &'static str| {
+        row(&[
+            (30, isin),
+            (130, name),
+            (450, "10.000"),
+            (550, "5600.0000"),
+            (650, "56000.00"),
+        ])
+    };
+    pages.last_mut().unwrap().extend([
+        line("INE000A07012", "INVENTED NCD 9% 2028"),
+        line("IN0020230012", "SGB 2028 GOLD BOND"),
+        line("IN0020240019", "INVENTED GOVT STOCK"),
+    ]);
+    let s = open(&pages);
+    assert_eq!(
+        held(&s, "IN0020230012").name,
+        "Sovereign gold bond IN0020230012"
+    );
+    assert_eq!(
+        held(&s, "IN0020240019").name,
+        "Government security IN0020240019"
+    );
+    assert!(held(&s, "INE000A07012").checks[0].contains("counted as debt"));
+
+    let case = Case {
+        portfolio: portfolio::merge(Portfolio::default(), s),
+        ..case()
+    };
+    let r = report::report(&inputs(&case));
+    let class = |isin: &str| {
+        r.holdings
+            .iter()
+            .find(|h| h.isin == isin)
+            .unwrap()
+            .asset_class
+            .clone()
+    };
+    assert_eq!(class("INE000A07012"), "debt");
+    assert_eq!(class("IN0020240019"), "debt");
+    assert_eq!(class("IN0020230012"), "gold");
+    assert_eq!(class(SHARE_ISIN), "equity");
+}
+
+#[test]
+fn units_in_folios_and_in_demat_that_differ_are_pointed_out() {
+    let folio = open(&invented::detailed("31-Dec-2025"));
+    let mut demat = open(&invented::nsdl());
+    demat.as_of = Some(jiff::civil::date(2025, 6, 30));
+    for h in &mut demat.holdings {
+        if h.isin == EQUITY_ISIN {
+            h.units = 50.0;
+        }
+    }
+    let mut newer = demat.clone();
+    newer.as_of = Some(jiff::civil::date(2026, 3, 31));
+    for (first, second) in [(demat, folio.clone()), (folio, newer)] {
+        let both = portfolio::merge(portfolio::merge(Portfolio::default(), first), second);
+        let fund = both
+            .holdings
+            .iter()
+            .find(|h| h.isin == EQUITY_ISIN)
+            .unwrap();
+        let check = fund.checks.iter().find(|c| c.contains("depository"));
+        let check = check.unwrap_or_else(|| panic!("{:?}", fund.checks));
+        assert!(
+            check.contains("50 units") && check.contains("250"),
+            "{check}"
+        );
+    }
+}
+
+#[test]
+fn a_gain_already_made_is_taxed() {
+    let taxed = || {
+        let mut p = prefs();
+        p.tax = Some(
+            serde_json::from_value(serde_json::json!({
+                "slab_pct": 30.0, "slab_chosen": true, "surcharge_pct": 0.0,
+                "exit_load_pct": 1.0, "trading_cost_pct": 0.1
+            }))
+            .unwrap(),
+        );
+        p
+    };
+    let case = case();
+    let run = |typed: Option<f64>| {
+        let mut portfolio = case.portfolio.clone();
+        for h in &mut portfolio.holdings {
+            h.typed_cost = typed.filter(|_| h.isin == EQUITY_ISIN);
+            // Enough that the gain passes the tax-free part.
+            h.units *= 100.0;
+        }
+        let changed = Case {
+            portfolio,
+            prices: case.prices.clone(),
+            benchmarks: case.benchmarks.clone(),
+        };
+        let goal = report::goal(&inputs(&changed), &[EQUITY_ISIN.to_string()], &taxed())
+            .expect("simulated");
+        goal.goal_outcome
+            .unwrap()
+            .after_tax
+            .unwrap()
+            .typical
+            .after_inr
+    };
+    // 40,000 that cost 40,000, or cost next to nothing.
+    assert!(run(Some(1.0)) < run(Some(40_000.0)));
 }

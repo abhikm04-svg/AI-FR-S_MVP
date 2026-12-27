@@ -8,6 +8,8 @@ public sealed record Holding
 {
     public string Isin { get; init; } = "";
     public string Name { get; init; } = "";
+    /// <summary>What the statement printed beside the row; for checking, never stored.</summary>
+    public string? ReadAs { get; init; }
     public double Units { get; init; }
     public double? Price { get; init; }
     public string? PriceDate { get; init; }
@@ -18,6 +20,11 @@ public sealed record Holding
     public List<JsonElement> Transactions { get; init; } = [];
     public string Source { get; init; } = "summary";
     public List<string> Checks { get; init; } = [];
+    public double? DematUnits { get; init; }
+    public double? FolioUnits { get; init; }
+
+    /// <summary>Neither AMFI's nor NSE's list names it.</summary>
+    public bool Unnamed => Name.StartsWith("Unnamed holding", StringComparison.Ordinal);
 }
 
 public sealed record Statement
@@ -132,6 +139,17 @@ public sealed class StatementReview(Statement statement)
     /// <summary>A number of units or rupees, zero or more.</summary>
     internal static double? Count(string typed) =>
         ProfileForm.Number(typed) is { } n && n >= 0 && n <= 1e13 ? n : null;
+
+    /// <summary>The investor's own name for a holding no list names; blank leaves it.</summary>
+    public void SetName(string isin, string typed)
+    {
+        var at = Holdings.FindIndex(h => h.Isin == isin);
+        var name = typed.Trim();
+        if (at >= 0 && name.Length > 0)
+        {
+            Holdings[at] = Holdings[at] with { Name = name.Length > 200 ? name[..200] : name };
+        }
+    }
 
     public void Remove(string isin) => Holdings.RemoveAll(h => h.Isin == isin);
 

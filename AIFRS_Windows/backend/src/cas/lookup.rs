@@ -20,11 +20,11 @@ pub struct Sources<'a> {
     pub endpoints: &'a Endpoints,
 }
 
-/// `{ISIN: where its prices are and what they were}`, and what could not be had.
-pub async fn prices(
-    sources: &Sources<'_>,
+/// The scheme code or exchange symbol of each ISIN, and the name AMFI or NSE
+/// lists it under.
+pub async fn listed(
+    endpoints: &Endpoints,
     isins: &[String],
-    today: Date,
 ) -> (BTreeMap<String, Priced>, Vec<String>) {
     let mut notes = Vec::new();
     let mut found: BTreeMap<String, Priced> = BTreeMap::new();
@@ -32,7 +32,7 @@ pub async fn prices(
         isins.iter().partition(|i| amfi::is_isin(i));
     let client = crate::sources::client();
     if !funds.is_empty() {
-        match amfi::codes_by_isin(&client, sources.endpoints).await {
+        match amfi::codes_by_isin(&client, endpoints).await {
             Ok(codes) => {
                 for isin in funds {
                     if let Some((code, name)) = codes.get(isin) {
@@ -46,7 +46,7 @@ pub async fn prices(
         }
     }
     if !shares.is_empty() {
-        let nse = nse::Nse::new(sources.endpoints.clone());
+        let nse = nse::Nse::new(endpoints.clone());
         match nse.symbols_by_isin().await {
             Ok(symbols) => {
                 for isin in shares {
@@ -60,6 +60,17 @@ pub async fn prices(
             Err(e) => notes.push(format!("Share prices could not be looked up: {e}")),
         }
     }
+
+    (found, notes)
+}
+
+/// `{ISIN: where its prices are and what they were}`, and what could not be had.
+pub async fn prices(
+    sources: &Sources<'_>,
+    isins: &[String],
+    today: Date,
+) -> (BTreeMap<String, Priced>, Vec<String>) {
+    let (mut found, mut notes) = listed(sources.endpoints, isins).await;
 
     let tickers: Vec<String> = found.values().filter_map(|p| p.ticker.clone()).collect();
     let mut histories = match sources.market.prices(&tickers, today).await {

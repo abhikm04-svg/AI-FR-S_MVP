@@ -3,7 +3,7 @@
 //! says what to buy, sell or switch.
 
 use super::portfolio::{self, Gain, Portfolio};
-use super::read::Holding;
+use super::read::{Holding, Security, security};
 use crate::analysis::goals::{self, resolve_goal};
 use crate::analysis::scoring::classify_asset;
 use crate::backtest::benchmark::{self as bm, Benchmarks};
@@ -131,12 +131,22 @@ fn current<'a>(inputs: &Inputs<'a>) -> Vec<Current<'a>> {
         .filter(|h| h.units > 0.0)
         .map(|h| {
             let priced = inputs.prices.get(&h.isin);
-            // Shares have ISINs beginning INE; funds and fund units INF.
-            let share = h.isin.starts_with("INE");
+            let security = security(&h.isin);
+            let share = security == Security::Share;
             let ticker = priced.and_then(|p| p.ticker.as_deref()).unwrap_or(&h.isin);
             let category = priced.and_then(|p| p.category.as_deref());
             let kind = if share { STOCKS } else { FUNDS };
-            let asset_class = classify_asset(ticker, &h.name, kind, category);
+            let asset_class = match security {
+                Security::CompanyDebt => goals::DEBT,
+                // The made-up name says which government securities are gold.
+                Security::Government if h.name.to_ascii_lowercase().contains("gold") => goals::GOLD,
+                Security::Government => goals::DEBT,
+                Security::Fund | Security::Share => {
+                    // The listed name says what a fund is; a holding may have none.
+                    let listed = priced.and_then(|p| p.public_name.as_deref());
+                    classify_asset(ticker, listed.unwrap_or(&h.name), kind, category)
+                }
+            };
             let instrument = match (share, asset_class) {
                 (true, _) => STOCKS,
                 (false, goals::GOLD) => GOLD,
@@ -374,7 +384,13 @@ pub fn goal(inputs: &Inputs, chosen: &[String], prefs: &UserPrefs) -> Result<Goa
             .map(|(((i, _), (isin, weight)), column)| {
                 let c = &all[*i];
                 let ticker = c.priced.and_then(|p| p.ticker.as_deref()).unwrap_or(isin);
+                let paid = c.value.and_then(|v| {
+                    let cost = portfolio::gain(c.holding, v, inputs.today).cost?;
+                    (v > 0.0).then(|| cost / v)
+                });
                 simulation::Holding {
+                    // Already owned: nothing to buy, and a cost of its own.
+                    held_at: Some(paid.unwrap_or(1.0)),
                     kind: Kind::of(c.asset_class, c.instrument, ticker),
                     weight: *weight,
                     growth: (column[column.len() - 1] / column[0]).powf(1.0 / months),
@@ -413,10 +429,26 @@ pub fn goal(inputs: &Inputs, chosen: &[String], prefs: &UserPrefs) -> Result<Goa
     ];
     if prefs.tax.is_some() {
         notes.push(
-            "Tax and costs are worked out as if the holdings were bought today at today's value: \
-             tax on gains already made is not included."
+            "Tax includes the gain already made on holdings whose cost is known. They are treated \
+             as held from today for the long-term and exit-load rules."
                 .into(),
         );
+        let unknown: Vec<&str> = used
+            .iter()
+            .map(|(i, _)| &all[*i])
+            .filter(|c| {
+                c.value
+                    .is_none_or(|v| portfolio::gain(c.holding, v, inputs.today).cost.is_none())
+            })
+            .map(|c| c.holding.name.as_str())
+            .collect();
+        if !unknown.is_empty() {
+            notes.push(format!(
+                "No cost is known for {}, so any gain already made on them is not taxed. Type what \
+                 you paid to include it.",
+                unknown.join(", ")
+            ));
+        }
     }
     if !excluded.is_empty() {
         notes.push(

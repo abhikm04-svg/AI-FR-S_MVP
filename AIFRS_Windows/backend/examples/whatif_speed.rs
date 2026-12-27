@@ -15,6 +15,7 @@ fn main() {
         .collect();
     let holdings = (0..8)
         .map(|i| Holding {
+            held_at: None,
             kind: Kind::EquityFund,
             weight: 1.0,
             growth: 1.0 + f64::from(i) * 0.001,

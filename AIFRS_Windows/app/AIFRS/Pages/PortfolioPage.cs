@@ -153,13 +153,19 @@ internal sealed partial class PortfolioPage : UserControl
         var totals = Ui.Text(review.Totals).Id("ReviewTotals");
         var rows = Ui.Column(6);
         var typed = new List<(string Isin, TextBox Units)>();
+        var named = new List<(string Isin, TextBox Name)>();
 
-        string? Apply() => typed.Select(t => review.SetUnits(t.Isin, t.Units.Text)).FirstOrDefault(p => p is not null);
+        string? Apply()
+        {
+            named.ForEach(n => review.SetName(n.Isin, n.Name.Text));
+            return typed.Select(t => review.SetUnits(t.Isin, t.Units.Text)).FirstOrDefault(p => p is not null);
+        }
 
         void List()
         {
             rows.Children.Clear();
             typed.Clear();
+            named.Clear();
             foreach (var holding in review.Holdings)
             {
                 var chosen = holding;
@@ -176,6 +182,18 @@ internal sealed partial class PortfolioPage : UserControl
                 var value = Ui.Text($"{holding.Name} ({holding.Isin})\n{(holding.Value is null ? "No value" : Format.Inr(holding.Value))}");
                 value.Width = 420;
                 rows.Children.Add(Ui.Row(8, value, units, remove));
+                if (holding.ReadAs is { } printed)
+                {
+                    rows.Children.Add(Ui.Muted("As printed: " + printed));
+                }
+
+                if (holding.Unnamed)
+                {
+                    var given = Box("Name it (optional)", "Name-" + holding.Isin, width: 420);
+                    named.Add((holding.Isin, given));
+                    rows.Children.Add(given);
+                }
+
                 foreach (var check in holding.Checks)
                 {
                     rows.Children.Add(Ui.Muted(check));
@@ -349,7 +367,7 @@ internal sealed partial class PortfolioPage : UserControl
             }.Id("AiRequest");
             var send = Ui.Button("I agree: send exactly this", "SendAi", () => _shell.Do(async () =>
             {
-                Draw(shown, [new Note("Waiting for the AI provider…")]);
+                Draw(shown, new List<Block> { new Note("Waiting for the AI provider…") });
                 try
                 {
                     Draw(shown, Portfolios.Build(await _shell.Api.AiCommentary(preview.Id)));

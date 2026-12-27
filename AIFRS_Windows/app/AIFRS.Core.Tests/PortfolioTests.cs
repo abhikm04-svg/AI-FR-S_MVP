@@ -45,7 +45,12 @@ public sealed class PortfolioTests(Engine engine, Statements statements)
         Assert.Empty(review.Unmatched);
         Assert.Contains("add up to ₹80,700; the statement says ₹81,000. They differ", review.Totals, StringComparison.Ordinal);
 
+        // Names come from AMFI's list; what was printed is shown only while checking.
+        Assert.All(review.Holdings, h => Assert.False(h.Unnamed));
+        Assert.All(review.Holdings, h => Assert.NotNull(h.ReadAs));
+
         var held = await api.ImportStatement(review.Corrected);
+        Assert.All(held.Holdings, h => Assert.Null(h.ReadAs));
         Assert.Equal((2, "2025-12-31"), (held.Holdings.Count, held.AsOf));
 
         var report = await api.HoldingsReport();
@@ -116,6 +121,19 @@ public sealed class PortfolioTests(Engine engine, Statements statements)
         Assert.Contains("(1 without a value)", review.Totals, StringComparison.Ordinal);
         review.Remove(Fund);
         Assert.Single(review.Corrected.Holdings);
+
+        var unlisted = new StatementReview(new Statement
+        {
+            Holdings = [new Holding { Isin = Fund, Name = "Unnamed holding " + Fund, ReadAs = "As printed" }],
+        });
+        Assert.True(unlisted.Holdings[0].Unnamed);
+        unlisted.SetName(Fund, "  ");
+        Assert.True(unlisted.Holdings[0].Unnamed);
+        unlisted.SetName(Share, "Ignored");
+        unlisted.SetName(Fund, new string('x', 250));
+        Assert.Equal(200, unlisted.Holdings[0].Name.Length);
+        unlisted.SetName(Fund, " My fund ");
+        Assert.Equal(("My fund", false), (unlisted.Holdings[0].Name, unlisted.Holdings[0].Unnamed));
 
         var none = new StatementReview(new Statement());
         Assert.EndsWith("The statement's own total was not found.", none.Totals, StringComparison.Ordinal);

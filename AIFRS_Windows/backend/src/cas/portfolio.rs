@@ -1,6 +1,6 @@
 //! The holdings kept between imports, and what each has earned.
 
-use super::read::{Holding, Kind, Statement, Transaction};
+use super::read::{Holding, Kind, Statement, Transaction, UNNAMED};
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 
@@ -38,6 +38,23 @@ fn opening(h: &Holding) -> f64 {
     if opening.abs() < 0.01 { 0.0 } else { opening }
 }
 
+const DIFFER: &str = "A depository statement showed ";
+
+/// Remembers what each kind of statement last showed for a fund, and says so
+/// when they differ: a registrar does not count units held in demat form.
+fn compare(h: &mut Holding) {
+    h.checks.retain(|c| !c.starts_with(DIFFER));
+    if let (Some(demat), Some(folio)) = (h.demat_units, h.folio_units)
+        && (demat - folio).abs() > 0.01
+    {
+        h.checks.push(format!(
+            "{DIFFER}{demat} units and a registrar statement {folio}; {} are counted. If you hold \
+             both, correct the units to the total.",
+            h.units
+        ));
+    }
+}
+
 /// A newer statement replaces what statements of its own kind (registrar or
 /// depository) said before. A fund that both kinds list is held once: its units
 /// and value from the newer statement, its history from whichever has one.
@@ -46,13 +63,33 @@ pub fn merge(old: Portfolio, new: Statement) -> Portfolio {
     let older = matches!((new.as_of, old.as_of), (Some(n), Some(o)) if n < o);
     let mut kept: Vec<Holding> = old.holdings;
     let mut holdings = Vec::new();
+    let demat = new.source.is_demat();
     for mut h in new.holdings {
+        let units = h.units;
+        if demat {
+            h.demat_units = Some(units);
+        } else {
+            h.folio_units = Some(units);
+        }
         if let Some(i) = kept.iter().position(|o| o.isin == h.isin) {
             let before = kept.swap_remove(i);
+            let (seen_demat, seen_folio) = (before.demat_units, before.folio_units);
+            let name = before.name.clone();
             let history = union(before.transactions.clone(), &h.transactions);
             if older {
                 h = before;
+                // An older statement still says something about its own kind.
+                if demat {
+                    h.demat_units = h.demat_units.or(Some(units));
+                } else {
+                    h.folio_units = h.folio_units.or(Some(units));
+                }
             } else {
+                h.demat_units = h.demat_units.or(seen_demat);
+                h.folio_units = h.folio_units.or(seen_folio);
+                if h.name.starts_with(UNNAMED) {
+                    h.name = name;
+                }
                 h.typed_cost = h.typed_cost.or(before.typed_cost);
                 h.cost = h
                     .cost
@@ -65,11 +102,11 @@ pub fn merge(old: Portfolio, new: Statement) -> Portfolio {
             if !h.transactions.is_empty() {
                 h.opening_units = opening(&h);
             }
+            compare(&mut h);
         }
         holdings.push(h);
     }
     // What the new statement of the same kind no longer lists has been sold.
-    let demat = new.source.is_demat();
     holdings.extend(
         kept.into_iter()
             .filter(|h| older || h.source.is_demat() != demat),

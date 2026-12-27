@@ -286,6 +286,7 @@ fn held_series<'a>(
         .filter_map(|(((ticker, weight), kind), column)| {
             let position = build.positions.iter().find(|p| &p.ticker == ticker)?;
             let holding = Holding {
+                held_at: None,
                 kind,
                 weight: *weight,
                 growth: (column[column.len() - 1] / column[0]).powf(1.0 / months),

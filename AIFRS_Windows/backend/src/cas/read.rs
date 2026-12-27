@@ -59,7 +59,13 @@ pub struct Transaction {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Holding {
     pub isin: String,
+    /// From AMFI's or NSE's list, or typed by the investor. Never the
+    /// statement's own words, which could hold a person's name.
     pub name: String,
+    /// What the statement printed beside the row, shown while the investor
+    /// checks it and never stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_as: Option<String>,
     pub units: f64,
     pub price: Option<f64>,
     pub price_date: Option<Date>,
@@ -76,6 +82,12 @@ pub struct Holding {
     pub source: Source,
     /// Things the user should look at.
     pub checks: Vec<String>,
+    /// Units the newest depository statement showed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub demat_units: Option<f64>,
+    /// Units the newest registrar statement showed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folio_units: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -102,7 +114,7 @@ fn regex(pattern: &str) -> Regex {
 
 static DATE: LazyLock<Regex> =
     LazyLock::new(|| regex(r"\b(\d{1,2})[-/ ]([A-Za-z]{3}|\d{2})[-/ ](\d{4})\b"));
-static ISIN: LazyLock<Regex> = LazyLock::new(|| regex(r"\bIN[EF9][0-9A-Z]{8}[0-9]\b"));
+static ISIN: LazyLock<Regex> = LazyLock::new(|| regex(r"\bIN[EF0-9][0-9A-Z]{8}[0-9]\b"));
 static OPENING: LazyLock<Regex> =
     LazyLock::new(|| regex(r"(?i)opening\s+unit\s+balance\s*:?\s*([\d,.]+)"));
 static CLOSING: LazyLock<Regex> =
@@ -216,6 +228,7 @@ fn holding(isin: &str, name: String, source: Source) -> Holding {
     Holding {
         isin: isin.to_string(),
         name,
+        read_as: None,
         units: 0.0,
         price: None,
         price_date: None,
@@ -226,6 +239,49 @@ fn holding(isin: &str, name: String, source: Source) -> Holding {
         transactions: Vec::new(),
         source,
         checks: Vec::new(),
+        demat_units: None,
+        folio_units: None,
+    }
+}
+
+/// How a name the app made up, for want of a listed one, begins.
+pub const UNNAMED: &str = "Unnamed holding";
+
+/// A name built from fixed words and the ISIN alone.
+fn placeholder(isin: &str, printed: &str) -> String {
+    let printed = printed.to_ascii_lowercase();
+    match security(isin) {
+        Security::Government if printed.contains("gold") || printed.contains("sgb") => {
+            format!("Sovereign gold bond {isin}")
+        }
+        Security::Government => format!("Government security {isin}"),
+        _ => format!("{UNNAMED} {isin}"),
+    }
+}
+
+/// What an Indian ISIN says it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Security {
+    Fund,
+    Share,
+    /// A company's bond, debenture, preference share or other paper.
+    CompanyDebt,
+    Government,
+}
+
+/// `INF` is a fund, `INE` a company's security whose 8th and 9th characters
+/// say which kind (01 for ordinary shares), `IN9` a partly paid share, and the
+/// other digits central and state governments.
+pub fn security(isin: &str) -> Security {
+    match isin.as_bytes() {
+        [b'I', b'N', b'F', ..] => Security::Fund,
+        [b'I', b'N', b'E', _, _, _, _, a, b, ..]
+            if a.is_ascii_digit() && b.is_ascii_digit() && [*a, *b] != *b"01" =>
+        {
+            Security::CompanyDebt
+        }
+        [b'I', b'N', b'0'..=b'8', ..] => Security::Government,
+        _ => Security::Share,
     }
 }
 
@@ -259,16 +315,14 @@ fn add(holdings: &mut Vec<Holding>, new: Holding) {
 fn kind_of(description: &str, units: Option<f64>) -> Kind {
     let d = description.to_ascii_lowercase();
     let has = |word: &str| d.contains(word);
-    if has("idcw") || has("dividend") {
-        return if has("reinvest") {
-            Kind::DividendReinvested
-        } else {
-            Kind::DividendPaid
-        };
-    }
+    // A plan's name can say IDCW or dividend, so only a row that moves no
+    // units is a payout.
+    let payout = has("idcw") || has("dividend");
     let Some(units) = units else {
         return if has("stamp") || has("stt") || has("tds") || has("tax") {
             Kind::Charge
+        } else if payout {
+            Kind::DividendPaid
         } else {
             Kind::Other
         };
@@ -294,6 +348,8 @@ fn kind_of(description: &str, units: Option<f64>) -> Kind {
         }
     } else if units < 0.0 {
         Kind::Redemption
+    } else if payout && has("reinvest") && !has("purchase") {
+        Kind::DividendReinvested
     } else if has("bonus") {
         Kind::Bonus
     } else if has("sip") || has("systematic") || has("instalment") || has("installment") {
@@ -484,27 +540,47 @@ fn summary(lines: &[Line], out: &mut Statement) {
 }
 
 fn product(a: f64, b: f64, c: f64) -> bool {
-    a > 0.0 && b > 0.0 && c > 0.0 && (a * b - c).abs() <= (c * 0.005).max(1.0)
+    a > 0.0 && b > 0.0 && c > 0.0 && (a * b - c).abs() <= (c * 0.001).max(1.0)
 }
 
 /// Quantity, price and value are found by their arithmetic, not their columns,
-/// which differ between depositories and years.
+/// which differ between depositories and years. Where several triples multiply
+/// out, the one that the cost and gain columns agree with is taken; if two
+/// still differ, the row is left for the investor.
 fn demat_row(numbers: &[f64]) -> Option<(f64, f64, f64, Option<f64>)> {
-    for k in (2..numbers.len()).rev() {
-        for j in (1..k).rev() {
+    let mut best: Vec<(f64, f64, f64, Option<f64>)> = Vec::new();
+    let mut score = 0;
+    for k in 2..numbers.len() {
+        for j in 1..k {
             for i in 0..j {
-                if product(numbers[i], numbers[j], numbers[k]) {
-                    // Funds print average cost and total cost before today's price.
-                    let cost = (i + 2..j)
-                        .rev()
-                        .find(|&c| product(numbers[i], numbers[c - 1], numbers[c]))
-                        .map(|c| numbers[c]);
-                    return Some((numbers[i], numbers[j], numbers[k], cost));
+                let (units, price, value) = (numbers[i], numbers[j], numbers[k]);
+                if !product(units, price, value) {
+                    continue;
+                }
+                // Funds print average cost and total cost before today's price.
+                let cost = (i + 2..j)
+                    .rev()
+                    .find(|&c| product(units, numbers[c - 1], numbers[c]))
+                    .map(|c| numbers[c]);
+                let gain = cost.is_some_and(|cost| {
+                    numbers[k + 1..]
+                        .iter()
+                        .any(|g| (g - (value - cost)).abs() <= 1.0)
+                });
+                let explains = u8::from(cost.is_some()) + u8::from(gain);
+                if explains > score || best.is_empty() {
+                    (best, score) = (Vec::new(), explains);
+                }
+                if explains == score {
+                    best.push((units, price, value, cost));
                 }
             }
         }
     }
-    None
+    let first = *best.first()?;
+    best.iter()
+        .all(|b| (b.0, b.2) == (first.0, first.2))
+        .then_some(first)
 }
 
 fn demat(lines: &[Line], out: &mut Statement) {
@@ -548,6 +624,10 @@ fn demat(lines: &[Line], out: &mut Statement) {
         }
         let mut h = holding(isin.as_str(), scheme_name(&name), out.source);
         (h.units, h.price, h.value, h.cost) = (units, Some(price), Some(value), cost);
+        if security(&h.isin) == Security::CompanyDebt {
+            h.checks
+                .push("This is not an ordinary share, so it is counted as debt.".into());
+        }
         h.price_date = out.as_of;
         add(&mut out.holdings, h);
     }
@@ -577,6 +657,11 @@ pub fn statement(lines: &[Line]) -> Result<Statement, &'static str> {
     }
     if out.holdings.is_empty() {
         return Err(UNKNOWN_LAYOUT);
+    }
+    for h in &mut out.holdings {
+        let printed = std::mem::take(&mut h.name);
+        h.name = placeholder(&h.isin, &printed);
+        h.read_as = Some(masked(&printed)).filter(|p| !p.is_empty());
     }
     Ok(out)
 }
