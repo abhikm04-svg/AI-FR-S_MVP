@@ -99,6 +99,13 @@ fn prefs(target: &str, capital: Option<f64>, amount: Option<f64>, years: f64) ->
         step_up_pct: amount.map(|_| 10.0),
         inflation_pct: capital.map(|_| 6.0),
         target_in_todays_money: capital.is_some() && amount.is_some(),
+        tax: Some(aifrs_backend::model::TaxChoice {
+            slab_pct: 30.0,
+            slab_chosen: false,
+            surcharge_pct: 25.0,
+            exit_load_pct: 5.0,
+            trading_cost_pct: 2.0,
+        }),
         instruments: vec!["Stocks".into(), "Mutual Funds/ETFs".into()],
         risk: Risk::One("Aggressive".into()),
         target_return: target.into(),

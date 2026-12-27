@@ -4,7 +4,7 @@
 use crate::analysis::scoring::g;
 use crate::backtest::simulation::rupees;
 use crate::model::{
-    AssetMetrics, BacktestSummary, GoalAssessment, PortfolioPosition, Risk, UserPrefs,
+    AssetMetrics, BacktestSummary, GoalAssessment, PortfolioPosition, Rebalancing, Risk, UserPrefs,
 };
 use jiff::civil::Date;
 use regex::Regex;
@@ -143,7 +143,7 @@ Write a structured report following the EXACT format below. The app separately s
 (Max 120 words: how the asset classes fit together, and why the mix differs from a list of the highest past returns.)
 
 # **What the Backtest Shows**
-(Max 120 words: figures in today's rupees rest on the assumed inflation rate, so say it is an assumption. Monthly amounts in the fact sheet are simulation results only; never tell the person to start, raise or make any investment. Cover the illustrative portfolio against its benchmark, the worst fall, and the simulated chance of reaching the goal if one is given. The headline backtest holds today's picks over history they were chosen from, so it flatters them. If the fact sheet has an out_of_sample result (the whole rule re-run as it would have run each past year), give those figures against their benchmark and say how many years the rule beat it; treat that as the fairer guide.)
+(Max 120 words: give after_tax and rebalancing figures beside those before tax and costs, as estimates resting on assumptions. Figures in today's rupees rest on the assumed inflation rate, so say it is an assumption. Monthly amounts in the fact sheet are simulation results only; never tell the person to start, raise or make any investment. Cover the illustrative portfolio against its benchmark, the worst fall, and the simulated chance of reaching the goal if one is given. The headline backtest holds today's picks over history they were chosen from, so it flatters them. If the fact sheet has an out_of_sample result (the whole rule re-run as it would have run each past year), give those figures against their benchmark and say how many years the rule beat it; treat that as the fairer guide.)
 
 # **Indian Market Context**
 (Max 50 words: general factors such as inflation, RBI policy and sector growth. No forecasts.)
@@ -263,6 +263,23 @@ pub fn plain(facts: &Facts, notice: &str) -> String {
                 ));
             }
         }
+        if let Some(after) = &outcome.after_tax {
+            lines.push(format!(
+                "Typical outcome after tax and costs: {} (before them {}; costs {}, tax {}). Poor: {} after. Good: {} after.",
+                rupees(after.typical.after_inr),
+                rupees(after.typical.before_inr),
+                rupees(after.typical.costs_inr),
+                rupees(after.typical.tax_inr),
+                rupees(after.poor.after_inr),
+                rupees(after.good.after_inr),
+            ));
+            if let Some(chance) = after.probability_of_target {
+                lines.push(format!(
+                    "Simulated chance of reaching the target after tax and costs: {:.0}%.",
+                    chance * 100.0
+                ));
+            }
+        }
         if let (Some(target), Some(half), Some(likely)) = (
             outcome.needed_for_inr,
             outcome.needed_monthly_inr,
@@ -278,6 +295,9 @@ pub fn plain(facts: &Facts, notice: &str) -> String {
                 rupees(likely),
             ));
         }
+    }
+    if let Some(rebalancing) = &backtest.rebalancing {
+        lines.extend(tax_lines(rebalancing, jiff::Zoned::now().date()));
     }
     if let Some(oos) = &backtest.out_of_sample {
         let against = oos.benchmark.as_ref().map_or(".".into(), |b| {
@@ -405,6 +425,50 @@ pub fn with_disclaimer(text: &str) -> String {
         "{body}\n\n---\n\n{DISCLAIMER_HEADING}\n{}\n",
         DISCLAIMER.trim()
     )
+}
+
+/// What rebalancing cost, the assumptions behind every after-tax figure, and a
+/// notice once `today` is past the tax year they are from.
+fn tax_lines(rebalancing: &Rebalancing, today: jiff::civil::Date) -> Vec<String> {
+    let mut lines = vec![format!(
+        "Yearly rebalancing: {}% a year before tax and costs, {}% after its costs, {}% after its costs and tax.",
+        g(rebalancing.before_cagr_pct),
+        g(rebalancing.after_costs_cagr_pct),
+        g(rebalancing.after_tax_cagr_pct),
+    )];
+    if rebalancing
+        .rules_valid_to
+        .parse()
+        .is_ok_and(|end: jiff::civil::Date| today > end)
+    {
+        lines.push(format!(
+            "The tax rules used are for tax year {} and may be out of date.",
+            rebalancing.rules_year
+        ));
+    }
+    lines.extend(rebalancing.assumptions.iter().map(|a| format!("- {a}")));
+    lines
+}
+
+#[cfg(test)]
+mod tax_line_tests {
+    use super::*;
+
+    #[test]
+    fn rules_from_a_past_year_are_pointed_out() {
+        let rebalancing = Rebalancing {
+            before_cagr_pct: 10.0,
+            after_costs_cagr_pct: 9.9,
+            after_tax_cagr_pct: 9.5,
+            rules_year: "2026-27".into(),
+            rules_valid_to: "2027-03-31".into(),
+            assumptions: vec!["One.".into()],
+        };
+        let said = |day| tax_lines(&rebalancing, day).join("\n");
+        assert!(!said(jiff::civil::date(2027, 3, 31)).contains("out of date"));
+        assert!(said(jiff::civil::date(2027, 4, 1)).contains("out of date"));
+        assert!(said(jiff::civil::date(2027, 4, 1)).ends_with("- One."));
+    }
 }
 
 #[cfg(test)]

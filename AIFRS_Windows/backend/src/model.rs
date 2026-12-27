@@ -116,6 +116,54 @@ pub struct UserPrefs {
     /// The target amount is in today's rupees rather than the rupees of the day.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub target_in_todays_money: bool,
+    /// Asks for results after tax and costs as well.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tax: Option<TaxChoice>,
+}
+
+/// The person's choices and the assumed costs. Percentages.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub struct TaxChoice {
+    pub slab_pct: f64,
+    /// False while the highest slab is assumed.
+    #[serde(default)]
+    pub slab_chosen: bool,
+    #[serde(default)]
+    pub surcharge_pct: f64,
+    pub exit_load_pct: f64,
+    pub trading_cost_pct: f64,
+}
+
+/// One simulated outcome before and after. `before - costs - tax = after`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct AfterCase {
+    pub before_inr: f64,
+    pub costs_inr: f64,
+    pub tax_inr: f64,
+    pub after_inr: f64,
+    pub after_today_inr: Option<f64>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct AfterTax {
+    pub poor: AfterCase,
+    pub typical: AfterCase,
+    pub good: AfterCase,
+    pub probability_of_target: Option<f64>,
+    pub probability_of_loss: f64,
+}
+
+/// The backtest's yearly return with and without what rebalancing costs.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Rebalancing {
+    pub before_cagr_pct: f64,
+    pub after_costs_cagr_pct: f64,
+    pub after_tax_cagr_pct: f64,
+    pub rules_year: String,
+    /// The last day the rules are known to apply.
+    pub rules_valid_to: String,
+    /// Every rate and assumption behind both after-tax figures, with sources.
+    pub assumptions: Vec<String>,
 }
 
 /// How the goal shaped the screen: shown to the person and fed to the report.
@@ -238,6 +286,8 @@ pub struct GoalOutcome {
     pub p50_today_inr: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub p90_today_inr: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_tax: Option<AfterTax>,
 }
 
 impl GoalOutcome {
@@ -293,4 +343,6 @@ pub struct BacktestSummary {
     pub out_of_sample: Option<OutOfSampleResult>,
     pub portfolio_notes: Vec<String>,
     pub limitations: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rebalancing: Option<Rebalancing>,
 }

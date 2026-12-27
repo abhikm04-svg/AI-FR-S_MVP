@@ -31,6 +31,16 @@ public sealed class ProfileForm
     private const double StepUpMax = 50;
     private const double InflationMax = 20;
     private const double LongestSimulated = 40;
+    private const double ExitLoadMax = 5;
+    private const double TradingCostMax = 2;
+    private const string HighestSlab = "30";
+
+    /// <summary>The slab left unchosen: the highest is then used, and labelled as assumed.</summary>
+    public const string NoSlab = "Not chosen (30% is used)";
+
+    public static IReadOnlyList<string> SlabOptions { get; } = [NoSlab, "0", "5", "10", "15", "20", "25", HighestSlab];
+
+    public static IReadOnlyList<string> SurchargeOptions { get; } = ["0", "10", "15", "25"];
 
     /// <summary>Where the rate the form starts with comes from.</summary>
     public const string InflationSource =
@@ -53,6 +63,11 @@ public sealed class ProfileForm
     public string StepUp { get; set; } = "";
     public string Inflation { get; set; } = "4";
     public bool TargetInTodaysMoney { get; set; }
+    public bool ShowAfterTax { get; set; } = true;
+    public string Slab { get; set; } = NoSlab;
+    public string Surcharge { get; set; } = "0";
+    public string ExitLoad { get; set; } = "1";
+    public string TradingCost { get; set; } = "0.1";
 
     /// <summary>The target in the other kind of rupees, shown before a run; empty until it can be worked out.</summary>
     public string InflationHint
@@ -137,6 +152,16 @@ public sealed class ProfileForm
             errors.Add("Enter a target amount and an inflation rate to use today's rupees.");
         }
 
+        if (ShowAfterTax && Number(ExitLoad) is not (>= 0 and <= ExitLoadMax))
+        {
+            errors.Add("Enter an exit load between 0 and 5 per cent.");
+        }
+
+        if (ShowAfterTax && Number(TradingCost) is not (>= 0 and <= TradingCostMax))
+        {
+            errors.Add("Enter trading costs between 0 and 2 per cent.");
+        }
+
         return errors;
     }
 
@@ -151,7 +176,15 @@ public sealed class ProfileForm
         Number(MonthlySip),
         Number(StepUp),
         Number(Inflation),
-        TargetInTodaysMoney);
+        TargetInTodaysMoney,
+        ShowAfterTax
+            ? new TaxChoice(
+                Number(Slab == NoSlab ? HighestSlab : Slab)!.Value,
+                Slab != NoSlab,
+                Number(Surcharge)!.Value,
+                Number(ExitLoad)!.Value,
+                Number(TradingCost)!.Value)
+            : null);
 
     private static int IndexOf(string risk) => RiskOptions.ToList().IndexOf(risk);
 

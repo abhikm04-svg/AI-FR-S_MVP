@@ -115,7 +115,34 @@ public sealed record GoalOutcome
     [JsonPropertyName("p10_today_inr")] public double? P10TodayInr { get; init; }
     [JsonPropertyName("p50_today_inr")] public double? P50TodayInr { get; init; }
     [JsonPropertyName("p90_today_inr")] public double? P90TodayInr { get; init; }
+    public AfterTax? AfterTax { get; init; }
 }
+
+/// <summary>One simulated outcome: before, less costs, less tax, is what is left.</summary>
+public sealed record AfterCase(
+    double BeforeInr, double CostsInr, double TaxInr, double AfterInr, double? AfterTodayInr = null);
+
+public sealed record AfterTax
+{
+    public AfterCase Poor { get; init; } = new(0, 0, 0, 0);
+    public AfterCase Typical { get; init; } = new(0, 0, 0, 0);
+    public AfterCase Good { get; init; } = new(0, 0, 0, 0);
+    public double? ProbabilityOfTarget { get; init; }
+    public double ProbabilityOfLoss { get; init; }
+}
+
+public sealed record Rebalancing
+{
+    public double BeforeCagrPct { get; init; }
+    public double AfterCostsCagrPct { get; init; }
+    public double AfterTaxCagrPct { get; init; }
+    public string RulesYear { get; init; } = "";
+    public string RulesValidTo { get; init; } = "";
+    public List<string> Assumptions { get; init; } = [];
+}
+
+public sealed record TaxChoice(
+    double SlabPct, bool SlabChosen, double SurchargePct, double ExitLoadPct, double TradingCostPct);
 
 public sealed record RuleResult
 {
@@ -162,6 +189,7 @@ public sealed record Backtest
     public OutOfSample? OutOfSample { get; init; }
     public List<string> PortfolioNotes { get; init; } = [];
     public List<string> Limitations { get; init; } = [];
+    public Rebalancing? Rebalancing { get; init; }
 }
 
 public sealed record SessionDetail
@@ -209,7 +237,8 @@ public sealed record NewSession(
     double? MonthlySip = null,
     double? StepUpPct = null,
     double? InflationPct = null,
-    bool TargetInTodaysMoney = false);
+    bool TargetInTodaysMoney = false,
+    TaxChoice? Tax = null);
 
 public static class Json
 {

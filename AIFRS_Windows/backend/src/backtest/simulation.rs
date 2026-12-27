@@ -3,7 +3,9 @@
 //! A port of `backend/backtest/simulation.py`.
 
 use crate::backtest::random::Pcg64;
+use crate::backtest::tax::{self, Gains, Kind, Rules};
 use crate::model::GoalOutcome;
+use crate::model::{AfterCase, AfterTax, TaxChoice};
 use crate::num;
 use crate::series::Series;
 use sha2::{Digest, Sha256};
@@ -56,6 +58,8 @@ struct Paths {
     lump: Vec<f64>,
     /// What instalments of one rupee a month, stepped up yearly, became.
     monthly: Vec<f64>,
+    /// The part of `monthly` paid in within the last 12 and 24 months.
+    recent: [Vec<f64>; 2],
 }
 
 fn months_of(years: f64) -> usize {
@@ -84,12 +88,20 @@ fn draw(returns: &[f64], years: f64, step_up_pct: f64, paths: usize, seed: u32) 
         .collect();
     let mut lump = vec![1.0f64; paths];
     let mut monthly = vec![0.0f64; paths];
+    let mut recent = [vec![0.0f64; paths], vec![0.0f64; paths]];
     let mut restarts = vec![false; paths];
-    for month in 0..months_of(years) {
+    let months = months_of(years);
+    for month in 0..months {
         let paid = instalment(month, step_up_pct);
         for ((value, saved), &i) in lump.iter_mut().zip(&mut monthly).zip(&index) {
             *value *= 1.0 + returns[i];
             *saved = (*saved + paid) * (1.0 + returns[i]);
+        }
+        for (part, window) in recent.iter_mut().zip([12, 24]) {
+            let new = if month + window >= months { paid } else { 0.0 };
+            for (saved, &i) in part.iter_mut().zip(&index) {
+                *saved = (*saved + new) * (1.0 + returns[i]);
+            }
         }
         // NumPy draws every restart flag first, then a fresh start for every path.
         for flag in &mut restarts {
@@ -100,7 +112,11 @@ fn draw(returns: &[f64], years: f64, step_up_pct: f64, paths: usize, seed: u32) 
             *i = if restart { fresh } else { (*i + 1) % n };
         }
     }
-    Some(Paths { lump, monthly })
+    Some(Paths {
+        lump,
+        monthly,
+        recent,
+    })
 }
 
 /// The percentiles and chances of a set of final values. A loss is ending below
@@ -187,6 +203,18 @@ pub struct GoalInputs<'a> {
     pub inflation_pct: Option<f64>,
     /// The target amount is in today's rupees, so it grows with inflation.
     pub target_in_todays_money: bool,
+    /// Asks for outcomes after tax and costs.
+    pub after_tax: Option<AfterInputs<'a>>,
+}
+
+/// What it takes to work outcomes out after tax and costs.
+pub struct AfterInputs<'a> {
+    pub choice: TaxChoice,
+    pub rules: &'a Rules,
+    /// Each kind of holding and its share of the portfolio.
+    pub holdings: Vec<(Kind, f64)>,
+    /// What a year of rebalancing keeps, after costs and after costs and tax.
+    pub yearly_keep: (f64, f64),
 }
 
 /// Simulates the horizon. The target is the rupee amount named (which needs money
@@ -272,7 +300,7 @@ pub fn goal_outcome(curve: &Series, inputs: &GoalInputs) -> Option<GoalOutcome> 
             summarise(values, money.unwrap_or(1.0), target)
         }
         None => summarise(
-            drawn.lump,
+            drawn.lump.clone(),
             1.0,
             // Kept as a multiple, so a run without instalments reads as it always has.
             target.map(|t| match (target_amount, capital) {
@@ -294,7 +322,25 @@ pub fn goal_outcome(curve: &Series, inputs: &GoalInputs) -> Option<GoalOutcome> 
     let p10_inr = inr(result.p10_multiple);
     let p50_inr = inr(result.p50_multiple);
     let p90_inr = inr(result.p90_multiple);
+    let after_tax = inputs
+        .after_tax
+        .as_ref()
+        .zip(money)
+        .and_then(|(after, money)| {
+            let case = Withdrawal {
+                after,
+                capital: capital.unwrap_or(0.0),
+                sip: sip.unwrap_or(0.0),
+                step_up,
+                months,
+                seed: seed_from(inputs.seed_text),
+                horizon_years: inputs.horizon_years,
+                money,
+            };
+            case.outcomes(&returns, &drawn, target, prices)
+        });
     Some(GoalOutcome {
+        after_tax,
         inflation_pct: inflation,
         target_in_todays_money: inputs.target_in_todays_money && prices.is_some(),
         target_today_inr: today(target_inr.or(target_amount)),
@@ -323,6 +369,147 @@ pub fn goal_outcome(curve: &Series, inputs: &GoalInputs) -> Option<GoalOutcome> 
         needed_monthly_inr: needed.and_then(|n| finite(whole_rupees(n.0))),
         needed_monthly_likely_inr: needed.and_then(|n| finite(whole_rupees(n.1))),
     })
+}
+
+struct Withdrawal<'a> {
+    after: &'a AfterInputs<'a>,
+    capital: f64,
+    sip: f64,
+    step_up: f64,
+    months: usize,
+    seed: u32,
+    horizon_years: f64,
+    /// Everything put in.
+    money: f64,
+}
+
+impl Withdrawal<'_> {
+    /// What each future is worth once everything is sold at the end, after the
+    /// drag of yearly rebalancing and the charges, and with `taxed` the tax.
+    fn values(&self, returns: &[f64], keep: f64, taxed: bool) -> Option<Vec<f64>> {
+        let AfterInputs {
+            choice,
+            rules,
+            holdings,
+            ..
+        } = self.after;
+        // Exactly the same futures when nothing drags on them.
+        let dragged: Vec<f64> = if keep == 1.0 {
+            returns.to_vec()
+        } else {
+            let monthly = keep.powf(1.0 / 12.0);
+            returns.iter().map(|r| (1.0 + r) * monthly - 1.0).collect()
+        };
+        let drawn = draw(
+            &dragged,
+            self.horizon_years,
+            self.step_up,
+            DEFAULT_PATHS,
+            self.seed,
+        )?;
+        let paid_in = |from: usize| {
+            self.sip
+                * (from..self.months)
+                    .map(|m| instalment(m, self.step_up))
+                    .sum::<f64>()
+        };
+        let cost = self.capital + paid_in(0);
+        // Bought within the window: the last instalments, and the capital too
+        // when the whole horizon is that short.
+        let lump_is_recent = [self.months <= 12, self.months <= 24];
+        let recent_cost = [0, 1].map(|w| {
+            paid_in(self.months.saturating_sub(12 * (w + 1)))
+                + if lump_is_recent[w] { self.capital } else { 0.0 }
+        });
+        let total_weight: f64 = holdings.iter().map(|h| h.1).sum();
+        let bought: f64 = holdings
+            .iter()
+            .map(|(kind, w)| w / total_weight * kind.buy_cost(rules, choice))
+            .sum();
+        let values = (0..drawn.lump.len())
+            .map(|i| {
+                let kept = 1.0 - bought;
+                let lump = self.capital * drawn.lump[i] * kept;
+                let value = lump + self.sip * drawn.monthly[i] * kept;
+                let recent = [0, 1].map(|w| {
+                    self.sip * drawn.recent[w][i] * kept
+                        + if lump_is_recent[w] { lump } else { 0.0 }
+                });
+                let mut gains = Gains::default();
+                let mut charges = 0.0;
+                for &(kind, weight) in holdings {
+                    let share = weight / total_weight;
+                    charges += share * value * kind.sell_cost(rules, choice)
+                        + share * recent[0] * kind.exit_load(choice);
+                    match kind.long_after(rules) {
+                        None => gains.add(kind, false, share * (value - cost)),
+                        Some(after) => {
+                            let w = usize::from(after > 12);
+                            let short = share * (recent[w] - recent_cost[w]);
+                            gains.add(kind, false, short);
+                            gains.add(kind, true, share * (value - cost) - short);
+                        }
+                    }
+                }
+                let tax = if taxed {
+                    tax::tax_on(gains, rules, choice, rules.equity_exemption_inr)
+                } else {
+                    0.0
+                };
+                value - charges - tax
+            })
+            .collect();
+        Some(values)
+    }
+
+    fn outcomes(
+        &self,
+        returns: &[f64],
+        before: &Paths,
+        target: Option<f64>,
+        prices: Option<f64>,
+    ) -> Option<AfterTax> {
+        let (keep_costs, keep_all) = self.after.yearly_keep;
+        let costed = self.values(returns, keep_costs, false)?;
+        let taxed = self.values(returns, keep_all, true)?;
+        let before: Vec<f64> = before
+            .lump
+            .iter()
+            .zip(&before.monthly)
+            .map(|(lump, monthly)| self.capital * lump + self.sip * monthly)
+            .collect();
+        let share = |test: &dyn Fn(f64) -> bool| {
+            num::round(
+                taxed.iter().filter(|v| test(**v)).count() as f64 / taxed.len() as f64,
+                3,
+            )
+        };
+        let probability_of_target = target.map(|t| share(&|v| v >= t));
+        let probability_of_loss = share(&|v| v < self.money);
+        let sorted = |mut values: Vec<f64>| {
+            values.sort_by(f64::total_cmp);
+            values
+        };
+        let (before, costed, taxed) = (sorted(before), sorted(costed), sorted(taxed));
+        let case = |percentile: f64| {
+            let at = |v: &[f64]| num::round(num::percentile_of_sorted(v, percentile), 2);
+            let (b, c, a) = (at(&before), at(&costed), at(&taxed));
+            AfterCase {
+                before_inr: b,
+                costs_inr: num::round(b - c, 2),
+                tax_inr: num::round(c - a, 2),
+                after_inr: a,
+                after_today_inr: prices.map(|factor| num::round(a / factor, 2)),
+            }
+        };
+        Some(AfterTax {
+            poor: case(10.0),
+            typical: case(50.0),
+            good: case(90.0),
+            probability_of_target,
+            probability_of_loss,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -359,6 +546,7 @@ mod tests {
             step_up_pct: Some(step_up),
             inflation_pct: None,
             target_in_todays_money: false,
+            after_tax: None,
         }
     }
 
@@ -581,5 +769,122 @@ mod tests {
             let todays = goal_outcome(&steady(), &asked).unwrap();
             assert_eq!(todays.probability_of_target, Some(0.0));
         }
+    }
+
+    fn after(
+        holdings: Vec<(Kind, f64)>,
+        rules: &'static Rules,
+        slab: f64,
+        yearly_keep: (f64, f64),
+    ) -> Option<AfterInputs<'static>> {
+        Some(AfterInputs {
+            choice: TaxChoice {
+                slab_pct: slab,
+                slab_chosen: true,
+                surcharge_pct: 0.0,
+                exit_load_pct: 0.0,
+                trading_cost_pct: 0.0,
+            },
+            rules,
+            holdings,
+            yearly_keep,
+        })
+    }
+
+    const FREE: Rules = Rules {
+        equity_short_pct: 0.0,
+        long_pct: 0.0,
+        cess_pct: 0.0,
+        share_stt_pct: 0.0,
+        equity_unit_sale_stt_pct: 0.0,
+        fund_stamp_pct: 0.0,
+        exchange_stamp_pct: 0.0,
+        ..tax::RULES
+    };
+
+    #[test]
+    fn with_every_rate_at_zero_after_equals_before() {
+        let mut asked = inputs(Some(100_000.0), Some(5000.0), 10.0, 300_000.0);
+        asked.after_tax = after(vec![(Kind::Share, 1.0)], &FREE, 0.0, (1.0, 1.0));
+        let out = goal_outcome(&steady(), &asked).unwrap();
+        let taxed = out.after_tax.unwrap();
+        for (case, before) in [
+            (&taxed.poor, out.p10_inr),
+            (&taxed.typical, out.p50_inr),
+            (&taxed.good, out.p90_inr),
+        ] {
+            near(before, case.before_inr);
+            near(before, case.after_inr);
+            assert_eq!((case.costs_inr, case.tax_inr), (0.0, 0.0));
+        }
+        assert_eq!(taxed.probability_of_target, out.probability_of_target);
+    }
+
+    #[test]
+    fn the_final_sale_is_taxed_on_each_instalments_age() {
+        // Two years, 1% every month, ₹10,000 a month into shares.
+        let mut asked = inputs(None, Some(10_000.0), 0.0, 250_000.0);
+        asked.after_tax = after(vec![(Kind::Share, 1.0)], &tax::RULES, 30.0, (1.0, 1.0));
+        let out = goal_outcome(&steady(), &asked).unwrap();
+        let taxed = out.after_tax.unwrap();
+        // Bought with 0.115% of charges (STT 0.1% and stamp 0.015%).
+        let kept = 1.0 - 0.001_15;
+        let value = 10_000.0 * annuity_due(0.01, 24) * kept;
+        // The last 12 instalments are short-term.
+        let recent = 10_000.0 * annuity_due(0.01, 12) * kept;
+        let short = recent - 120_000.0;
+        let long = value - 240_000.0 - short;
+        assert!(long < 125_000.0);
+        let tax_due = short * 0.20 * 1.04;
+        let charges = value * 0.001;
+        near(
+            Some(taxed.typical.after_inr),
+            num::round(value - charges - tax_due, 2),
+        );
+        near(Some(taxed.typical.tax_inr), num::round(tax_due, 2));
+        let total = taxed.typical.after_inr + taxed.typical.tax_inr + taxed.typical.costs_inr;
+        near(Some(total), taxed.typical.before_inr);
+        assert_eq!(out.probability_of_target, Some(1.0));
+        assert_eq!(taxed.probability_of_target, Some(1.0));
+    }
+
+    #[test]
+    fn debt_is_taxed_at_the_slab_and_rebalancing_drags() {
+        let mut asked = inputs(Some(100_000.0), None, 0.0, 120_000.0);
+        asked.after_tax = after(vec![(Kind::DebtFund, 1.0)], &tax::RULES, 30.0, (1.0, 0.99));
+        asked.inflation_pct = Some(4.0);
+        let out = goal_outcome(&steady(), &asked).unwrap();
+        let case = out.after_tax.as_ref().unwrap().typical.clone();
+        let value = 100_000.0 * (1.0 - 0.000_05) * 1.01f64.powi(24) * 0.99f64.powi(2);
+        let after_tax = value - (value - 100_000.0) * 0.30 * 1.04;
+        near(Some(case.after_inr), num::round(after_tax, 2));
+        near(case.after_today_inr, num::round(after_tax / 1.0816, 2));
+        // Before tax the target was reached; after it, it is not.
+        assert_eq!(out.probability_of_target, Some(1.0));
+        assert_eq!(out.after_tax.unwrap().probability_of_target, Some(0.0));
+    }
+
+    #[test]
+    fn a_loss_at_the_end_is_not_taxed_and_no_money_means_no_figures() {
+        let falling = Series::from_points(
+            steady()
+                .dates
+                .iter()
+                .enumerate()
+                .map(|(i, d)| (*d, 100.0 * 0.99f64.powi(i32::try_from(i).unwrap())))
+                .collect(),
+        );
+        let mut asked = inputs(Some(100_000.0), None, 0.0, 120_000.0);
+        asked.after_tax = after(vec![(Kind::Share, 1.0)], &tax::RULES, 30.0, (1.0, 1.0));
+        let case = goal_outcome(&falling, &asked)
+            .unwrap()
+            .after_tax
+            .unwrap()
+            .typical;
+        assert_eq!(case.tax_inr, 0.0);
+        assert!(case.costs_inr > 0.0);
+
+        asked.capital = None;
+        assert_eq!(goal_outcome(&falling, &asked).unwrap().after_tax, None);
     }
 }
