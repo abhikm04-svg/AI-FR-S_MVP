@@ -277,7 +277,8 @@ decision**; the reader works on a file's bytes, and no screen to open one is bui
 
 How it asks: only when a portfolio holds an equity fund of one of the two; as `AIFRS`, with no cookies;
 redirects stay on the same site; a file is fetched once; a scheme missing from a newer month keeps its earlier
-holdings and date; a page is looked at only while the last month-end's files are missing, at most every 3 days, and not for 30 days after a refusal. The requests tell a fund house
+holdings and date until they are 75 days older than the newest (PPFAS's files are waited for only while a
+scheme's last one is from the month before; Tata's one workbook is its whole month); a page is looked at only while the last month-end's files are missing, at most every 3 days, and not for 30 days after a refusal. The requests tell a fund house
 that someone uses the app, not what they hold.
 
 A fund is matched to a scheme by its name only, exactly, without plan and option; a renamed scheme shows as

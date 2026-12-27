@@ -147,7 +147,11 @@ async fn site(site: Arc<Site>) -> String {
             if let Some((_, day, scheme)) = files.iter().find(|f| path == link(f.0, f.1)) {
                 let date = day.replace('_', " ");
                 let holdings = [("Alpha", "INE000A01011", "0.5")];
-                let file = workbook::ppfas(scheme, &format!("as on {date}"), &holdings);
+                let file = if scheme.is_empty() {
+                    b"not a workbook".to_vec()
+                } else {
+                    workbook::ppfas(scheme, &format!("as on {date}"), &holdings)
+                };
                 return file.into_response();
             }
             let mut page: String = files
@@ -254,4 +258,50 @@ async fn a_share_whose_isin_cannot_be_had_is_said() {
     held.push(position("Infy Limited", "INFY.NS", "Stocks"));
     let found = holdings.overlap(&held, today_utc()).await.unwrap();
     assert!(found.notes[0].contains("listed apart"), "{:?}", found.notes);
+}
+
+#[tokio::test]
+async fn a_scheme_that_is_gone_is_not_waited_for_and_in_time_is_dropped() {
+    let date = jiff::civil::date;
+    let stand_in = Arc::new(Site::default());
+    let holdings = against(&stand_in).await;
+    let set = |files: &[(&'static str, &'static str, &'static str)]| {
+        *stand_in.files.lock().unwrap() = files.to_vec();
+    };
+    let pages = || {
+        let asked = stand_in.asked.lock().unwrap();
+        asked.iter().filter(|p| !p.ends_with(".xlsx")).count()
+    };
+    set(&[
+        ("PPFCF", "October_31_2026", FLEXI),
+        ("PPLCF", "October_31_2026", LARGE),
+    ]);
+    holdings.overlap(&ppfas_funds(), date(2026, 11, 20)).await;
+    // Large Cap has no file from now on. November is still waited for.
+    set(&[("PPFCF", "November_30_2026", FLEXI)]);
+    holdings.overlap(&ppfas_funds(), date(2026, 12, 11)).await;
+    set(&[("PPFCF", "December_31_2026", FLEXI)]);
+    holdings.overlap(&ppfas_funds(), date(2027, 1, 11)).await;
+    let before = pages();
+    holdings.overlap(&ppfas_funds(), date(2027, 1, 20)).await;
+    assert_eq!(pages(), before, "December is complete without it");
+    set(&[("PPFCF", "January_31_2027", FLEXI)]);
+    let found = holdings.overlap(&ppfas_funds(), date(2027, 2, 11)).await;
+    let why = found.unwrap().funds[1].unknown_because.clone().unwrap();
+    assert!(why.contains("no scheme of this name"), "{why}");
+}
+
+#[tokio::test]
+async fn an_unreadable_file_beside_a_good_one_is_given_as_the_reason() {
+    let stand_in = Arc::new(Site::default());
+    *stand_in.files.lock().unwrap() = vec![
+        ("PPFCF", "November_30_2026", FLEXI),
+        ("PPLCF", "November_30_2026", ""),
+    ];
+    let holdings = against(&stand_in).await;
+    let today = jiff::civil::date(2026, 12, 20);
+    let found = holdings.overlap(&ppfas_funds(), today).await.unwrap();
+    assert!(found.funds[0].unknown_because.is_none());
+    let why = found.funds[1].unknown_because.clone().unwrap();
+    assert!(why.contains("layout"), "{why}");
 }

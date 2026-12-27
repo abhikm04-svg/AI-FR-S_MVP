@@ -275,7 +275,16 @@ impl Holdings {
         }
         kept.tried.retain(|p| paths.contains(p));
         kept.read.retain(|p| paths.contains(p));
-        let held: Vec<String> = kept.schemes.iter().map(|s| plain_name(&s.name)).collect();
+        // A scheme long absent has closed, merged or been renamed.
+        kept.schemes
+            .retain(|s| s.as_of.is_some_and(|d| add_days(d, OLD_DAYS) >= date));
+        let previous = add_days(date.first_of_month(), -1);
+        let held: Vec<String> = kept
+            .schemes
+            .iter()
+            .filter(|s| s.as_of.is_some_and(|d| d >= previous))
+            .map(|s| plain_name(&s.name))
+            .collect();
         for path in &paths {
             if kept.tried.contains(path) {
                 continue;
@@ -301,11 +310,14 @@ impl Holdings {
         if paths.iter().any(|p| !kept.read.contains(p)) {
             return Err(UNREADABLE);
         }
-        let covered = held.iter().all(|name| {
-            kept.schemes
-                .iter()
-                .any(|s| plain_name(&s.name) == *name && s.as_of.is_some_and(|d| d >= date))
-        });
+        // Tata's one workbook is its whole month. PPFAS's files can follow one
+        // another, but a scheme gone for a month is not waited for.
+        let covered = house == House::Tata
+            || held.iter().all(|name| {
+                kept.schemes
+                    .iter()
+                    .any(|s| plain_name(&s.name) == *name && s.as_of.is_some_and(|d| d >= date))
+            });
         // A month only partly out is looked at again.
         if covered {
             kept.fetched = Some(date);
