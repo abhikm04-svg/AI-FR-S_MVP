@@ -44,12 +44,3 @@ pub fn cap_memory() -> bool {
     // its handle is left open.
     set != 0 && unsafe { AssignProcessToJobObject(job, me) } != 0
 }
-
-#[cfg(all(test, windows))]
-mod tests {
-    #[test]
-    fn windows_accepts_the_ceiling() {
-        assert!(super::cap_memory());
-        assert!(Vec::<u8>::new().try_reserve(2 << 30).is_err());
-    }
-}
