@@ -13,6 +13,8 @@ use crate::model::{Risk, TaxChoice, UserPrefs};
 use crate::pipeline::analyst::RISK_SLABS;
 use crate::pipeline::whatif;
 use crate::plans;
+use crate::rates;
+use crate::series;
 use crate::series::today_local;
 use crate::server::{AppState, error};
 use crate::sessions::{RunState, Session};
@@ -128,6 +130,7 @@ pub fn routes() -> Router<AppState> {
             post(portfolio::preview),
         )
         .route("/api/portfolio/commentary", post(portfolio::commentary))
+        .route("/api/rates", get(rates_now).put(change_rates))
         .route("/api/settings", get(settings).put(change_settings))
         .route("/api/settings/test", post(test_provider))
         .route("/api/settings/models", get(models))
@@ -423,6 +426,8 @@ async fn detail(
         result["portfolio"] = json!(run.portfolio);
         result["backtest"] = json!(run.backtest);
         result["overlap"] = json!(run.overlap);
+        result["rates"] = json!(run.rates);
+        result["after_inflation"] = json!(run.after_inflation);
         result["report_source"] = json!(run.report_source);
     }
     Ok(Json(result).into_response())
@@ -792,6 +797,69 @@ fn describe_settings(settings: &Settings) -> Reply {
         .collect::<Result<Vec<_>, _>>()?;
     let chosen = settings.provider()?.map(Provider::id);
     Ok(Json(json!({ "provider": chosen, "providers": providers })).into_response())
+}
+
+#[derive(Deserialize)]
+struct Over {
+    /// The years a goal is for, to suggest figures for them.
+    years: Option<f64>,
+}
+
+fn describe_rates(state: &AppState, years: f64) -> Reply {
+    let held = rates::current(&state.app.db, series::today_local());
+    Ok(Json(json!({
+        "rates": held.rates,
+        "target_pct": rates::TARGET_PCT,
+        "target_until": rates::TARGET_UNTIL,
+        "years": years,
+        "inflation_pct": held.inflation_pct(years),
+        "debt_return_pct": held.debt_return_pct(years),
+    }))
+    .into_response())
+}
+
+/// The years suggestions are for when none are given.
+const USUAL_YEARS: f64 = 10.0;
+
+async fn rates_now(State(state): State<AppState>, Query(over): Query<Over>) -> Reply {
+    let years = over.years.unwrap_or(USUAL_YEARS);
+    if !(0.0..=100.0).contains(&years) {
+        return Err(invalid("Give between 0 and 100 years.".to_string()));
+    }
+    describe_rates(&state, years)
+}
+
+#[derive(Deserialize)]
+struct RateChange {
+    kind: rates::Kind,
+    /// Left out to go back to the figure shipped with the app.
+    value_pct: Option<f64>,
+    as_of: Option<jiff::civil::Date>,
+}
+
+#[derive(Deserialize)]
+struct RateChanges {
+    changes: Vec<RateChange>,
+}
+
+async fn change_rates(
+    State(state): State<AppState>,
+    payload: Result<Json<RateChanges>, JsonRejection>,
+) -> Reply {
+    let today = series::today_local();
+    let mut changes = Vec::new();
+    for change in body(payload)?.changes {
+        let typed = change.value_pct.map(|value_pct| rates::Typed {
+            value_pct,
+            as_of: change.as_of.unwrap_or(today),
+        });
+        if let Some(typed) = &typed {
+            rates::check(change.kind, typed, today).map_err(invalid)?;
+        }
+        changes.push((change.kind, typed));
+    }
+    rates::keep(&state.app.db, &changes)?;
+    describe_rates(&state, USUAL_YEARS)
 }
 
 async fn settings(State(state): State<AppState>) -> Reply {

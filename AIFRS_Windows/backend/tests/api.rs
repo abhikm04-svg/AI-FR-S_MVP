@@ -1553,3 +1553,65 @@ async fn a_finished_analysis_shows_what_its_funds_hold_in_common() {
     assert_eq!(first["held_directly_pct"], json!(10.0));
     assert_eq!(w.fake.hits("/ppfas"), 0, "no fund of this house is held");
 }
+
+#[tokio::test]
+async fn rates_are_shown_dated_and_newer_ones_can_be_typed() {
+    let w = world().await;
+    let shown = w.get("/api/rates?years=2").await;
+    let rates = shown["rates"].as_array().unwrap();
+    assert_eq!(rates.len(), 4);
+    assert!(
+        rates
+            .iter()
+            .all(|r| r["as_of"].is_string() && r["source"] != "")
+    );
+    assert!(rates.iter().all(|r| r["typed"] == false));
+    assert_eq!(shown["target_pct"], 4.0);
+    assert_eq!(shown["years"], 2.0);
+
+    let today = aifrs_backend::series::today_local().to_string();
+    let change = |value: Value| json!({"changes": [{"kind": "inflation", "value_pct": value, "as_of": today}]});
+    let (status, now) = w
+        .call(Method::PUT, "/api/rates", Some(change(json!(8.0))))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{now}");
+    let inflation = |shown: &Value| shown["rates"][3].clone();
+    assert_eq!(inflation(&now)["value_pct"], 8.0);
+    assert_eq!(inflation(&now)["source"], "Typed by you");
+    // 8% then 6% over two years.
+    assert_eq!(w.get("/api/rates?years=2").await["inflation_pct"], 7.0);
+
+    for refused in [change(json!(99.0)), json!({"changes": [{"kind": "gold"}]})] {
+        let (status, _) = w.call(Method::PUT, "/api/rates", Some(refused)).await;
+        assert!(status.is_client_error());
+    }
+    let (status, _) = w.call(Method::GET, "/api/rates?years=500", None).await;
+    assert!(status.is_client_error());
+
+    let (_, back) = w
+        .call(Method::PUT, "/api/rates", Some(change(Value::Null)))
+        .await;
+    assert_eq!(inflation(&back)["typed"], false);
+}
+
+#[tokio::test]
+async fn an_analysis_keeps_its_rates_and_shows_returns_after_inflation() {
+    let w = world().await;
+    w.ingest().await;
+    let detail = w.analyse(request()).await;
+    let id = detail["id"].as_str().unwrap().to_string();
+    assert_eq!(detail["rates"]["rates"].as_array().unwrap().len(), 4);
+    let real = &detail["after_inflation"];
+    let cagr = detail["backtest"]["portfolio"]["cagr_pct"]
+        .as_f64()
+        .unwrap();
+    assert!(real["inflation_pct"].as_f64().unwrap() > 0.0, "{real}");
+    assert!(real["portfolio_pct"].as_f64().unwrap() < cagr, "{real}");
+
+    // Rates typed later do not change what was saved.
+    let change = json!({"changes": [{"kind": "ten_year", "value_pct": 12.0}]});
+    let (status, _) = w.call(Method::PUT, "/api/rates", Some(change)).await;
+    assert_eq!(status, StatusCode::OK);
+    let again = w.get(&format!("/api/sessions/{id}")).await;
+    assert_eq!(again["rates"], detail["rates"]);
+}
