@@ -696,6 +696,7 @@ public partial class JourneyTests
             "both runs are listed: " + app.ScreenText());
         app.Press(app.Analysis());
         app.Find("RunError");
+        Assert.False(app.Has("RunProgress"), "a run that ended has no time so far");
         Check(app, "failed-run-from-history");
     }
 }

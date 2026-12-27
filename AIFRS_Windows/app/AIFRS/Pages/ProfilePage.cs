@@ -26,7 +26,7 @@ internal sealed partial class ProfilePage : UserControl
     public ProfilePage(IShell shell, ProfileForm? filled = null)
     {
         _shell = shell;
-        _form = filled ?? ProfileForm.From(File.Exists(Kept) ? File.ReadAllText(Kept) : null);
+        _form = filled ?? ProfileForm.From(LastChoices());
         _errors.Foreground = Theme.Loss;
         _submit = Ui.Button("Start analysis", "Submit", Submit, accent: true);
 
@@ -329,6 +329,32 @@ internal sealed partial class ProfilePage : UserControl
         }
     }
 
+    // Keeping the choices is a convenience: a file that cannot be read or written
+    // must not stop the form from opening, or a started run from being shown.
+    private static string? LastChoices()
+    {
+        try
+        {
+            return File.Exists(Kept) ? File.ReadAllText(Kept) : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private void Keep()
+    {
+        try
+        {
+            File.WriteAllText(Kept, _form.Kept());
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // The next analysis then starts from a fresh form.
+        }
+    }
+
     private static TextBlock Problem(string field)
     {
         var line = Ui.Text("").Id("Error-" + field);
@@ -388,7 +414,7 @@ internal sealed partial class ProfilePage : UserControl
                 var request = _form.Request();
                 var id = await _shell.Api.CreateSession(request);
                 await _shell.Api.Run(id);
-                File.WriteAllText(Kept, _form.Kept());
+                Keep();
                 _shell.Go(new RunPage(_shell, id, request));
             }
             finally

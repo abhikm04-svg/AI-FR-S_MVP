@@ -194,9 +194,18 @@ public static class Results
     private static IEnumerable<string> LeftOut(List<Position> positions, GoalAssessment? goal) =>
         Classes
             .Where(c => positions.All(p => p.AssetClass != c))
-            .Select(c => goal?.IdealMix.GetValueOrDefault(c) > 0
-                ? $"No {Format.AssetClass(c).ToLowerInvariant()} here, though this goal's mix would hold some. Goal fit, further down, says why."
-                : $"No {Format.AssetClass(c).ToLowerInvariant()} here: this goal's mix holds none.");
+            .Select(c =>
+            {
+                var none = $"No {Format.AssetClass(c).ToLowerInvariant()} here";
+                if (!(goal?.IdealMix.GetValueOrDefault(c) > 0))
+                {
+                    return none + ": this goal's mix holds none.";
+                }
+
+                // Only where a warning does name the class: a small share is left out without one.
+                return none + ", though this goal's mix would hold some."
+                    + (goal.Warnings.Any(w => w.Contains(c, StringComparison.OrdinalIgnoreCase)) ? " Goal fit, further down, says why." : "");
+            });
 
     private static void Portfolio(List<Block> blocks, List<Position> positions, GoalAssessment? goal)
     {
@@ -1013,7 +1022,10 @@ public static class Results
                     written,
                     // A number always says what it is of.
                     written == GoalOutcome.NoGrowthNeeded ? "the target is no more than the money put in"
-                        : written == "0%" ? "no simulation reached it, " + basis + ". Try a longer horizon or more each month under What if, below"
+                        : written == "0%" ? "no simulation reached it, " + basis + (outcome.TargetDescription.StartsWith("Earn ", StringComparison.Ordinal)
+                            // A rate of return: paying in more does not raise it, nor need waiting longer.
+                            ? ". The target return is above what the simulations reached"
+                            : ". Try a longer horizon or more each month under What if, below")
                         : "in the simulations, " + basis));
             }
 

@@ -190,10 +190,15 @@ public sealed class LookTests
     public void A_small_chance_is_not_shown_as_none_and_none_comes_with_what_to_try()
     {
         Assert.Equal(("less than 1%", "0%"), (Format.FractionPct(0.004), Format.FractionPct(0)));
-        var never = new SessionDetail { Backtest = new() { GoalOutcome = new() { ProbabilityOfTarget = 0 } } };
-        var card = Results.Build(never, null).OfType<Cards>().First().Items[0];
+        (string Title, string Big, string Small) Never(string target) => Results.Build(
+            new SessionDetail { Backtest = new() { GoalOutcome = new() { ProbabilityOfTarget = 0, TargetDescription = target } } }, null)
+            .OfType<Cards>().First().Items[0];
+        var card = Never("Reach ₹50,00,000 from ₹10,00,000");
         Assert.Equal("0%", card.Big);
         Assert.Contains("What if", card.Small, StringComparison.Ordinal);
+        var rate = Never("Earn 12% a year for 10 years").Small;
+        Assert.Contains("target return is above", rate, StringComparison.Ordinal);
+        Assert.DoesNotContain("What if", rate, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -257,6 +262,20 @@ public sealed class LookTests
         Assert.Equal(["Completed", "Running", "Stopped", "Not started"], new[] { "completed", "running", "failed", "pending" }.Select(History.Status));
         Assert.True(History.Matches(done, " retire ") && History.Matches(done, "gold") && History.Matches(done, ""));
         Assert.False(History.Matches(done, "stopped"));
+    }
+
+    [Fact]
+    public void A_gap_points_to_its_reason_only_where_one_is_given()
+    {
+        string Gold(params string[] warnings) => Results.Build(
+            new SessionDetail
+            {
+                Portfolio = [new() { AssetClass = "equity", WeightPct = 95 }],
+                GoalAssessment = new() { IdealMix = new() { ["equity"] = 95, ["gold"] = 5 }, Warnings = [.. warnings] },
+            },
+            null).OfType<Note>().Select(n => n.Text).Single(t => t.StartsWith("No gold", StringComparison.Ordinal));
+        Assert.DoesNotContain("says why", Gold(), StringComparison.Ordinal);
+        Assert.Contains("says why", Gold("Gold/Commodities was not ticked."), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -118,6 +118,8 @@ internal sealed partial class RunPage : UserControl
                 if (progress.SessionStatus is "failed" or Follower.Lost)
                 {
                     _clock.Stop();
+                    // A run that has ended, or cannot be seen, has no time "so far".
+                    _where.Visibility = Visibility.Collapsed;
                     _cancel.Visibility = Visibility.Collapsed;
                 }
                 if (progress.SessionStatus == "completed")
