@@ -27,6 +27,25 @@ class GateTests(unittest.TestCase):
             with self.assertRaises(gate.GateFailure):
                 gate.check_trx(self.trx(total, passed))
 
+    def coverage(self, covered, valid, where="guid"):
+        (self.folder / where).mkdir(parents=True, exist_ok=True)
+        (self.folder / where / "coverage.cobertura.xml").write_text(
+            f'<coverage lines-covered="{covered}" lines-valid="{valid}" />', encoding="utf-8")
+
+    def test_coverage_must_be_measured_and_reach_the_floor(self):
+        with self.assertRaisesRegex(gate.GateFailure, "0 coverage results"):
+            gate.check_coverage(self.folder, 98)
+        for covered, valid, why in ((0, 200, "not measured"), (0, 0, "not measured"), (195, 200, "below")):
+            self.coverage(covered, valid)
+            with self.assertRaisesRegex(gate.GateFailure, why):
+                gate.check_coverage(self.folder, 98)
+        self.coverage(196, 200)
+        self.coverage(196, 200, "trx/In/host")  # the logger's copy is not a second result
+        gate.check_coverage(self.folder, 98)
+        self.coverage(200, 200, "another")
+        with self.assertRaisesRegex(gate.GateFailure, "2 coverage results"):
+            gate.check_coverage(self.folder, 98)
+
     def test_an_ignored_rust_test_fails(self):
         gate.check_cargo_output("test result: ok. 4 passed; 0 failed; 0 ignored;")
         with self.assertRaises(gate.GateFailure):
