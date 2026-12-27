@@ -507,6 +507,89 @@ shown, not used in the calculations.
 years; inflation eases from the latest figure to 4% in equal steps over three years; a debt fund's price sensitivity to rates is
 taken from the kind of fund in its name, as the app has no history of yields to measure each fund's own.
 
+### Phase 9: fund selection (proposal; nothing built)
+
+The user decided: "Use all three rules". Building starts after the Windows 11 look is merged. Every
+number below is a judgement call by the builder, not advice or a finding from data, and the app's notes
+will say so. `backend/` and `UI/` (the web app) do not change.
+
+**Stories**
+
+- 9.1 As someone who chose a risk level, I see it change how much is in equity and in which company
+  sizes, not only which funds pass.
+- 9.2 As someone with debt in the mix, its funds are chosen for safety and it does not rest on one fund.
+- 9.3 As someone who needs the money soon, I am not put in shares, or in a sector or theme.
+- 9.4 As someone who ticked gold, gold is judged by gold's own swings.
+
+A range of risk levels counts as its upper end, and the results say so.
+
+**Equity ceiling by risk** (the goal can only tighten it; the excess goes to debt)
+
+| Ultra Conservative | Conservative | Moderate | Aggressive | Very Aggressive, Speculative |
+|---|---|---|---|---|
+| 20% | 40% | 75% | 85% | 90% |
+
+Reason: each step is large enough to see, and Moderate keeps the 75% a long retirement goal has now.
+Effect: a wealth goal over 10 years at Moderate falls from 85% to 75% equity.
+
+**Equity split by company size** (large / mid / small, as SEBI's categories define them)
+
+| Horizon | Conservative or lower | Moderate | Aggressive or higher |
+|---|---|---|---|
+| under 5 years | 100 / 0 / 0 | 85 / 15 / 0 | 75 / 20 / 5 |
+| 5 to 10 years | 85 / 15 / 0 | 70 / 20 / 10 | 55 / 25 / 20 |
+| over 10 years | 80 / 20 / 0 | 60 / 25 / 15 | 50 / 25 / 25 |
+
+Reason: smaller companies fall further and take longer to recover, so they need time and willingness.
+So retirement in 25 years at Moderate (60/25/15) differs from wealth over 10 years at Moderate
+(70/20/10), because of the horizon.
+
+How a holding counts: a share by its NSE index (Nifty 100 large, Midcap 150 mid, Smallcap 250 small);
+a size fund or size index fund by its size; "large and mid cap" half and half; flexi-cap, multi-cap,
+focused, value, contra, dividend yield, tax saver and whole-market index funds as 70/20/10 (an
+assumption: their holdings are not read for this); a sector or theme fund stays a satellite, outside
+the split. A size with no eligible holding gives its share to the next larger size, and a note says so.
+
+**Debt**
+
+- Debt funds are always scored on the defensive weights, whatever the goal's growth tilt.
+- Credit risk funds: left out below Aggressive; where allowed, at most one, at most 10% of the
+  portfolio, and never the only debt fund.
+- When debt is more than 20% of the portfolio: at most one fund from each debt category and at most
+  20% in any one debt fund. Reason: one manager's or one issuer's failure then touches a fifth at most.
+- Too few eligible debt funds to hold to the 20%: the calmest fund that is not credit risk takes more,
+  and a warning names it. No other rule bends.
+
+**Time**
+
+- Horizon of 1 year or less: no shares and no equity funds, whatever the goal; that share goes to debt.
+- Horizon under 5 years: no sector or theme funds. Exactly 5 years allows them.
+- The results say either in one line.
+
+**Gold**: only when ticked, never above the goal mix's gold share, and screened on its own limit of
+25% a year of price swings instead of the risk level's per-holding limit (which shuts gold out at
+Conservative). The goal's limit on the worst fall still applies.
+
+**Unchanged**: at most 25% in one holding (except where the debt rule above says), at most two
+satellites of 10% each, and a higher target return never brings in riskier holdings (a test will hold
+this). The same rules run in the out-of-sample and walk-forward tests, what-if, plans and the portfolio
+comparison. The what-if note about a risk step changing nothing will be rewritten, since a step now
+changes the mix. Saved analyses keep their own figures.
+
+**Tasks**: size and category of each fund from AMFI's category names; the two tables in `goals.rs`;
+debt and gold rules in `scoring.rs` and `portfolio.rs`; notes; the other paths above; tests at exactly
+1 and 5 years and at Aggressive, each risk step, a missing size, debt safety, and the user's case
+(retirement, 25 years, Moderate, ₹10,00,000 and ₹30,000 a month: holds gold, no credit risk fund, and
+more than one debt fund where available); parity checks kept where the rules still match Python, the
+differences listed under "Deliberate differences".
+
+**Old against new**: before merging, run both rule sets through the out-of-sample test on the same
+prices for five cases (retirement 25 years Moderate and Aggressive, wealth 10 and 1 years Moderate,
+home 5 years Conservative), and report each year's return, the chained return, the worst fall and the
+swing, including where the new rules do worse. The numbers above are fixed before this is run and are
+not adjusted to it. It needs real price history; if that cannot be fetched here, the pull request says
+it was not run.
+
 ## Architecture
 
 ```
