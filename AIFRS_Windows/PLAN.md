@@ -262,7 +262,7 @@ confirmed. A fund house whose terms bar automated download is left out and its f
 - [x] 7.j Import, review, portfolio and goal screens; asks before anything goes to an AI provider
 - [x] 7.k Tests with invented statements
 - [x] 7.l AI request built from a fixed list of fields, shown before you agree; privacy tests
-- [ ] 7.m An invented statement reaches the goal result in the installed app (ticked once Windows CI passes it)
+- [x] 7.m An invented statement reaches the goal result in the installed app
 
 Stories 7.1 to 7.7 are covered by these tasks.
 
