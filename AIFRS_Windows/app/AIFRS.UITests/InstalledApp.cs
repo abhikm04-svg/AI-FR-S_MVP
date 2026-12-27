@@ -100,10 +100,15 @@ internal sealed class InstalledApp : IDisposable
                 // UI Automation can fail while the window is still redrawing; ask again.
                 return "";
             }
+            catch (InvalidOperationException)
+            {
+                // Not there: the failure below says what is on the screen instead.
+                return "";
+            }
         }
 
         var found = Retry.WhileFalse(() => Says().Contains(expected), Patience).Success;
-        Assert.True(found, $"'{automationId}' says '{Says()}', not '{expected}'.");
+        Assert.True(found, $"'{automationId}' says '{Says()}', not '{expected}'. On screen: {ScreenText()}");
     }
 
     /// <summary>Saved next to the test results, and uploaded by CI when a test fails.</summary>
