@@ -84,7 +84,7 @@ public static class Results
                     + (p.SipInr is null ? "" : $", {Format.Inr(p.SipInr)} a month")));
         }
 
-        body += MonthlyText(session.Backtest?.GoalOutcome);
+        body += InflationText(session.Backtest?.GoalOutcome) + MonthlyText(session.Backtest?.GoalOutcome);
         return Legal.WithDisclaimer(body);
     }
 
@@ -279,14 +279,17 @@ public static class Results
             cards.Add(("Money put in", Format.Inr(invested), $"over {Format.Years(outcome.HorizonYears)}"));
         }
 
-        foreach (var (title, note, multiple, amount) in new[]
+        foreach (var (title, note, multiple, amount, today) in new[]
         {
-            ("Poor case", "10th percentile", outcome.P10Multiple, outcome.P10Inr),
-            ("Typical case", "median", outcome.P50Multiple, outcome.P50Inr),
-            ("Good case", "90th percentile", outcome.P90Multiple, outcome.P90Inr),
+            ("Poor case", "10th percentile", outcome.P10Multiple, outcome.P10Inr, outcome.P10TodayInr),
+            ("Typical case", "median", outcome.P50Multiple, outcome.P50Inr, outcome.P50TodayInr),
+            ("Good case", "90th percentile", outcome.P90Multiple, outcome.P90Inr, outcome.P90TodayInr),
         })
         {
-            cards.Add((title, Format.Num(multiple) + "×", amount is null ? note : $"{Format.Inr(amount)} · {note}"));
+            var money = amount is null ? note
+                : today is null ? $"{Format.Inr(amount)} · {note}"
+                : $"{Format.Inr(amount)} then · {Format.Inr(today)} in today's rupees · {note}";
+            cards.Add((title, Format.Num(multiple) + "×", money));
         }
 
         blocks.Add(new Cards(cards));
@@ -299,7 +302,7 @@ public static class Results
         if (outcome.MonthlySipInr is { } sip)
         {
             var now = outcome.StartValueInr is { } capital ? $"{Format.Inr(capital)} now and " : "";
-            var rising = outcome.StepUpPct is { } step ? $", rising {StepUp(step)}% a year" : "";
+            var rising = outcome.StepUpPct is { } step ? $", rising {Percent(step)}% a year" : "";
             var aim = outcome.TargetInr is { } goal ? $" Target {Format.Inr(goal)}." : "";
             blocks.Add(new Note($"Simulated: {now}{Format.Inr(sip)} a month{rising}.{aim}"));
             var yearly = outcome.StepUpPct is null ? "" : " and stepped up every 12 months";
@@ -308,6 +311,11 @@ public static class Results
         else if (outcome is { TargetInr: { } target, StartValueInr: { } start })
         {
             blocks.Add(new Note($"Starting from {Format.Inr(start)}; target {Format.Inr(target)}."));
+        }
+
+        if (InflationNote(outcome) is { } inflation)
+        {
+            blocks.Add(new Note(inflation));
         }
 
         NeededMonthly(blocks, outcome);
@@ -324,7 +332,7 @@ public static class Results
         }
 
         var first = outcome.StepUpPct is { } step
-            ? $" in the first year, rising {StepUp(step)}% a year"
+            ? $" in the first year, rising {Percent(step)}% a year"
             : "";
         var besides = outcome.StartValueInr is { } capital ? $" besides {Format.Inr(capital)} now" : "";
         blocks.Add(new Subheading($"Monthly amount that reached {Format.Inr(target)} in {Format.Years(outcome.HorizonYears)}"));
@@ -345,7 +353,40 @@ public static class Results
             + "so its chance can differ by a point or two."));
     }
 
-    private static string StepUp(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+    /// <summary>The target in both kinds of rupees, and the rate that links them.</summary>
+    private static string? InflationNote(GoalOutcome outcome)
+    {
+        // Nothing to say unless some amount was actually converted.
+        if (outcome.InflationPct is not { } rate || (outcome.TargetTodayInr ?? outcome.P50TodayInr) is null)
+        {
+            return null;
+        }
+
+        var at = $"at an assumed {Percent(rate)}% inflation a year";
+        return (outcome.TargetInr ?? outcome.NeededForInr) is { } then && outcome.TargetTodayInr is { } today
+            ? $"Target: {Format.Inr(then)} in {Format.Years(outcome.HorizonYears)} is {Format.Inr(today)} in today's rupees, {at}."
+            : $"Amounts in today's rupees are worked out {at}.";
+    }
+
+    /// <summary>The same for an export: an AI report need not repeat any of it.</summary>
+    private static string InflationText(GoalOutcome? outcome)
+    {
+        if (outcome is null || InflationNote(outcome) is not { } note)
+        {
+            return "";
+        }
+
+        var lines = new List<string> { "- " + note };
+        if (outcome is { P10TodayInr: { } poor, P50TodayInr: { } typical, P90TodayInr: { } good })
+        {
+            lines.Add($"- Poor / middle / good outcome when the horizon ends: {Format.Inr(outcome.P10Inr)} / {Format.Inr(outcome.P50Inr)} / {Format.Inr(outcome.P90Inr)}");
+            lines.Add($"- The same in today's rupees: {Format.Inr(poor)} / {Format.Inr(typical)} / {Format.Inr(good)}");
+        }
+
+        return "\n\n# **Inflation (assumed)**\n" + string.Join("\n", lines);
+    }
+
+    private static string Percent(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 
     /// <summary>The monthly-investing figures for an export: an AI report need not repeat them.</summary>
     private static string MonthlyText(GoalOutcome? outcome)
@@ -356,7 +397,7 @@ public static class Results
         }
 
         var lines = new List<string>();
-        var stepped = outcome.StepUpPct is { } step ? $", stepped up {StepUp(step)}% every 12 months" : "";
+        var stepped = outcome.StepUpPct is { } step ? $", stepped up {Percent(step)}% every 12 months" : "";
         if (outcome.MonthlySipInr is { } sip)
         {
             lines.Add($"- Simulated: {Format.Inr(sip)} a month, invested at the start of each month{stepped}");

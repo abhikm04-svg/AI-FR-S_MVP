@@ -111,6 +111,11 @@ pub struct UserPrefs {
     pub monthly_sip: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step_up_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inflation_pct: Option<f64>,
+    /// The target amount is in today's rupees rather than the rupees of the day.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub target_in_todays_money: bool,
 }
 
 /// How the goal shaped the screen: shown to the person and fed to the report.
@@ -220,6 +225,26 @@ pub struct GoalOutcome {
     /// And in eight of ten of them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub needed_monthly_likely_inr: Option<f64>,
+    /// The inflation assumed for every "today" figure below.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inflation_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub target_in_todays_money: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_today_inr: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p10_today_inr: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50_today_inr: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p90_today_inr: Option<f64>,
+}
+
+impl GoalOutcome {
+    /// Whether any amount has been restated in today's rupees.
+    pub fn has_todays_figures(&self) -> bool {
+        self.target_today_inr.or(self.p50_today_inr).is_some()
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

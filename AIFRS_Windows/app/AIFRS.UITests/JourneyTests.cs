@@ -292,6 +292,36 @@ public class JourneyTests
     }
 
     [Fact]
+    public void ATargetInTodaysRupeesIsInflatedAndShownBothWays()
+    {
+        using var fakes = new FakeServices(Fakes);
+        IsolatedData.Fresh(fakes.Address);
+        using var app = InstalledApp.Launch();
+        app.Press("Acknowledge");
+        app.WaitForText("BackendStatus", "is running");
+
+        app.Find("Capital").AsTextBox().Text = "500000";
+        app.Find("TargetAmount").AsTextBox().Text = "1000000";
+        app.WaitForText("FutureAmount", "is worth about ₹6,75,564 in today's rupees");
+        app.Find("TodaysMoney").AsCheckBox().IsChecked = true;
+        app.WaitForText("FutureAmount", "is about ₹14,80,244 in 10 years");
+        Submit(app);
+
+        var text = Check(app, "results-with-inflation");
+        foreach (var expected in new[]
+        {
+            "Target: ₹14,80,244 in 10 years is ₹10,00,000 in today's rupees", "in today's rupees · median",
+            Flat(Legal.Disclaimer),
+        })
+        {
+            // The whole screen in the message: CI is the only place this runs.
+            Assert.True(text.Contains(expected, StringComparison.Ordinal), $"No '{expected}' in: {text}");
+        }
+
+        CopyHasTheDisclaimer(app);
+    }
+
+    [Fact]
     public void APageThatCannotLoadSaysSoAndOffersToTryAgain()
     {
         IsolatedData.Fresh(IsolatedData.Nowhere);

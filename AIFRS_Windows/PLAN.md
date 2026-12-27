@@ -31,12 +31,13 @@ worked examples and closed-form results, and a run that uses none of the new inp
 
 | Feature | State |
 |---|---|
-| 1 Monthly SIPs with a yearly step-up, and the monthly amount needed for a target | in review |
-| 2 Inflation-adjusted goals | not started |
+| 1 Monthly SIPs with a yearly step-up, and the monthly amount needed for a target | **done** (merged 27 Dec 2026, CI on develop green) |
+| 2 Inflation-adjusted goals | in review |
 | 3 Tax, exit loads and trading costs | not started |
 | 4 "What if" sliders | not started |
 | 5 Goal check-ins | not started |
 | 6 Fund overlap | not started: needs a holdings source that is reliable, free and allowed |
+| 7 Import your own portfolio from a CAS statement | not started (added 27 Dec 2026; details in the plan doc) |
 
 The phase plan the user reviews is a Claude Doc ("AIFRS Windows: plan for features 1 to 6"); each
 phase's stories and tasks are copied here as its pull request starts.
@@ -59,10 +60,46 @@ pull request is not merged unless it passes there.
 - [x] 1.e Form fields, results cards and SIP split
 - [x] 1.f SIP facts in the AI prompt, basic report, copy and save
 - [x] 1.g Tests against the SIP formula, zero return, zero step-up, SIP only, longest horizon
-- [ ] 1.h SIP analysis from form to report in the installed app (written; ticked once it has passed in Windows CI)
+- [x] 1.h SIP analysis from form to report in the installed app
 
 The monthly amount is in whole rupees so that the split can add up exactly; the amounts worked back are
 rounded up to the next rupee. The simulation covers at most 40 years.
+
+### Phase 2: inflation-adjusted goals
+
+Stories: **2.1** say the target is in today's rupees (the form shows the future amount first, and the chance
+uses it). **2.2** see and change the inflation rate (default with official source and date; an education goal
+can use another). **2.3** see poor, typical and good outcomes in both future and today's rupees.
+
+The user marked the planned choice "Aligned": a target is in future rupees unless they tick the box, with
+the other figure shown beside it.
+
+- [x] 2.a Official inflation figures, source and date recorded (below)
+- [x] 2.b The choice and the rate in the request, checks and saved session
+- [x] 2.c Target inflated before the simulation, outcomes converted back
+- [x] 2.d The monthly amount needed uses the inflated target
+- [x] 2.e Future amount live in the form, both values in the results
+- [x] 2.f Assumption in the limitations, AI prompt, basic report, copy and save
+- [x] 2.g Hand-worked examples, 0% changes nothing, part-years, SIP with inflation
+- [x] 2.h A today's-rupees goal in the installed app
+
+**The default rate, 4% a year:** the Government of India's consumer price inflation target (tolerance 2% to
+6%) for 1 April 2026 to 31 March 2031, notification S.O. 1580(E) of 25 March 2026. Read as web search
+results on 27 December 2026
+([RBI Bulletin](https://www.rbi.org.in/scripts/bs_viewbulletin.aspx?Id=24174),
+[Gazette copy](https://gazettetracker.com/g/CG-DL-E-25032026-271285)); the pages themselves could not be
+opened from the build machine, whose network blocks them. It is a target, not a forecast, and the app says
+so. Current inflation is higher: consumer prices rose 6.17% in the year to November 2026 (MoSPI,
+provisional, released 14 December 2026), also read through search results
+([PIB release](https://pib.gov.in/PressReleasePage.aspx?PRID=2349348), not openable from here; [Tribune
+report](https://www.tribuneindia.com/news/business/cpi-inflation-climbs-to-6-17-in-november-highest-since-october-2024)).
+The form shows both figures; phase 8 is to keep such rates current. No separate education rate is preset: the latest official education figures seen (CPI, mid 2026, about
+3.5% to 4.25%) are not what fees have been known to rise by, and no reliable official figure for that was
+found, so the rate is the person's to change.
+
+The formula is `target x (1 + rate)^years`, over the years simulated (at most 40). A rupee-amount target
+typed in today's rupees is the only input inflation changes: returns, outcomes in future rupees and every
+figure of a run without it are as before. A return target (percent a year) stays a nominal one.
 
 ### How monthly investing is computed
 
@@ -71,7 +108,7 @@ them along the same resampled months as the one-time amount. "Money put in" is t
 instalment; a loss is ending below it. With a target amount, each simulated future has one smallest first-year
 monthly amount that reaches it; the figures shown are the 50th and 80th percentiles of those. The
 backtest of the past still assumes a one-time investment, and the report says so. No check-in, alert or
-advice to invest any amount is given. Tax and inflation are not yet applied (features 2 and 3).
+advice to invest any amount is given. Tax is not yet applied (feature 3).
 
 ## Architecture
 
@@ -129,7 +166,7 @@ per installation), kept for parity: another id's session reads as 404.
 |---|---|
 | `GET /health` | `{"status":"ok","version":"..."}` |
 | `POST /shutdown` | 202, then the process exits |
-| `POST /api/sessions` | Body and validation as the Python `CreateSessionRequest`, plus optional `monthly_sip` (to 1e9) and `step_up_pct` (0 to 50); 422 on bad input |
+| `POST /api/sessions` | Body and validation as the Python `CreateSessionRequest`, plus optional `monthly_sip` (to 1e9), `step_up_pct` (0 to 50), `inflation_pct` (0 to 20) and `target_in_todays_money`; 422 on bad input |
 | `POST /api/sessions/{id}/run` | 202; 404, 409 (already started), 429 (2 running), 503 (4 running) |
 | `GET /api/sessions` | Newest first |
 | `GET /api/sessions/{id}` | As the Python detail response |
@@ -283,6 +320,9 @@ The live probe of the data sources now gates like every other job.
   figure and checked by the installed-app test that kills the app.
 
 ## Needs the user
+
+- Optional: open the gazette notification of 25 March 2026 and confirm the 4% inflation target; it was read
+  only through search results (see phase 2).
 
 - **Before publishing**: Yahoo's and NSE's terms reportedly forbid automated collection (see "Data
   sources and their terms"). Read them and decide whether to publish, ask permission or use a licensed

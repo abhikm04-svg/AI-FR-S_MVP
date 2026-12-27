@@ -183,6 +183,10 @@ pub struct GoalInputs<'a> {
     pub monthly_sip: Option<f64>,
     /// How much the monthly amount rises each year, in percent.
     pub step_up_pct: Option<f64>,
+    /// The yearly inflation assumed, in percent.
+    pub inflation_pct: Option<f64>,
+    /// The target amount is in today's rupees, so it grows with inflation.
+    pub target_in_todays_money: bool,
 }
 
 /// Simulates the horizon. The target is the rupee amount named (which needs money
@@ -191,8 +195,15 @@ pub fn goal_outcome(curve: &Series, inputs: &GoalInputs) -> Option<GoalOutcome> 
     let capital = inputs.capital.filter(|c| *c > 0.0);
     let sip = inputs.monthly_sip.filter(|s| *s > 0.0);
     let step_up = inputs.step_up_pct.unwrap_or(0.0).max(0.0);
-    let target_amount = inputs.target_amount.filter(|t| *t != 0.0);
     let horizon = inputs.horizon_years.min(MAX_HORIZON_YEARS);
+    let inflation = inputs.inflation_pct.filter(|p| *p >= 0.0);
+    // What a rupee of today's buys for, at the end of the horizon.
+    let prices = inflation.map(|p| (1.0 + p / 100.0).powf(horizon));
+    let typed = inputs.target_amount.filter(|t| *t != 0.0);
+    let target_amount = typed.map(|t| match prices {
+        Some(factor) if inputs.target_in_todays_money => num::round(t * factor, 2),
+        _ => t,
+    });
     let return_target = inputs.target_return_pct.filter(|p| *p > 0.0);
     let months = months_of(horizon);
     // Everything put in: the capital now and every instalment.
@@ -274,7 +285,22 @@ pub fn goal_outcome(curve: &Series, inputs: &GoalInputs) -> Option<GoalOutcome> 
     let inr = |multiple: f64| money.map(|m| num::round(m * multiple, 2));
     let target_inr = money.and(target).map(|t| num::round(t, 2));
     let finite = |v: f64| v.is_finite().then(|| num::round(v, 2));
+    // Amounts at the end of the horizon, as what they would buy today.
+    let today = |amount: Option<f64>| {
+        amount
+            .zip(prices)
+            .and_then(|(a, factor)| finite(a / factor))
+    };
+    let p10_inr = inr(result.p10_multiple);
+    let p50_inr = inr(result.p50_multiple);
+    let p90_inr = inr(result.p90_multiple);
     Some(GoalOutcome {
+        inflation_pct: inflation,
+        target_in_todays_money: inputs.target_in_todays_money && prices.is_some(),
+        target_today_inr: today(target_inr.or(target_amount)),
+        p10_today_inr: today(p10_inr),
+        p50_today_inr: today(p50_inr),
+        p90_today_inr: today(p90_inr),
         history_return_pct: Some(num::round(annual_return_pct(&history), 2)),
         assumed_return_pct: Some(num::round(annual_return_pct(&returns), 2)),
         horizon_years: num::round(horizon, 2),
@@ -286,9 +312,9 @@ pub fn goal_outcome(curve: &Series, inputs: &GoalInputs) -> Option<GoalOutcome> 
         p90_multiple: num::round(result.p90_multiple, 3),
         paths: result.paths,
         start_value_inr: capital.map(|c| num::round(c, 2)),
-        p10_inr: inr(result.p10_multiple),
-        p50_inr: inr(result.p50_multiple),
-        p90_inr: inr(result.p90_multiple),
+        p10_inr,
+        p50_inr,
+        p90_inr,
         target_inr,
         monthly_sip_inr: sip,
         step_up_pct: (step_up > 0.0).then_some(step_up),
@@ -331,6 +357,8 @@ mod tests {
             return_ceiling_pct: None,
             monthly_sip: sip,
             step_up_pct: Some(step_up),
+            inflation_pct: None,
+            target_in_todays_money: false,
         }
     }
 
@@ -477,6 +505,81 @@ mod tests {
                 let reached = other.probability_of_target.unwrap();
                 assert!((reached - chance).abs() < 0.03, "{reached} for {chance}");
             }
+        }
+    }
+
+    #[test]
+    fn a_target_in_todays_rupees_grows_with_inflation() {
+        let mut asked = inputs(None, Some(10_000.0), 0.0, 100_000.0);
+        asked.inflation_pct = Some(6.0);
+        asked.target_in_todays_money = true;
+        let out = goal_outcome(&steady(), &asked).unwrap();
+        // Two years at 6%: 100,000 x 1.06 x 1.06.
+        near(out.target_inr, 112_360.0);
+        near(out.needed_for_inr, 112_360.0);
+        near(out.target_today_inr, 100_000.0);
+        near(
+            out.needed_monthly_inr,
+            (112_360.0 / annuity_due(0.01, 24)).ceil(),
+        );
+        near(out.p50_today_inr, out.p50_inr.unwrap() / 1.1236);
+        assert!(out.target_in_todays_money);
+        assert!(out.target_description.starts_with("Reach ₹112,360"));
+    }
+
+    #[test]
+    fn a_target_in_future_rupees_is_only_restated_in_todays() {
+        let mut asked = inputs(Some(50_000.0), None, 0.0, 112_360.0);
+        asked.inflation_pct = Some(6.0);
+        let out = goal_outcome(&steady(), &asked).unwrap();
+        near(out.target_inr, 112_360.0);
+        near(out.target_today_inr, 100_000.0);
+        near(out.p10_today_inr, out.p10_inr.unwrap() / 1.1236);
+        near(out.p90_today_inr, out.p90_inr.unwrap() / 1.1236);
+        assert!(!out.target_in_todays_money);
+    }
+
+    #[test]
+    fn no_inflation_changes_nothing_and_part_years_count() {
+        let plain = inputs(Some(50_000.0), Some(1000.0), 5.0, 100_000.0);
+        let before = goal_outcome(&steady(), &plain).unwrap();
+        assert_eq!(before.inflation_pct, None);
+        assert_eq!(before.p50_today_inr, None);
+        assert_eq!(before.target_today_inr, None);
+
+        let mut zero = inputs(Some(50_000.0), Some(1000.0), 5.0, 100_000.0);
+        zero.inflation_pct = Some(0.0);
+        zero.target_in_todays_money = true;
+        let out = goal_outcome(&steady(), &zero).unwrap();
+        assert_eq!(out.target_inr, before.target_inr);
+        assert_eq!(out.p50_inr, before.p50_inr);
+        assert_eq!(out.p50_today_inr, before.p50_inr);
+        assert_eq!(out.probability_of_target, before.probability_of_target);
+        assert_eq!(out.needed_monthly_inr, before.needed_monthly_inr);
+
+        let mut part = inputs(Some(50_000.0), None, 0.0, 100_000.0);
+        part.horizon_years = 2.5;
+        part.inflation_pct = Some(4.0);
+        part.target_in_todays_money = true;
+        let out = goal_outcome(&steady(), &part).unwrap();
+        near(out.target_inr, 100_000.0 * 1.04f64.powf(2.5));
+    }
+
+    #[test]
+    fn the_chance_is_worked_out_for_the_inflated_target() {
+        // ₹10,000 a month grows to about ₹272,000 and ₹200,000 to about ₹254,000:
+        // each reaches the figure typed, and not that figure after 6% a year.
+        for (capital, sip, typed) in [
+            (None, Some(10_000.0), 250_000.0),
+            (Some(200_000.0), None, 240_000.0),
+        ] {
+            let mut asked = inputs(capital, sip, 0.0, typed);
+            asked.inflation_pct = Some(6.0);
+            let future = goal_outcome(&steady(), &asked).unwrap();
+            assert_eq!(future.probability_of_target, Some(1.0));
+            asked.target_in_todays_money = true;
+            let todays = goal_outcome(&steady(), &asked).unwrap();
+            assert_eq!(todays.probability_of_target, Some(0.0));
         }
     }
 }

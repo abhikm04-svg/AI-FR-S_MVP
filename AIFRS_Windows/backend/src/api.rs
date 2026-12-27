@@ -152,6 +152,10 @@ struct NewSession {
     monthly_sip: Option<f64>,
     #[serde(default)]
     step_up_pct: Option<f64>,
+    #[serde(default)]
+    inflation_pct: Option<f64>,
+    #[serde(default)]
+    target_in_todays_money: bool,
 }
 
 /// The same checks as the web app, and the goal's words derived here so they
@@ -204,6 +208,16 @@ fn preferences(new: NewSession) -> Result<UserPrefs, String> {
             return Err("Enter an amount greater than zero, or leave it blank.".into());
         }
     }
+    if new.inflation_pct.is_some_and(|p| {
+        !(0.0..=20.0).contains(&p) || (p * 100.0 - (p * 100.0).round()).abs() > 1e-6
+    }) {
+        return Err(
+            "Enter an inflation rate between 0 and 20 per cent, with at most two decimals.".into(),
+        );
+    }
+    if new.target_in_todays_money && (new.target_amount.is_none() || new.inflation_pct.is_none()) {
+        return Err("Give a target amount and an inflation rate to use today's rupees.".into());
+    }
     if new.monthly_sip.is_some_and(|s| s.fract() != 0.0) {
         return Err("Enter the monthly investment in whole rupees.".into());
     }
@@ -229,6 +243,8 @@ fn preferences(new: NewSession) -> Result<UserPrefs, String> {
         monthly_sip: new.monthly_sip,
         // A step-up of nothing is no step-up, so nothing says it is stepped up.
         step_up_pct: new.step_up_pct.filter(|p| *p > 0.0),
+        inflation_pct: new.inflation_pct,
+        target_in_todays_money: new.target_in_todays_money,
     })
 }
 
