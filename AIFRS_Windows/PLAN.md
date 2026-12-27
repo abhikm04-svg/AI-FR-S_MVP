@@ -36,8 +36,12 @@ worked examples and closed-form results, and a run that uses none of the new inp
 | 3 Tax, exit loads and trading costs | **done** (merged 27 Dec 2026) |
 | 4 "What if" sliders | **done** (merged 27 Dec 2026) |
 | 5 Goal check-ins | **done** (merged 27 Dec 2026) |
-| 6 Fund overlap | step 1 done; you chose automatic download; step 2 follows phase 7 and needs the terms confirmed first |
-| 7 Import your own portfolio from a CAS statement | built; in review |
+| 6 Fund overlap | **done** (merged 27 Dec 2026): PPFAS and Tata download automatically; other houses' files you download and open. 6.b (every source's terms read in full) is only done in part |
+| 7 Import your own portfolio from a CAS statement | **done** (merged 27 Dec 2026); only invented statements have been read |
+| 8 Current interest and inflation rates | **done** (merged 27 Dec 2026) |
+
+Every phase of the plan is now in `develop`. What is left is the plan's final step, **Release**, which is
+yours (see "Needs the user"), and the items listed there.
 
 The phase plan the user reviews is a Claude Doc ("AIFRS Windows: plan for features 1 to 6"); each
 phase's stories and tasks are copied here as its pull request starts.
@@ -727,8 +731,11 @@ The live probe of the data sources now gates like every other job.
 
 - **Try your own statement** in the installed app (phase 7). Only invented statements have been read. Do not
   put a real statement in the repository, a pull request or a chat.
-- **Fund overlap (phase 6):** only PPFAS's and Tata's terms permit the download. Decide whether files of
-  other fund houses may be opened by hand in the app, or whether their funds stay unknown.
+- **Try a fund house's file** you download yourself (phase 6). Apart from PPFAS's and Tata's, no house's real
+  file has been tried; the app lists what it finds before using it.
+- **Release (the plan's last step).** Publishing `setup.exe` as a GitHub Release is left to you. A tested
+  installer is the `aifrs-setup` artifact of the latest "AIFRS Windows" run on `develop`; it expires after 7
+  days, and a re-run makes a new one.
 - Optional: open the gazette notification of 25 March 2026 and confirm the 4% inflation target; it was read
   only through search results (see phase 2).
 
