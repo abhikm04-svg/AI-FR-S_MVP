@@ -20,6 +20,7 @@ fn scheme(holdings: &[(&str, f64)]) -> Scheme {
                 isin: (*isin).into(),
                 name: (*isin).into(),
                 weight: *weight,
+                not_a_share: false,
             })
             .collect(),
     }
@@ -290,4 +291,39 @@ proptest! {
         let _ = schemes(&parts, 1.0);
         let _ = date_in(std::str::from_utf8(&bytes).unwrap_or("30-11-26"));
     }
+}
+
+#[test]
+fn a_foreign_bond_or_fund_unit_is_not_a_company() {
+    let holdings = [
+        ("Alpha", A, "0.3"),
+        ("A Foreign Company Inc", "US0000000001", "0.2"),
+        ("Overseas Nasdaq 100 ETF", "US0000000002", "0.1"),
+        ("US Treasury 4.5 2030", "US0000000003", "0.1"),
+    ];
+    let file = invented::ppfas(
+        "Parag Parikh Flexi Cap Fund",
+        "November 30, 2026",
+        &holdings,
+    );
+    let mut found = schemes(&file, 1.0).unwrap().remove(0);
+    let marked: Vec<bool> = found.securities.iter().map(|s| s.not_a_share).collect();
+    assert_eq!(marked, [false, false, true, true]);
+    assert_eq!(pair(&found, &found), Some(50.0));
+    // A yield marks a row whose name does not say.
+    found.securities[1].not_a_share = true;
+    assert_eq!(pair(&found, &found), Some(30.0));
+    let row = |cells: &[&str]| cells.iter().map(ToString::to_string).collect::<Vec<_>>();
+    let file = workbook(&[(
+        "T",
+        vec![
+            row(&["A Fund"]),
+            row(&["Name of the Instrument", "ISIN", "Yield (%)", "% to NAV"]),
+            row(&["A Company", "US0000000001", "", "0.4"]),
+            row(&["A Paper", "US0000000002", "4.51", "0.4"]),
+        ],
+    )]);
+    let found = schemes(&file, 1.0).unwrap().remove(0);
+    let marked: Vec<bool> = found.securities.iter().map(|s| s.not_a_share).collect();
+    assert_eq!(marked, [false, true]);
 }

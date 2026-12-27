@@ -1,7 +1,7 @@
 //! How much of a portfolio's equity funds, and of its shares, is the same
 //! companies.
 
-use super::sheet::Scheme;
+use super::sheet::{Scheme, Security as Held};
 use crate::cas::read::{Security, security};
 use crate::model::{LargeStock, Overlap, OverlapFund, OverlapPair, SharedStock};
 use crate::num::round;
@@ -28,8 +28,12 @@ pub struct Direct<'a> {
 }
 
 /// Shares of Indian and foreign companies; not bonds, fund units or trusts.
-fn is_share(isin: &str) -> bool {
-    !isin.starts_with("IN") || security(isin) == Security::Share
+fn is_share(held: &Held) -> bool {
+    if held.isin.starts_with("IN") {
+        security(&held.isin) == Security::Share
+    } else {
+        !held.not_a_share
+    }
 }
 
 /// `ISIN: (name, fraction)` of a scheme's shares.
@@ -39,7 +43,7 @@ fn shares(scheme: &Scheme) -> Option<Shares<'_>> {
     let held: Shares = scheme
         .securities
         .iter()
-        .filter(|s| is_share(&s.isin))
+        .filter(|s| is_share(s))
         .map(|s| (s.isin.as_str(), (s.name.as_str(), s.weight)))
         .collect();
     (held.values().map(|h| h.1).sum::<f64>() >= LEAST_EQUITY).then_some(held)

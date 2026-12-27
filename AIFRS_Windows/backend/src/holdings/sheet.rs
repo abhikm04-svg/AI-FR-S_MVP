@@ -13,6 +13,10 @@ pub struct Security {
     pub name: String,
     /// Share of the scheme's net assets, as a fraction.
     pub weight: f64,
+    /// Shown with a yield, or named as a fund or a bond: an ISIN from abroad
+    /// does not say what it is.
+    #[serde(default)]
+    pub not_a_share: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -81,6 +85,23 @@ pub fn date_in(text: &str) -> Option<Date> {
     })
 }
 
+/// Words that name something other than a company's share.
+const NOT_SHARES: [&str; 6] = ["fund", "funds", "etf", "units", "bond", "treasury"];
+
+fn named_otherwise(name: &str) -> bool {
+    name.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|word| NOT_SHARES.contains(&word))
+}
+
+fn number(cell: &str) -> Option<f64> {
+    let digits: String = cell
+        .chars()
+        .filter(|c| !matches!(c, ',' | '%' | ' '))
+        .collect();
+    digits.parse().ok().filter(|n: &f64| n.is_finite())
+}
+
 /// Where the table starts, and its ISIN, name and share columns.
 fn header(rows: &Rows) -> Option<(usize, usize, usize, usize)> {
     rows.iter().enumerate().find_map(|(at, row)| {
@@ -112,6 +133,15 @@ fn scheme(rows: &Rows, scale: f64) -> Option<Scheme> {
     })?;
     let title = title.split('(').next().unwrap_or_default().trim();
     // Only the statement's own date: notes above the table carry others.
+    let yields: Vec<usize> = rows[at]
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| {
+            let c = c.to_lowercase();
+            c.contains("yield") || c.contains("ytm")
+        })
+        .map(|(n, _)| n)
+        .collect();
     let as_of = rows[..at]
         .iter()
         .flatten()
@@ -130,23 +160,21 @@ fn scheme(rows: &Rows, scale: f64) -> Option<Scheme> {
         if !ISIN.is_match(cell(isin)) {
             continue;
         }
-        let number: String = cell(share)
-            .chars()
-            .filter(|c| !matches!(c, ',' | '%' | ' '))
-            .collect();
-        let Ok(weight) = number.parse::<f64>() else {
+        let Some(weight) = number(cell(share)).filter(|w| *w > 0.0) else {
             continue;
         };
-        if !(weight.is_finite() && weight > 0.0) {
-            continue;
-        }
         let weight = weight * scale;
+        let not_a_share = yields
+            .iter()
+            .any(|&column| number(cell(column)).is_some_and(|y| y > 0.0))
+            || named_otherwise(cell(name));
         match securities.iter_mut().find(|s| s.isin == cell(isin)) {
             Some(same) => same.weight += weight,
             None => securities.push(Security {
                 isin: cell(isin).to_string(),
                 name: cell(name).to_string(),
                 weight,
+                not_a_share,
             }),
         }
     }

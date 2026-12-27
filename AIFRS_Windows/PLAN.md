@@ -282,7 +282,8 @@ files are missing, at most every 3 days, and not for 30 days after a refusal. Th
 that someone uses the app, not what they hold.
 
 A fund is matched to a scheme by its name only, exactly, without plan and option; a renamed scheme shows as
-unknown. Only company shares count (Indian and foreign ISINs; not bonds, fund units, REITs or InvITs). A
+unknown. Only company shares count (Indian and foreign ISINs; not bonds, fund units, REITs or InvITs; a foreign
+row with a yield, or named as a fund, ETF or bond, is not counted). A
 scheme whose shares come to under 20% is treated as not read. Old means a month-end over 75 days ago. Not
 done: overlap for an imported statement portfolio.
 
