@@ -16,7 +16,7 @@ public static class Failures
         return Says("failed unexpectedly")
                 ? "This is a fault in the app, not in your figures. Start it again; your past analyses are safe."
             : Says("took too long")
-                ? "Start it again as it is. What it has already downloaded is kept, so it may be quicker."
+                ? "Start it again. Choosing fewer investment types makes a run shorter."
             : Says("could not") || Says("failed") || Says("timed out") || Says("could be loaded") || Says("No candidate assets")
                 ? "Check your internet connection, then try again. The figures come from NSE, Yahoo Finance and AMFI, and one of them may be unreachable just now."
                 : "Change your goal or limits, then try again.";

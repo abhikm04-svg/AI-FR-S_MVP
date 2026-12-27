@@ -48,7 +48,7 @@ public sealed class LookTests
     /// and the data sources).</summary>
     [Theory]
     [InlineData("The analysis failed unexpectedly. Please try again.", "This is a fault in the app")]
-    [InlineData("The analysis took too long and was stopped. Please try again.", "Start it again")]
+    [InlineData("The analysis took too long and was stopped. Please try again.", "Start it again. Choosing fewer investment types")]
     [InlineData("NSE equity list failed: could not connect", "Check your internet")]
     [InlineData("Yahoo Finance sign-on timed out", "Check your internet")]
     [InlineData("No candidate assets were found for the selected instruments.", "Check your internet")]
