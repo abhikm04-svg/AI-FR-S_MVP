@@ -28,6 +28,8 @@ pub struct RunState {
     pub rates: Option<crate::rates::Rates>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_inflation: Option<crate::model::AfterInflation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scenarios: Option<crate::model::Scenarios>,
     /// Who wrote the report: the provider and model, or empty for the built-in one.
     pub report_source: String,
 }

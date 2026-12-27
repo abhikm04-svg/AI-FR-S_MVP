@@ -200,6 +200,7 @@ impl Engine {
         state.portfolio = outcome.positions;
         let outcome_summary = outcome.summary;
         state.what_if = Some(outcome.saved);
+        state.scenarios = outcome.scenarios;
         state.after_inflation = after_inflation(&outcome_summary, &rates);
         state.backtest = Some(outcome_summary);
         state.rates = Some(rates);

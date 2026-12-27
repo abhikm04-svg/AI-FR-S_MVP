@@ -13,6 +13,7 @@ use crate::backtest::portfolio::{self as pf, Prices};
 use crate::backtest::simulation::{self, AfterInputs, GoalInputs, Holding};
 use crate::backtest::tax::{self, Kind, Rules};
 use crate::backtest::walkforward::walk_forward;
+use crate::model::Scenarios;
 use crate::model::{
     AssetMetrics, AssetRef, BacktestSummary, GoalAssessment, OutOfSampleResult, PortfolioPosition,
     Rebalancing, ScreenValidation, TaxChoice, UserPrefs,
@@ -20,6 +21,7 @@ use crate::model::{
 use crate::num;
 use crate::pipeline::analyst::{shortlist as pick_shortlist, volatility_cap};
 use crate::pipeline::researcher::{MF_INSTRUMENT, asset_class_of, asset_metrics};
+use crate::pipeline::scenarios::Base;
 use crate::pipeline::whatif;
 use crate::rates::{self, Rates};
 use crate::series::Series;
@@ -92,6 +94,7 @@ pub struct Outcome {
     pub summary: BacktestSummary,
     /// What later "what if?" questions are answered from.
     pub saved: whatif::Saved,
+    pub scenarios: Option<Scenarios>,
 }
 
 /// The analyst's rule as it would have run at a past date: the same gates and score
@@ -350,22 +353,30 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
         rules: &tax::RULES,
         holdings: holdings_of(&build, prices),
     });
-    let outcome = simulation::goal_outcome(
-        &backtest.curve_series,
-        &GoalInputs {
-            horizon_years: assessment.horizon_years,
-            seed_text: inputs.seed,
-            capital: prefs.capital,
-            target_amount: prefs.target_amount,
-            target_return_pct: target_return,
-            return_ceiling_pct: Some(long_run_pct),
-            monthly_sip: prefs.monthly_sip,
-            step_up_pct: prefs.step_up_pct,
-            inflation_pct: prefs.inflation_pct,
-            target_in_todays_money: prefs.target_in_todays_money,
-            after_tax: after_inputs,
-        },
-    );
+    let inputs_used = GoalInputs {
+        horizon_years: assessment.horizon_years,
+        seed_text: inputs.seed,
+        capital: prefs.capital,
+        target_amount: prefs.target_amount,
+        target_return_pct: target_return,
+        return_ceiling_pct: Some(long_run_pct),
+        monthly_sip: prefs.monthly_sip,
+        step_up_pct: prefs.step_up_pct,
+        inflation_pct: prefs.inflation_pct,
+        target_in_todays_money: prefs.target_in_todays_money,
+        after_tax: after_inputs,
+    };
+    let outcome = simulation::goal_outcome(&backtest.curve_series, &inputs_used);
+    // Only an analysis made with rates has anything to move them from.
+    let scenarios = ten_year.filter(|_| outcome.is_some()).map(|ten_year_pct| {
+        Base {
+            curve: &backtest.curve_series,
+            positions: &build.positions,
+            inputs: inputs_used,
+            ten_year_pct,
+        }
+        .scenarios()
+    });
     let validation = validate_screen(universe, prices, assessment, &benchmarks.safe);
     let oos = out_of_sample(universe, prices, prefs, &benchmarks);
 
@@ -432,6 +443,7 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
         assessment,
         positions,
         saved,
+        scenarios,
         summary: BacktestSummary {
             start: backtest.start,
             end: backtest.end,

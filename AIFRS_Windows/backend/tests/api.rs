@@ -1607,6 +1607,11 @@ async fn an_analysis_keeps_its_rates_and_shows_returns_after_inflation() {
         .unwrap();
     assert!(real["inflation_pct"].as_f64().unwrap() > 0.0, "{real}");
     assert!(real["portfolio_pct"].as_f64().unwrap() < cagr, "{real}");
+    let found = detail["scenarios"]["list"].as_array().unwrap();
+    assert!(
+        found.iter().filter(|s| s["about"] == "rates").count() == 4,
+        "{found:?}"
+    );
 
     // Rates typed later do not change what was saved.
     let change = json!({"changes": [{"kind": "ten_year", "value_pct": 12.0}]});

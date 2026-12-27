@@ -426,6 +426,7 @@ async fn detail(
         result["portfolio"] = json!(run.portfolio);
         result["backtest"] = json!(run.backtest);
         result["overlap"] = json!(run.overlap);
+        result["scenarios"] = json!(run.scenarios);
         result["rates"] = json!(run.rates);
         result["after_inflation"] = json!(run.after_inflation);
         result["report_source"] = json!(run.report_source);
