@@ -15,6 +15,9 @@ public sealed record Dot(double X, double Y, double Radius, string Label, bool R
 
 public sealed record ScatterLayout(IReadOnlyList<Dot> Dots, IReadOnlyList<Tick> Y, IReadOnlyList<Tick> X);
 
+/// <summary>One date of a line chart: where it is, each series' height there, and what to say.</summary>
+public sealed record DayRead(double X, IReadOnlyList<(int Series, double Y)> Marks, string Text);
+
 public static class Charts
 {
     private const int YTicks = 4;
@@ -51,23 +54,58 @@ public static class Charts
             [.. dates]);
     }
 
-    /// <summary>The date under a pointer at <paramref name="x"/> and every series' value then.</summary>
-    public static string ReadOut(
+    /// <summary>Every date any series has, in order.</summary>
+    public static IReadOnlyList<string> Days(IReadOnlyList<(string Name, IReadOnlyList<PricePoint> Points)> series) =>
+        [.. series.SelectMany(s => s.Points).Select(p => p.Date).Distinct().Order(StringComparer.Ordinal)];
+
+    /// <summary>Which of <see cref="Days"/> is nearest to <paramref name="x"/> in a plot of that width.</summary>
+    public static int NearestDay(
         IReadOnlyList<(string Name, IReadOnlyList<PricePoint> Points)> series, double x, double width)
     {
-        var days = series.SelectMany(s => s.Points).Select(p => Day(p.Date)).Distinct().ToList();
-        if (days.Count == 0)
+        var days = Days(series).Select(Day).ToList();
+        var at = days[0] + Math.Clamp(x / width, 0, 1) * (days[^1] - days[0]);
+        return days.IndexOf(days.MinBy(d => Math.Abs(d - at)));
+    }
+
+    public static DayRead Read(
+        IReadOnlyList<(string Name, IReadOnlyList<PricePoint> Points)> series, int place, double width, double height)
+    {
+        var days = Days(series);
+        var date = days[place];
+        var (from, to) = (Day(days[0]), Day(days[^1]));
+        var (low, high) = Range(series.SelectMany(s => s.Points).Select(p => p.Value));
+        var x = to == from ? width / 2 : (Day(date) - from) / (double)(to - from) * width;
+        var marks = new List<(int, double)>();
+        var lines = new List<string> { date };
+        var drawn = series.Where(s => s.Points.Count > 0).ToList();
+        for (var i = 0; i < drawn.Count; i++)
         {
-            return "";
+            if (drawn[i].Points.FirstOrDefault(p => p.Date == date) is { } point)
+            {
+                marks.Add((i, height - (point.Value - low) / (high - low) * height));
+                lines.Add($"{drawn[i].Name}: {Format.Num(point.Value)}");
+            }
         }
 
-        var (from, to) = (days.Min(), days.Max());
-        var at = from + Math.Clamp(x / width, 0, 1) * (to - from);
-        var day = days.MinBy(d => Math.Abs(d - at));
-        var date = DateOnly.FromDayNumber(day).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        var values = series
-            .SelectMany(s => s.Points.Where(p => p.Date == date).Take(1).Select(p => $"{s.Name}: {Format.Num(p.Value)}"));
-        return string.Join(" · ", values.Prepend(date));
+        return new(x, marks, string.Join('\n', lines));
+    }
+
+    /// <summary>Which dot, counted from the left, is nearest to a place.</summary>
+    public static int NearestDot(IReadOnlyList<Dot> dots, double x, double y)
+    {
+        var across = dots.OrderBy(d => d.X).ToList();
+        return across.IndexOf(across.MinBy(d => Math.Pow(d.X - x, 2) + Math.Pow(d.Y - y, 2))!);
+    }
+
+    /// <summary>Where a box of the given size goes beside a place: right of it, or left when there is
+    /// no room, and always inside the area.</summary>
+    public static (double Left, double Top) TipPlace(
+        double x, double y, double tipWidth, double tipHeight, double width, double height)
+    {
+        const double gap = 16;
+        var left = x + gap + tipWidth <= width ? x + gap : x - gap - tipWidth;
+        return (Math.Clamp(left, 0, Math.Max(0, width - tipWidth)),
+            Math.Clamp(y - tipHeight / 2, 0, Math.Max(0, height - tipHeight)));
     }
 
     /// <summary>Volatility across, one-year return up, a larger dot for a higher Sharpe ratio.</summary>

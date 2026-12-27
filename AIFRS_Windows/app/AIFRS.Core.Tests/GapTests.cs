@@ -101,9 +101,25 @@ public sealed class GapTests
             ("Benchmark", [new("2026-01-11", 105)]),
         ];
 
-        Assert.Equal("2026-01-01 · Portfolio: 100.00", Charts.ReadOut(series, -5, 100));
-        Assert.Equal("2026-01-11 · Portfolio: 112.00 · Benchmark: 105.00", Charts.ReadOut(series, 80, 100));
-        Assert.Equal("", Charts.ReadOut([], 1, 100));
+        Assert.Equal(["2026-01-01", "2026-01-11"], Charts.Days(series));
+        Assert.Equal(0, Charts.NearestDay(series, -5, 100));
+        Assert.Equal(1, Charts.NearestDay(series, 80, 100));
+        var first = Charts.Read(series, 0, 100, 50);
+        Assert.Equal((0, "2026-01-01\nPortfolio: 100.00"), (first.X, first.Text));
+        var last = Charts.Read(series, 1, 100, 50);
+        Assert.Equal((100, "2026-01-11\nPortfolio: 112.00\nBenchmark: 105.00"), (last.X, last.Text));
+        // The marks sit on the lines the chart draws.
+        var drawn = Charts.Lines(series, 100, 50).Lines;
+        Assert.Equal([(0, drawn[0].Points[1].Y), (1, drawn[1].Points[0].Y)], last.Marks);
+        Assert.Equal(50, Charts.Read([("one", [new("2026-01-01", 7)])], 0, 100, 50).X);
+
+        Dot[] dots = [new(90, 10, 4, "right", true), new(10, 40, 4, "left", false)];
+        Assert.Equal(1, Charts.NearestDot(dots, 80, 12));
+        Assert.Equal(0, Charts.NearestDot(dots, 0, 0));
+
+        Assert.Equal((26, 15), Charts.TipPlace(10, 25, 40, 20, 100, 100));
+        Assert.Equal((34, 80), Charts.TipPlace(90, 99, 40, 20, 100, 100));
+        Assert.Equal((0, 0), Charts.TipPlace(10, 0, 400, 20, 100, 100));
         var dot = Charts.Scatter([new() { Name = "A", SharpeRatio = 1.5, PeRatio = "25.00", Roe = "20.00%" }], 10, 10).Dots[0];
         Assert.EndsWith("Sharpe 1.50 · P/E 25.00 · ROE 20.00%", dot.Label, StringComparison.Ordinal);
     }

@@ -27,10 +27,14 @@ internal static class Ui
         return panel;
     }
 
-    public static StackPanel Row(double spacing, params UIElement[] children)
+    internal static WrapRow Row(double spacing, params UIElement[] children)
     {
-        var panel = Column(spacing, children);
-        panel.Orientation = Orientation.Horizontal;
+        var panel = new WrapRow { Spacing = spacing };
+        foreach (var child in children)
+        {
+            panel.Children.Add(child);
+        }
+
         return panel;
     }
 
@@ -77,10 +81,10 @@ internal static class Ui
         Child = content,
     };
 
-    /// <summary>A page: one scrolling column of limited width.</summary>
+    /// <summary>A page: one scrolling column as wide as the window gives it.</summary>
     public static ScrollViewer Page(UIElement content) => new()
     {
-        Content = new Border { Padding = new Thickness(32, 24, 32, 32), MaxWidth = 1100, Child = content },
+        Content = new Border { Padding = new Thickness(32, 24, 32, 32), Child = content },
     };
 
     public static SolidColorBrush Brush(byte a, byte r, byte g, byte b) => new(Windows.UI.Color.FromArgb(a, r, g, b));
