@@ -88,6 +88,23 @@ def check_trx(path: Path) -> None:
     print(f"{path.name}: all {total} tests passed")
 
 
+def check_coverage(results: Path, floor: float) -> None:
+    """One coverage result, with hits, at or above the floor. No result is a failure."""
+    # The collector writes to a folder of its own; the trx logger keeps a second copy deeper down.
+    found = sorted(results.glob("*/coverage.cobertura.xml"))
+    if len(found) != 1:
+        raise GateFailure(f"{results}: {len(found)} coverage results, where there must be one")
+    root = ElementTree.parse(found[0]).getroot()
+    covered, valid = int(root.get("lines-covered", 0)), int(root.get("lines-valid", 0))
+    if valid == 0 or covered == 0:
+        raise GateFailure(f"{found[0]}: no line was recorded as run ({covered} of {valid}); "
+                          "the coverage was not measured")
+    percent = 100 * covered / valid
+    print(f"line coverage {percent:.2f}% ({covered} of {valid}), floor {floor}%")
+    if percent < floor:
+        raise GateFailure(f"line coverage {percent:.2f}% is below the {floor}% floor")
+
+
 def rust_stage() -> None:
     run(["cargo", "fmt", "--check"], BACKEND)
     run(["cargo", "clippy", "--all-targets", "--locked", "--", "-D", "warnings"], BACKEND)
@@ -138,11 +155,15 @@ def dotnet_stage() -> None:
     run(["cargo", "build", "--locked", "--bins", "--examples"], BACKEND)  # the .NET tests start the real backend and fakes
     results = ROOT / "app" / "AIFRS.Core.Tests" / "TestResults"
     shutil.rmtree(results, ignore_errors=True)
+    # The collector, not coverlet.msbuild: that writes its hits as the test host exits, and a host
+    # that is slow to exit is killed first (coverlet's KnownIssues.md), leaving 0%.
     run(["dotnet", "test", str(APP / "AIFRS.Core.Tests" / "AIFRS.Core.Tests.csproj"),
          "--logger", "trx;LogFileName=core.trx", "--results-directory", str(results),
-         "-p:CollectCoverage=true", f"-p:Threshold={DOTNET_LINE_FLOOR}", "-p:ThresholdType=line",
-         "-p:ExcludeByAttribute=GeneratedCodeAttribute"])
+         "--collect", "XPlat Code Coverage", "--",
+         "DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.ExcludeByAttribute="
+         "GeneratedCodeAttribute"])
     check_trx(results / "core.trx")
+    check_coverage(results, DOTNET_LINE_FLOOR)
 
 
 def scripts_stage() -> None:

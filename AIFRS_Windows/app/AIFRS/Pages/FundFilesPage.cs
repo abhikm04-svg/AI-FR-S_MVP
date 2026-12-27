@@ -74,7 +74,16 @@ internal sealed partial class FundFilesPage : UserControl
         var path = new TextBox { Header = "Portfolio file (.xlsx)", Width = 460 }.Id("HoldingsPath");
         var found = Ui.Column(6);
         string Typed() => path.Text.Trim().Trim('"');
-        path.TextChanged += (_, _) => found.Children.Clear();
+        // WinUI raises TextChanged late, so it can arrive after the file has been opened:
+        // the preview goes only when the box no longer names the file it shows.
+        var shown = "";
+        path.TextChanged += (_, _) =>
+        {
+            if (Typed() != shown)
+            {
+                found.Children.Clear();
+            }
+        };
         var choose = Ui.Button("Choose a file…", "ChooseHoldings", () => shell.Do(async () =>
         {
             var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.Downloads };
@@ -88,7 +97,7 @@ internal sealed partial class FundFilesPage : UserControl
         var open = Ui.Button("Open the downloaded file", "OpenHoldings", () => shell.Do(async () =>
         {
             found.Children.Clear();
-            var file = Typed();
+            var file = shown = Typed();
             var seen = await shell.Api.OpenHoldings(file, session, use: false);
             found.Children.Add(Ui.Text(FundFiles.Summary(seen)).Id("HoldingsFound"));
             if (FundFiles.Usable(seen))
