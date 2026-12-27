@@ -402,7 +402,7 @@ pub fn assumptions(rules: &Rules, choice: &TaxChoice) -> Vec<String> {
             "Trading costs (an assumption): {}% of each share or ETF trade, for brokerage, charges and price spread.",
             g(choice.trading_cost_pct)
         ),
-        "Not included: losses carried to later years, rebates for low incomes, older purchases' special rules and the different treatment of overseas funds. The yearly exemption is applied to rebalancing only when a starting capital is given. In the simulations each holding is followed lot by lot, first in, first out, to the final sale, and is assumed to keep the same return relative to the others as over the tested years. Monthly amounts needed for a target are before tax and costs.".into(),
+        "Not included: losses carried to later years, rebates for low incomes, older purchases' special rules and the different treatment of overseas funds. The simulated outcomes apply the yearly exemption; the backtest's rebalancing line applies it only when a starting capital is given. In the simulations each holding is followed lot by lot, first in, first out, to the final sale, and is assumed to keep the same return relative to the others as over the tested years. Monthly amounts needed for a target are before tax and costs.".into(),
     ]
 }
 
@@ -627,5 +627,11 @@ mod tests {
         };
         near(value(date(2024, 1, 3)), 150.0);
         near(value(date(2024, 1, 2)), 150.0 - 25.0 * 0.01);
+    }
+
+    #[test]
+    fn the_exemption_is_described_as_each_replay_applies_it() {
+        let said = assumptions(&RULES, &choice()).join(" ");
+        assert!(said.contains("The simulated outcomes apply the yearly exemption; the backtest's rebalancing line applies it only when a starting capital is given."));
     }
 }

@@ -148,8 +148,8 @@ differences between them.
 
 **Simplifications, stated in the app:** no losses carried to later years; no low-income rebates;
 grandfathered purchases and overseas funds are not treated differently; holdings keep the relative
-returns they had over the tested years; without a starting capital no exemption is applied to rebalancing; the monthly amounts needed
-for a target are before tax. The backtest, benchmark and out-of-sample figures stay before tax.
+returns they had over the tested years; the simulated outcomes apply the yearly exemption, while the backtest's rebalancing line applies it
+only when a starting capital is given; the monthly amounts needed for a target are before tax. The backtest, benchmark and out-of-sample figures stay before tax.
 
 ### How monthly investing is computed
 
