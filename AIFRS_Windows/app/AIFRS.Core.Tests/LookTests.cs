@@ -148,7 +148,14 @@ public sealed class LookTests
         Assert.Equal("needs no growth", table.Rows[0][1]);
         Assert.Contains("chance of the target needs no growth", Results.Export(session), StringComparison.Ordinal);
         var plan = new Plan { NeedsNoGrowth = true, StartChance = 1, Standing = new("on_track", 0.75, 2, "2026-01-01") };
-        Assert.Contains("75%, needs no growth", Plans.Summary(plan), StringComparison.Ordinal);
+        // From a value that has since fallen, the target may well need growth.
+        Assert.DoesNotContain("needs no growth", Plans.Summary(plan), StringComparison.Ordinal);
+        Assert.Contains("75%", Plans.Summary(plan), StringComparison.Ordinal);
+        var card = Results.Build(
+            new SessionDetail { Status = "completed", Backtest = new() { GoalOutcome = outcome with { AfterTax = new() { ProbabilityOfTarget = 0.75 } } } }, null)
+            .OfType<Cards>().First().Items.Single(c => c.Title == "Chance of reaching the goal");
+        Assert.Equal("75%, needs no growth", card.Big);
+        Assert.Equal("in the simulations, after tax and costs", card.Small);
         Assert.Contains(Plans.Build(plan).OfType<Facts>().First().Items, i => i.Value == "needs no growth");
     }
 

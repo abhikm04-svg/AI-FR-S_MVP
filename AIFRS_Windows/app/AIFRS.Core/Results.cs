@@ -953,10 +953,12 @@ public static class Results
             var basis = after is null ? "before tax and costs" : "after tax and costs";
             if ((after is null ? outcome.ProbabilityOfTarget : after.ProbabilityOfTarget) is { } chance)
             {
+                var written = outcome.Chance(chance);
                 cards.Add((
                     "Chance of reaching the goal",
-                    outcome.Chance(chance),
-                    outcome.NeedsNoGrowth ? "the target is no more than the money put in" : "in the simulations, " + basis));
+                    written,
+                    // A number always says what it is of.
+                    written == GoalOutcome.NoGrowthNeeded ? "the target is no more than the money put in" : "in the simulations, " + basis));
             }
 
             var typical = after?.Typical.AfterInr ?? outcome.P50Inr;

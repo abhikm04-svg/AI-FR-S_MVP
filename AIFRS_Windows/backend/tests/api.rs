@@ -341,9 +341,13 @@ async fn a_target_below_the_money_put_in_is_not_called_a_chance() {
     let w = world().await;
     let mut modest = request();
     modest["target_amount"] = json!(100_000);
+    modest["tax"] = json!({"slab_pct": 30, "exit_load_pct": 1, "trading_cost_pct": 0.1});
     let detail = w.analyse(modest).await;
     let said = report(&detail);
-    assert!(said.contains("needs no growth"), "{said}");
+    assert!(
+        said.contains("after tax and costs: needs no growth"),
+        "{said}"
+    );
     assert!(!said.contains(": 100%."), "{said}");
 }
 

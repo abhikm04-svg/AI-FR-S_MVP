@@ -381,9 +381,12 @@ pub fn plain(facts: &Facts, notice: &str) -> String {
                 rupees(after.good.after_inr),
             ));
             if let Some(chance) = after.probability_of_target {
+                let mut chance = format!("{:.0}%", chance * 100.0);
+                if outcome.needs_no_growth() {
+                    chance = chance_words(&chance);
+                }
                 lines.push(format!(
-                    "Simulated chance of reaching the target after tax and costs: {:.0}%.",
-                    chance * 100.0
+                    "Simulated chance of reaching the target after tax and costs: {chance}."
                 ));
             }
         }

@@ -52,7 +52,7 @@ public static class Plans
         ? "Enter what your investments are worth to see where this plan stands."
         : standing.Chance is { } chance
             ? $"{Status(standing.Status)}. Chance of reaching the target from the value of {standing.AsOf}: "
-                + $"{GoalOutcome.Chance(chance, plan.NeedsNoGrowth)}, with {Format.Years(Math.Round(standing.YearsLeft, 2))} left from that date."
+                + $"{Format.FractionPct(chance)}, with {Format.Years(Math.Round(standing.YearsLeft, 2))} left from that date."
             : standing.Status == "passed"
                 ? $"{Status(standing.Status)}. The last value entered is from {standing.AsOf}: "
                     + "enter one dated on or after the goal date to see whether the target was met."
