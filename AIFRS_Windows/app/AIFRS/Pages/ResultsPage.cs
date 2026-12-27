@@ -39,6 +39,9 @@ internal sealed partial class ResultsPage : UserControl
             Ui.Muted($"Generated {Format.Ago(session.CreatedAt, DateTimeOffset.UtcNow)}"),
             Ui.Button("Copy report", "CopyReport", () => _shell.Do(() => Copy(session))),
             Ui.Button("Save report…", "SaveReport", () => _shell.Do(() => Save(session)))));
+        // Filled once the sections are there to jump to.
+        var jumps = Ui.Row(4);
+        column.Children.Add(jumps);
         var prices = Ui.Column(10);
         var files = Ui.Column(10);
         Overlap? unknown = null;
@@ -56,7 +59,14 @@ internal sealed partial class ResultsPage : UserControl
             }
             else
             {
-                column.Children.Add(BlockView.Draw(block));
+                var drawn = BlockView.Draw(block);
+                column.Children.Add(drawn);
+                if (block is AIFRS.Core.Section heading)
+                {
+                    var jump = new HyperlinkButton { Content = heading.Text }.Id($"Jump-{jumps.Children.Count}");
+                    jump.Click += (_, _) => drawn.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0 });
+                    jumps.Children.Add(jump);
+                }
             }
         }
 

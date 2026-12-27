@@ -6,16 +6,16 @@ illustrative portfolio, backtests it and writes a report. It runs on your own PC
 >
 > This is an AI-generated overview for information and education only. AIFRS computes its figures by fixed rules on your PC, and any commentary is written by the AI model you connect. It is not investment advice, a research report or a recommendation to buy, sell or hold any security under the regulations of the Securities and Exchange Board of India (SEBI). AIFRS and its contributors are not registered with SEBI as investment advisers or research analysts. AIFRS does not know your full financial situation. AI output and market data can be wrong, incomplete or out of date. Scores, illustrative portfolios, backtests and simulations are hypothetical, and past performance does not guarantee future results. Investments in securities are subject to market risks, including loss of capital. Consult a SEBI-registered investment adviser before investing.
 
-## New in 0.1.1
+## New in 0.2.0
 
-- A chart's values show beside the pointer, and with the arrow keys.
-- Screens follow the window: they no longer run past its side when it is small or maximised.
-- The menu has icons, so it can be collapsed.
-- Rupees are grouped the Indian way everywhere.
-- The app says when a risk step changes nothing, and when a target needs no growth.
-- A few figures and lists that read oddly are fixed.
+- A new look: light or dark as Windows is set, its own icon and title bar.
+- Results open with the chance of reaching the goal, the typical outcome and the mix, and jump links to each section.
+- Gains and losses are coloured as well as signed; tables have row lines and figures line up.
+- The goal form uses the width of a large window.
+- A run that stops says why and what to do, and each step shows whether it is waiting, working, done or stopped.
+- The risk and return chart numbers its holdings and tells them apart by shape as well as colour.
 
-## Updating from 0.1.0
+## Updating
 
 Close AIFRS, then run the new `setup.exe`. There is no need to uninstall first.
 

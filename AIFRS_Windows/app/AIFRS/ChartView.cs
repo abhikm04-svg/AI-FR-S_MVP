@@ -38,7 +38,7 @@ internal abstract partial class ChartView : UserControl
         UseSystemFocusVisuals = true;
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         // A background, so the pointer is seen between the lines too.
-        var whole = new Grid { Background = Ui.Brush(0, 0, 0, 0) };
+        var whole = new Grid { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
         whole.Children.Add(_canvas);
         whole.Children.Add(_over);
         Content = whole;
@@ -97,7 +97,7 @@ internal abstract partial class ChartView : UserControl
             canvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Line
             {
                 X1 = AxisRoom, X2 = AxisRoom + width, Y1 = tick.Position, Y2 = tick.Position,
-                Stroke = BlockView.GridLines, StrokeThickness = 1,
+                Stroke = Theme.Line, StrokeThickness = 1,
             });
             Place(canvas, Ui.Muted(tick.Label), 4, tick.Position - 8);
         }
@@ -147,7 +147,7 @@ internal abstract partial class ChartView : UserControl
             _over.Children.Add(new Microsoft.UI.Xaml.Shapes.Line
             {
                 X1 = AxisRoom + reading.At.X, X2 = AxisRoom + reading.At.X, Y1 = 0, Y2 = PlotHeight,
-                Stroke = BlockView.GridLines, StrokeThickness = 2,
+                Stroke = Theme.Line, StrokeThickness = 2,
             });
         }
 
@@ -161,8 +161,8 @@ internal abstract partial class ChartView : UserControl
             Padding = new Thickness(10, 6, 10, 8),
             CornerRadius = new CornerRadius(6),
             BorderThickness = new Thickness(1),
-            BorderBrush = BlockView.GridLines,
-            Background = (Brush)Application.Current.Resources["SolidBackgroundFillColorBaseBrush"],
+            BorderBrush = Theme.Line,
+            Background = Theme.Card,
             MaxWidth = 340,
             Child = Ui.Text(reading.Text).Id(_readOutId),
         };
@@ -251,16 +251,29 @@ internal sealed partial class ScatterChartView : ChartView
     {
         var layout = Charts.Scatter(_chart.Assets, PlotWidth, Tall);
         Axes(canvas, layout.Y, layout.X, PlotWidth);
-        foreach (var dot in layout.Dots)
+        var numbers = Charts.Numbers(layout.Dots, PlotWidth, Tall);
+        for (var i = 0; i < layout.Dots.Count; i++)
         {
-            var circle = new Ellipse
-            {
-                Width = dot.Radius * 2,
-                Height = dot.Radius * 2,
-                Fill = dot.Rising ? _rising : _falling,
-                Opacity = 0.75,
-            };
-            Place(canvas, circle, AxisRoom + dot.X - dot.Radius, dot.Y - dot.Radius);
+            var dot = layout.Dots[i];
+            var size = dot.Radius * 2;
+            Shape mark = dot.Rising
+                ? new Ellipse { Width = size, Height = size, Fill = _rising }
+                : new Polygon
+                {
+                    Points =
+                    {
+                        new Windows.Foundation.Point(dot.Radius, 0), new Windows.Foundation.Point(size, dot.Radius),
+                        new Windows.Foundation.Point(dot.Radius, size), new Windows.Foundation.Point(0, dot.Radius),
+                    },
+                    Fill = _falling,
+                };
+            mark.Opacity = 0.85;
+            Place(canvas, mark, AxisRoom + dot.X - dot.Radius, dot.Y - dot.Radius);
+            var number = Ui.Muted((i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            number.FontSize = 11;
+            number.Width = 16;
+            number.TextAlignment = TextAlignment.Center;
+            Place(canvas, number, AxisRoom + numbers[i].X, numbers[i].Y);
         }
     }
 

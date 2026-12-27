@@ -33,8 +33,9 @@ public static class Results
             new Note(session.ReportSource.Length > 0
                 ? $"Commentary written by {session.ReportSource}. Figures computed on this PC."
                 : "Written without AI. Figures computed on this PC."),
-            new Report(Markdown.Parse(Legal.WithDisclaimer(session.FinalThesis))),
         };
+        AtAGlance(blocks, session);
+        blocks.Add(new Report(Markdown.Parse(Legal.WithDisclaimer(session.FinalThesis))));
         if (session.GoalAssessment is { } goal)
         {
             GoalFit(blocks, goal);
@@ -909,6 +910,39 @@ public static class Results
                     ["Alpha"] = "Annualised excess return over the benchmark",
                     ["Goal Fit"] = GoalFitHelp,
                 }));
+        }
+    }
+
+    /// <summary>What a person looks for first, before the long report.</summary>
+    private static void AtAGlance(List<Block> blocks, SessionDetail session)
+    {
+        var cards = new List<(string, string, string)>();
+        if (session.Backtest?.GoalOutcome is { } outcome)
+        {
+            if (outcome.ProbabilityOfTarget is { } chance)
+            {
+                cards.Add(("Chance of reaching the goal", Format.FractionPct(chance), "in the simulations"));
+            }
+
+            cards.Add(outcome.P50Inr is { } typical
+                ? ("Typical outcome", Format.Inr(typical), $"the median after {Format.Years(outcome.HorizonYears)}")
+                : ("Typical outcome", Format.Num(outcome.P50Multiple) + "×", $"the median after {Format.Years(outcome.HorizonYears)}"));
+        }
+
+        var mix = session.Portfolio
+            .GroupBy(p => p.AssetClass)
+            .Select(g => (Name: Format.AssetClass(g.Key), Percent: g.Sum(p => p.WeightPct)))
+            .OrderByDescending(g => g.Percent)
+            .ToList();
+        if (mix.Count > 0)
+        {
+            cards.Add(("Mix", string.Join(" / ", mix.Select(m => Format.Num(m.Percent, 0))),
+                string.Join(" / ", mix.Select(m => m.Name))));
+        }
+
+        if (cards.Count > 0)
+        {
+            blocks.Add(new Cards(cards));
         }
     }
 

@@ -15,14 +15,7 @@ internal static class BlockView
 {
     private const double CardWidth = 240;
 
-    private static readonly SolidColorBrush[] Palette =
-    [
-        Ui.Brush(255, 0x6C, 0xB6, 0xFF), Ui.Brush(255, 0xF2, 0xA9, 0x3B), Ui.Brush(255, 0x6F, 0xD3, 0x8B),
-        Ui.Brush(255, 0xD9, 0x8C, 0xE8), Ui.Brush(255, 0xFF, 0x7B, 0x7B), Ui.Brush(255, 0x7F, 0xD8, 0xD8),
-        Ui.Brush(255, 0xE6, 0xD3, 0x5A), Ui.Brush(255, 0xB0, 0xB8, 0xC4),
-    ];
-
-    internal static readonly SolidColorBrush GridLines = Ui.Brush(0x40, 0x80, 0x80, 0x80);
+    private static IReadOnlyList<SolidColorBrush> Palette => Theme.Series;
 
     public static UIElement Draw(AIFRS.Core.Block block) => block switch
     {
@@ -62,7 +55,7 @@ internal static class BlockView
         {
             if (line.Kind == LineKind.Rule)
             {
-                panel.Children.Add(new Rectangle { Height = 1, Fill = GridLines, Margin = new Thickness(0, 8, 0, 8) });
+                panel.Children.Add(new Rectangle { Height = 1, Fill = Theme.Line, Margin = new Thickness(0, 8, 0, 8) });
                 continue;
             }
 
@@ -75,7 +68,7 @@ internal static class BlockView
             else if (line.Kind == LineKind.Quote)
             {
                 text.Margin = new Thickness(12, 0, 0, 0);
-                text.Opacity = 0.8;
+                text.Foreground = Theme.Muted;
             }
             else if (line.Kind == LineKind.Heading)
             {
@@ -100,13 +93,14 @@ internal static class BlockView
 
     private static UIElement Table(Table table, bool header = true)
     {
-        var grid = new Grid { ColumnSpacing = 20, RowSpacing = 6 };
+        var grid = new Grid();
         for (var column = 0; column < table.Headers.Count; column++)
         {
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         }
 
         var rows = header ? table.Rows.Prepend(table.Headers).ToList() : [.. table.Rows];
+        var figures = Enumerable.Range(0, table.Headers.Count).Select(c => c > 0 && Look.Figures(table.Rows, c)).ToList();
         var names = new List<TranslateTransform>();
         for (var row = 0; row < rows.Count; row++)
         {
@@ -114,6 +108,11 @@ internal static class BlockView
             for (var column = 0; column < rows[row].Count; column++)
             {
                 var cell = new TextBlock { Text = rows[row][column], MaxWidth = 360, TextWrapping = TextWrapping.Wrap };
+                if (figures[column])
+                {
+                    cell.HorizontalAlignment = HorizontalAlignment.Right;
+                }
+
                 if (header && row == 0)
                 {
                     cell.FontWeight = FontWeights.SemiBold;
@@ -124,14 +123,26 @@ internal static class BlockView
                         AutomationProperties.SetHelpText(cell, help);
                     }
                 }
+                else if (Look.ToneOf(cell.Text) is var tone && tone != Tone.Plain)
+                {
+                    cell.Foreground = Theme.Of(tone);
+                }
 
-                FrameworkElement placed = cell;
+                // A line under each row, to follow it across.
+                var placed = new Border
+                {
+                    Child = cell,
+                    Padding = new Thickness(column == 0 ? 0 : 12, 5, 12, 5),
+                    BorderBrush = Theme.Line,
+                    BorderThickness = new Thickness(0, 0, 0, 1),
+                };
                 if (column == 0)
                 {
                     // The names stay where they are while the rest scrolls under them.
                     var stays = new TranslateTransform();
                     names.Add(stays);
-                    placed = new Border { Child = cell, Background = Ui.PageColour, RenderTransform = stays };
+                    placed.Background = Theme.Page;
+                    placed.RenderTransform = stays;
                     Canvas.SetZIndex(placed, 1);
                 }
 
@@ -161,7 +172,13 @@ internal static class BlockView
         var made = new List<FrameworkElement>();
         foreach (var (title, big, small) in cards.Items)
         {
-            var card = Ui.Card(Ui.Column(2, Ui.Muted(title), Ui.Heading(big, 22), Ui.Muted(small)));
+            var figure = Ui.Heading(big, 22);
+            if (Look.ToneOf(big) is var tone && tone != Tone.Plain)
+            {
+                figure.Foreground = Theme.Of(tone);
+            }
+
+            var card = Ui.Card(Ui.Column(2, Ui.Muted(title), figure, Ui.Muted(small)));
             made.Add(card);
             grid.Children.Add(card);
         }
@@ -205,10 +222,10 @@ internal static class BlockView
         {
             var (name, percent) = allocation.Parts[i];
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(percent, GridUnitType.Star) });
-            var part = new Rectangle { Fill = Palette[i % Palette.Length] };
+            var part = new Rectangle { Fill = Palette[i % Palette.Count] };
             Grid.SetColumn(part, i);
             bar.Children.Add(part);
-            legend.Children.Add(Legend(Palette[i % Palette.Length], $"{name} {Format.Pct(percent, 0)}"));
+            legend.Children.Add(Legend(Palette[i % Palette.Count], $"{name} {Format.Pct(percent, 0)}"));
         }
 
         return Ui.Column(8, bar, legend);
@@ -223,15 +240,23 @@ internal static class BlockView
         var named = chart.Series.Where(s => s.Points.Count > 0).ToList();
         for (var i = 0; i < named.Count; i++)
         {
-            legend.Children.Add(Legend(Palette[i % Palette.Length], named[i].Name));
+            legend.Children.Add(Legend(Palette[i % Palette.Count], named[i].Name));
         }
 
-        return Ui.Column(8, new LineChartView(chart, Palette), legend);
+        return Ui.Column(8, new LineChartView(chart, [.. Palette]), legend);
     }
 
     private static UIElement Scatter(ScatterChart chart)
     {
-        var legend = Ui.Row(16, Legend(Palette[2], "Bullish trend"), Legend(Palette[4], "Bearish trend"), Ui.Muted("Larger dot: higher Sharpe ratio"));
-        return Ui.Column(8, new ScatterChartView(chart, Palette[2], Palette[4]), legend);
+        // A circle or a diamond, and a number: neither needs the colour to be told apart.
+        var legend = Ui.Row(
+            16,
+            Legend(Palette[2], "● Bullish trend"),
+            Legend(Palette[4], "◆ Bearish trend"),
+            Ui.Muted("Larger mark: higher Sharpe ratio"));
+        var names = Ui.Row(
+            16,
+            [.. chart.Assets.Select((a, i) => Ui.Text($"{i + 1}. {a.Name}{(a.Trend == "Bullish" ? "" : " ◆")}"))]);
+        return Ui.Column(8, new ScatterChartView(chart, Palette[2], Palette[4]), legend, names);
     }
 }

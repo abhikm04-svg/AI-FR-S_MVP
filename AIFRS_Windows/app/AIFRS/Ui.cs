@@ -9,9 +9,6 @@ namespace AIFRS;
 /// <summary>The window is built in code; these keep that short.</summary>
 internal static class Ui
 {
-    /// <summary>Behind every page, and behind what must hide what scrolls under it.</summary>
-    public static SolidColorBrush PageColour { get; } = Brush(255, 0x14, 0x14, 0x14);
-
     public static T Id<T>(this T element, string automationId)
         where T : FrameworkElement
     {
@@ -57,7 +54,7 @@ internal static class Ui
     public static TextBlock Muted(string text)
     {
         var block = Text(text);
-        block.Opacity = 0.75;
+        block.Foreground = Theme.Muted;
         block.FontSize = 12;
         return block;
     }
@@ -79,17 +76,38 @@ internal static class Ui
         Padding = new Thickness(16),
         CornerRadius = new CornerRadius(8),
         BorderThickness = new Thickness(1),
-        BorderBrush = Brush(0x40, 0x80, 0x80, 0x80),
-        Background = Brush(0x14, 0x80, 0x80, 0x80),
+        BorderBrush = Theme.Line,
+        Background = Theme.Card,
         Child = content,
     };
 
     /// <summary>A page: one scrolling column as wide as the window gives it.</summary>
     public static ScrollViewer Page(UIElement content) => new ScrollViewer
     {
-        Background = PageColour,
+        Background = Theme.Page,
         Content = new Border { Padding = new Thickness(32, 24, 32, 32), Child = content },
     }.Id("Page");
 
-    public static SolidColorBrush Brush(byte a, byte r, byte g, byte b) => new(Windows.UI.Color.FromArgb(a, r, g, b));
+    /// <summary>Two groups side by side where there is room for both, and one above the other where
+    /// there is not.</summary>
+    public static Grid TwoUp(FrameworkElement first, FrameworkElement second, double needs = 880)
+    {
+        var grid = new Grid { ColumnSpacing = 32, RowSpacing = 16 };
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0) });
+        grid.Children.Add(first);
+        grid.Children.Add(second);
+        Grid.SetRow(second, 1);
+        grid.SizeChanged += (_, args) =>
+        {
+            var wide = args.NewSize.Width >= needs;
+            grid.ColumnSpacing = wide ? 32 : 0;
+            grid.ColumnDefinitions[1].Width = wide ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            Grid.SetRow(second, wide ? 0 : 1);
+            Grid.SetColumn(second, wide ? 1 : 0);
+        };
+        return grid;
+    }
 }

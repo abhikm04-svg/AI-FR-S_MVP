@@ -119,18 +119,25 @@ jobs:
           }
       - run: ./scripts/build_windows.ps1
         working-directory: AIFRS_Windows
-      # The upgrade test installs the new setup.exe over the last release.
-      - name: Fetch the last release
+      # The upgrade tests install the new setup.exe over each earlier release.
+      - name: Fetch the earlier releases
         run: |
-          gh release download aifrs-v0.1.0 --repo $env:GITHUB_REPOSITORY --pattern setup.exe --dir $env:RUNNER_TEMP\last-release
-          $hash = (Get-FileHash $env:RUNNER_TEMP\last-release\setup.exe -Algorithm SHA256).Hash
-          if ($hash -ne '6fb5f3f566dd0cdd806a99936e0f0859182d553b8430f1f0bfe13ed5b0abd6ce') { throw "unexpected file: $hash" }
+          foreach ($release in @{
+              '0.1.0' = '6fb5f3f566dd0cdd806a99936e0f0859182d553b8430f1f0bfe13ed5b0abd6ce'
+              '0.1.1' = 'c5a85eabeab5a791a5492bdc0423c681187ac0a4a5b2d01137264352e9db5e30'
+            }.GetEnumerator()) {
+            $folder = "$env:RUNNER_TEMP\release-$($release.Key)"
+            gh release download "aifrs-v$($release.Key)" --repo $env:GITHUB_REPOSITORY --pattern setup.exe --dir $folder
+            $hash = (Get-FileHash $folder\setup.exe -Algorithm SHA256).Hash
+            if ($hash -ne $release.Value) { throw "unexpected file for $($release.Key): $hash" }
+          }
         env:
           GH_TOKEN: ${{ github.token }}
       - run: ./scripts/test_installed.ps1
         working-directory: AIFRS_Windows
         env:
-          AIFRS_OLD_SETUP: ${{ runner.temp }}\last-release\setup.exe
+          AIFRS_SETUP_0_1_0: ${{ runner.temp }}\release-0.1.0\setup.exe
+          AIFRS_SETUP_0_1_1: ${{ runner.temp }}\release-0.1.1\setup.exe
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -23,13 +23,14 @@ internal sealed partial class ProfilePage : UserControl
     {
         _shell = shell;
         _form = filled ?? new();
-        _errors.Foreground = Ui.Brush(255, 0xFF, 0x8A, 0x8A);
+        _errors.Foreground = Theme.Loss;
         _submit = Ui.Button("Start analysis", "Submit", Submit, accent: true);
 
-        var instruments = Ui.Row(16);
+        var instruments = Ui.Row(24);
         foreach (var option in ProfileForm.InstrumentOptions)
         {
-            var box = new CheckBox { Content = option, IsChecked = _form.Instruments.Contains(option) }.Id("Instrument-" + option);
+            // No least width, so that the boxes are evenly spaced whatever their labels' length.
+            var box = new CheckBox { Content = option, MinWidth = 0, IsChecked = _form.Instruments.Contains(option) }.Id("Instrument-" + option);
             box.Checked += (_, _) => Change(() => _form.Toggle(option, true));
             box.Unchecked += (_, _) => Change(() => _form.Toggle(option, false));
             instruments.Children.Add(box);
@@ -95,33 +96,38 @@ internal sealed partial class ProfilePage : UserControl
             16,
             Ui.Heading("Your goal and limits", 28),
             Ui.Muted("These set which instruments are screened and how the illustrative portfolio is built."),
-            Ui.Muted("Investment types"),
-            instruments,
-            single,
-            useRange,
-            range,
-            Ui.Row(
-                12,
-                Choice("Target return (CAGR %)", "TargetReturn", ProfileForm.ReturnOptions, _form.TargetReturn, v => _form.TargetReturn = v),
-                Input("Time horizon (years)", "Horizon", _form.Horizon, v => _form.Horizon = v)),
-            goal,
-            hint,
-            Ui.Row(
-                12,
-                Input("Capital to deploy (₹, optional)", "Capital", _form.Capital, v => _form.Capital = v),
-                Input("Target amount (₹, optional)", "TargetAmount", _form.TargetAmount, v => _form.TargetAmount = v)),
-            Ui.Muted("Target amount: the sum you need by the end of the horizon. Used to estimate your chance of getting there, and the monthly amount that reached it in the simulations."),
-            todays,
-            _inflation = Input("Inflation a year (%)", "Inflation", _form.Inflation, v => _form.Inflation = v),
-            _inflationHint,
-            _targetNote,
-            _inflationBasis,
+            Ui.TwoUp(
+                Ui.Column(
+                    16,
+                    Ui.Muted("Investment types"),
+                    instruments,
+                    single,
+                    useRange,
+                    range,
+                    Ui.Row(
+                        12,
+                        Choice("Target return (CAGR %)", "TargetReturn", ProfileForm.ReturnOptions, _form.TargetReturn, v => _form.TargetReturn = v),
+                        Input("Time horizon (years)", "Horizon", _form.Horizon, v => _form.Horizon = v)),
+                    goal,
+                    hint),
+                Ui.Column(
+                    16,
+                    Ui.Row(
+                        12,
+                        Input("Capital to deploy (₹, optional)", "Capital", _form.Capital, v => _form.Capital = v),
+                        Input("Target amount (₹, optional)", "TargetAmount", _form.TargetAmount, v => _form.TargetAmount = v)),
+                    Ui.Muted("Target amount: the sum you need by the end of the horizon. Used to estimate your chance of getting there, and the monthly amount that reached it in the simulations."),
+                    todays,
+                    _inflation = Input("Inflation a year (%)", "Inflation", _form.Inflation, v => _form.Inflation = v),
+                    _inflationHint,
+                    _targetNote,
+                    _inflationBasis,
+                    Ui.Row(
+                        12,
+                        Input("Monthly investment (₹, optional)", "MonthlySip", _form.MonthlySip, v => _form.MonthlySip = v),
+                        Input("Yearly step-up (%, optional)", "StepUp", _form.StepUp, v => _form.StepUp = v)),
+                    Ui.Muted("A monthly investment (SIP) is made at the start of each month; the step-up raises it once a year."))),
             RatesPanel(),
-            Ui.Row(
-                12,
-                Input("Monthly investment (₹, optional)", "MonthlySip", _form.MonthlySip, v => _form.MonthlySip = v),
-                Input("Yearly step-up (%, optional)", "StepUp", _form.StepUp, v => _form.StepUp = v)),
-            Ui.Muted("A monthly investment (SIP) is made at the start of each month; the step-up raises it once a year."),
             afterTax,
             assumed,
             _errors,

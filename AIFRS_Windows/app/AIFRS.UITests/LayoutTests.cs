@@ -108,8 +108,8 @@ public partial class JourneyTests
         }
     }
 
-    /// <summary>A box with nothing to its left on its line starts at the page's left, not adrift in the
-    /// middle of it.</summary>
+    /// <summary>A box with nothing to its left on its line starts at the page's left or lines up with
+    /// others, as in a second column. It is not adrift on its own.</summary>
     private static void AtTheLeft(AutomationElement page, List<string> found)
     {
         var all = page.FindAllDescendants()
@@ -123,7 +123,9 @@ public partial class JourneyTests
             var type = element.Properties.ControlType.ValueOrDefault;
             if (type is ControlType.Edit or ControlType.ComboBox or ControlType.Slider
                 && box.Left > view.Left + 96
-                && !all.Any(o => o.Box.Right <= box.Left && o.Box.Top < box.Bottom && o.Box.Bottom > box.Top))
+                && !all.Any(o => o.Box.Right <= box.Left && o.Box.Top < box.Bottom && o.Box.Bottom > box.Top)
+                && !all.Any(o => !o.Element.Equals(element) && Math.Abs(o.Box.Left - box.Left) <= 2
+                    && o.Element.Properties.ControlType.ValueOrDefault != ControlType.Text))
             {
                 found.Add($"{type} {element.Properties.AutomationId.ValueOrDefault} stands alone at {box.Left}, the page starts at {view.Left}");
             }

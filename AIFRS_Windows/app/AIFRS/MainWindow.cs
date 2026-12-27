@@ -1,7 +1,11 @@
 using AIFRS.Core;
 using AIFRS.Pages;
+using Microsoft.UI.Composition.SystemBackdrops;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace AIFRS;
 
@@ -26,17 +30,43 @@ public sealed partial class MainWindow : Window, IShell
     public MainWindow()
     {
         Title = "AIFRS";
+        Theme.Use(Application.Current.RequestedTheme == ApplicationTheme.Dark);
+        _root.ActualThemeChanged += (root, _) => Theme.Use(root.ActualTheme == ElementTheme.Dark);
+        // Mica behind the title bar and the menu, where this Windows has it.
+        if (MicaController.IsSupported())
+        {
+            SystemBackdrop = new MicaBackdrop();
+        }
+        else
+        {
+            _root.Background = Theme.Page;
+        }
+
+        var icon = Path.Combine(AppContext.BaseDirectory, "aifrs.ico");
+        AppWindow.SetIcon(icon);
+        var name = Ui.Muted("AIFRS");
+        name.VerticalAlignment = VerticalAlignment.Center;
+        var titleBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Height = 32, Padding = new Thickness(16, 0, 0, 0) };
+        titleBar.Children.Add(new Image { Width = 16, Height = 16, Source = new BitmapImage(new Uri(icon)) });
+        titleBar.Children.Add(name);
+        ExtendsContentIntoTitleBar = true;
+        AppWindow.TitleBar.PreferredTheme = TitleBarTheme.UseDefaultAppMode;
+        SetTitleBar(titleBar);
+
+        _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _root.RowDefinitions.Add(new RowDefinition());
         _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _root.Children.Add(titleBar);
+        Grid.SetRow(_message, 1);
         _root.Children.Add(_message);
-        Grid.SetRow(_body, 1);
+        Grid.SetRow(_body, 2);
         _root.Children.Add(_body);
 
         // Under every screen, whatever it shows.
         var footer = Ui.Column(2, Ui.Text(Legal.ShortNotice).Id("ShortNotice"), _status);
         footer.Padding = new Thickness(16, 8, 16, 10);
-        Grid.SetRow(footer, 2);
+        Grid.SetRow(footer, 3);
         _root.Children.Add(footer);
         Content = _root;
 

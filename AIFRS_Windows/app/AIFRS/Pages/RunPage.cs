@@ -9,7 +9,7 @@ internal sealed partial class RunPage : UserControl
     private readonly IShell _shell;
     private readonly string _id;
     private readonly CancellationTokenSource _left = new();
-    private readonly List<(TextBlock State, ProgressRing Ring)> _cards = [];
+    private readonly List<(TextBlock State, ProgressRing Ring, FontIcon Mark)> _cards = [];
     private readonly StackPanel _end = Ui.Column(8);
 
     public RunPage(IShell shell, string id)
@@ -21,10 +21,15 @@ internal sealed partial class RunPage : UserControl
         {
             var state = Ui.Text("Waiting").Id("State-" + agent.Step);
             var ring = new ProgressRing { IsActive = false, Width = 24, Height = 24 };
-            _cards.Add((state, ring));
+            // Always the same size, so the names line up whatever the state.
+            var mark = new FontIcon { FontSize = 20, Width = 24 };
+            var both = new Grid { Width = 24, Height = 24 };
+            both.Children.Add(mark);
+            both.Children.Add(ring);
+            _cards.Add((state, ring, mark));
             cards.Children.Add(Ui.Card(Ui.Column(
                 4,
-                Ui.Row(12, ring, Ui.Heading($"{agent.Name} · {agent.Role}", 16)),
+                Ui.Row(12, both, Ui.Heading($"{agent.Name} · {agent.Role}", 16)),
                 Ui.Muted(agent.Description),
                 state)));
         }
@@ -41,6 +46,15 @@ internal sealed partial class RunPage : UserControl
         for (var i = 0; i < _cards.Count; i++)
         {
             _cards[i].Ring.IsActive = states[i] == StepState.Active;
+            var mark = _cards[i].Mark;
+            mark.Visibility = states[i] == StepState.Active ? Visibility.Collapsed : Visibility.Visible;
+            // A ring while waiting, a tick when done, a cross where it stopped.
+            (mark.Glyph, mark.Foreground) = states[i] switch
+            {
+                StepState.Done => ("\uE73E", Theme.Gain),
+                StepState.Error => ("\uEA39", Theme.Loss),
+                _ => ("\uEA3A", Theme.Muted),
+            };
             _cards[i].State.Text = states[i] switch
             {
                 StepState.Active => "Working",
@@ -66,15 +80,16 @@ internal sealed partial class RunPage : UserControl
                 }
                 else if (progress.SessionStatus == "failed")
                 {
-                    _end.Children.Clear();
-                    _end.Children.Add(Ui.Text(progress.ErrorMessage ?? "The analysis could not be completed.").Id("RunError"));
-                    _end.Children.Add(Ui.Button("Adjust your profile and try again", "TryAgain", () => _shell.Go(new ProfilePage(_shell))));
+                    var why = progress.ErrorMessage ?? "The analysis could not be completed.";
+                    Stopped(
+                        why, Failures.NextStep(why),
+                        Ui.Button("Adjust your profile and try again", "TryAgain", () => _shell.Go(new ProfilePage(_shell)), accent: true));
                 }
                 else if (progress.SessionStatus == Follower.Lost)
                 {
-                    _end.Children.Clear();
-                    _end.Children.Add(Ui.Text(progress.ErrorMessage!));
-                    _end.Children.Add(Ui.Button("Check again", "CheckAgain", () => _shell.Go(new RunPage(_shell, _id))));
+                    Stopped(
+                        progress.ErrorMessage!, "The run may still finish.",
+                        Ui.Button("Check again", "CheckAgain", () => _shell.Go(new RunPage(_shell, _id)), accent: true));
                 }
             }
         }
@@ -82,5 +97,16 @@ internal sealed partial class RunPage : UserControl
         {
             // The person went to another screen; the run carries on.
         }
+    }
+
+    /// <summary>Why the run stopped and what to do, where it cannot be missed.</summary>
+    private void Stopped(string why, string next, Button action)
+    {
+        var title = Ui.Row(
+            8, new FontIcon { Glyph = "\uEA39", Foreground = Theme.Loss, FontSize = 18 }, Ui.Heading("The analysis stopped", 16));
+        var card = Ui.Card(Ui.Column(8, title, Ui.Text(why).Id("RunError"), Ui.Text(next).Id("RunNext"), action));
+        card.BorderBrush = Theme.Loss;
+        _end.Children.Clear();
+        _end.Children.Add(card);
     }
 }

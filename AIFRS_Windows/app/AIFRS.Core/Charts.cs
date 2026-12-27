@@ -109,6 +109,36 @@ public static class Charts
     }
 
     /// <summary>Volatility across, one-year return up, a larger dot for a higher Sharpe ratio.</summary>
+    /// <summary>Where each dot's number goes, as the top left of a square of that size: beside its dot,
+    /// and clear of the other numbers and dots where there is room.</summary>
+    public static IReadOnlyList<Point> Numbers(IReadOnlyList<Dot> dots, double width, double height, double size = 16)
+    {
+        var placed = new List<Point>();
+        foreach (var dot in dots)
+        {
+            var near = new List<Point>();
+            for (var ring = 0; ring < 4; ring++)
+            {
+                var away = dot.Radius + 1 + (ring * size);
+                near.Add(new(dot.X + away, dot.Y - (size / 2)));
+                near.Add(new(dot.X - away - size, dot.Y - (size / 2)));
+                near.Add(new(dot.X - (size / 2), dot.Y - away - size));
+                near.Add(new(dot.X - (size / 2), dot.Y + away));
+            }
+
+            bool Free(Point at) =>
+                at.X >= 0 && at.Y >= 0 && at.X + size <= width && at.Y + size <= height
+                && placed.All(p => Math.Abs(p.X - at.X) >= size || Math.Abs(p.Y - at.Y) >= size)
+                && dots.All(d => d.X + d.Radius <= at.X || d.X - d.Radius >= at.X + size
+                    || d.Y + d.Radius <= at.Y || d.Y - d.Radius >= at.Y + size);
+
+            var found = near.FindIndex(Free);
+            placed.Add(found >= 0 ? near[found] : near[0]);
+        }
+
+        return placed;
+    }
+
     public static ScatterLayout Scatter(IReadOnlyList<AssetMetrics> assets, double width, double height)
     {
         if (assets.Count == 0)
