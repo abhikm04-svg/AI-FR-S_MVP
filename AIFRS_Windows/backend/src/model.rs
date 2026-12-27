@@ -201,6 +201,49 @@ pub struct PortfolioPosition {
     pub sip_inr: Option<f64>,
 }
 
+/// What an equity fund's published portfolio says about it, or why it does not.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OverlapFund {
+    pub name: String,
+    pub as_of: Option<jiff::civil::Date>,
+    /// The holdings are more than two month-ends old.
+    pub old: bool,
+    pub unknown_because: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SharedStock {
+    pub name: String,
+    pub smaller_pct: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OverlapPair {
+    pub first: String,
+    pub second: String,
+    /// Absent when either fund's holdings are unknown: never taken as none.
+    pub overlap_pct: Option<f64>,
+    pub largest_shared: Vec<SharedStock>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LargeStock {
+    pub name: String,
+    pub portfolio_pct: f64,
+    pub through_funds_pct: f64,
+    pub held_directly_pct: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Overlap {
+    pub funds: Vec<OverlapFund>,
+    pub pairs: Vec<OverlapPair>,
+    pub largest_stocks: Vec<LargeStock>,
+    /// The share of the portfolio in equity funds whose holdings are unknown.
+    pub unknown_pct: f64,
+    pub notes: Vec<String>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PortfolioStats {
     pub total_return_pct: f64,

@@ -4,6 +4,7 @@ use crate::analysis::goals::resolve_goal;
 use crate::analysis::scoring::{is_investable_fund, no_match_message};
 use crate::backtest::portfolio::Prices;
 use crate::db::Db;
+use crate::holdings::Holdings;
 use crate::llm::Provider;
 use crate::market::{FUNDS, Market, STOCKS};
 use crate::model::{AssetMetrics, AssetRef, UserPrefs};
@@ -32,6 +33,7 @@ pub struct Engine {
     pub db: Arc<Db>,
     pub market: Market,
     pub settings: Arc<Settings>,
+    holdings: Holdings,
     /// Price series by session, never stored.
     prices: Mutex<Vec<(String, Arc<Prices>)>>,
     /// How long one analysis may take, in milliseconds.
@@ -77,7 +79,9 @@ fn with_facts(mut m: AssetMetrics, facts: &BTreeMap<&str, String>) -> AssetMetri
 
 impl Engine {
     pub fn new(db: Arc<Db>, market: Market, settings: Arc<Settings>) -> Self {
+        let holdings = Holdings::new(db.clone(), market.endpoints.clone());
         Self {
+            holdings,
             db,
             market,
             settings,
@@ -191,6 +195,7 @@ impl Engine {
         state.portfolio = outcome.positions;
         state.backtest = Some(outcome.summary);
         state.what_if = Some(outcome.saved);
+        state.overlap = self.holdings.overlap(&state.portfolio, today).await;
         state.node_status = "reporting".into();
         self.db.save_state(session, &state)?;
 

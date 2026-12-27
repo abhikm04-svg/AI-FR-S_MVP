@@ -19,6 +19,10 @@ pub struct RunState {
     /// What "what if?" is answered from; absent in analyses made before it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub what_if: Option<crate::pipeline::whatif::Saved>,
+    /// What the portfolio's equity funds hold in common; absent in analyses
+    /// made before it and in ones without an equity fund.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overlap: Option<crate::model::Overlap>,
     /// Who wrote the report: the provider and model, or empty for the built-in one.
     pub report_source: String,
 }

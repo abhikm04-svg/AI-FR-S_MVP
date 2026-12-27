@@ -86,7 +86,7 @@ const INDEX: [(&str, &str); 4] = [
 ];
 
 /// Schemes AMFI lists: code, name, plan, category.
-pub const SCHEMES: [(&str, &str, &str, &str); 4] = [
+pub const SCHEMES: [(&str, &str, &str, &str); 6] = [
     (
         "120716",
         "UTI Nifty 50 Index Fund",
@@ -109,6 +109,18 @@ pub const SCHEMES: [(&str, &str, &str, &str); 4] = [
         "300001",
         "Beta Flexi Cap Fund",
         "Regular Plan",
+        "Equity Scheme - Flexi Cap Fund",
+    ),
+    (
+        "200003",
+        "Parag Parikh Flexi Cap Fund",
+        "Direct Plan",
+        "Equity Scheme - Flexi Cap Fund",
+    ),
+    (
+        "200004",
+        "Tata Flexi Cap Fund",
+        "Direct Plan",
         "Equity Scheme - Flexi Cap Fund",
     ),
 ];
@@ -144,6 +156,68 @@ pub fn last_day() -> Date {
     weekdays(today_utc(), 1)[0]
 }
 
+#[path = "../support/workbook.rs"]
+mod workbook;
+
+/// The month-end the invented fund-house files are for.
+pub fn month_end() -> Date {
+    today_utc().first_of_month().yesterday().unwrap()
+}
+
+/// The two fund houses' pages and files.
+fn fund_house(path: &str) -> Option<Response> {
+    let day = month_end();
+    let month = day.strftime("%B").to_string();
+    let written = format!("{month} {}, {}", day.day(), day.year());
+    if path == "/ppfas/downloads/portfolio-disclosure/" {
+        // The address can sit on the line after `href`.
+        return Some(text(format!(
+            "<a href=\n  \"/downloads/portfolio-disclosure/{y}/PPFCF_PPFAS_Monthly_Portfolio_Report_{month}_{d}_{y}.xlsx?1\">File</a>",
+            y = day.year(),
+            d = day.day(),
+        )));
+    }
+    if path.starts_with("/ppfas/downloads/") {
+        let holdings = [
+            ("Infosys Limited", "INE000TEST01", "0.08"),
+            ("Reliance", "INE002A01018", "0.06"),
+            ("Tata Consultancy", "INE467B01029", "0.05"),
+            ("A Foreign Company", "US0000000001", "0.10"),
+            ("A Debenture", "INE555A07019", "0.02"),
+        ];
+        let file = workbook::ppfas("Parag Parikh Flexi Cap Fund", &written, &holdings);
+        return Some(file.into_response());
+    }
+    if path == "/tata/schemes-related/portfolio" {
+        let link = |title: &str| {
+            format!(
+                "\\\"field_media_document\\\":\\\"https:\\/\\/www.tatamutualfund.com\\/system\\/files\\/x\\/{title}%20as%20on%20{}%20{month}%20{}.xlsx\\\"",
+                day.day(),
+                day.year()
+            )
+        };
+        return Some(text(format!(
+            "<script>self.__next_f.push([1,\"{},{}\"])</script>",
+            link("Weekly%20Portfolio"),
+            link("Monthly%20Portfolio")
+        )));
+    }
+    if path.starts_with("/tata/system/files/") {
+        let holdings: [(&str, &str, &str); 4] = [
+            ("INFOSYS LTD", "INE000TEST01", "5"),
+            ("TCS", "INE467B01029", "9"),
+            ("M&M", "INE101A01026", "7"),
+            ("RELIANCE", "INE002A01018", "4"),
+        ];
+        let file = workbook::tata(
+            &day.strftime("%d-%m-%y").to_string(),
+            &[("TFCF", "Tata Flexi Cap Fund", &holdings)],
+        );
+        return Some(file.into_response());
+    }
+    None
+}
+
 fn text(body: String) -> Response {
     body.into_response()
 }
@@ -176,6 +250,9 @@ async fn answer(State(fake): State<Arc<Fake>>, request: Request) -> Response {
     let failing = fake.failing.lock().unwrap().clone();
     if let Some((_, status)) = failing.iter().find(|(p, _)| path.starts_with(p)) {
         return StatusCode::from_u16(*status).unwrap().into_response();
+    }
+    if let Some(response) = fund_house(&path) {
+        return response;
     }
     let last = path.rsplit('/').next().unwrap_or_default();
     if let Some(rest) = path.strip_prefix("/llm/") {

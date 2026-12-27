@@ -248,6 +248,48 @@ monthly portfolio files itself; you do not want to open them by hand, and the fe
 starts after phase 7, and no downloader is built and no fund-house site contacted until the terms are
 confirmed. A fund house whose terms bar automated download is left out and its funds show as unknown.
 
+#### Phase 6, step 2: overlap from PPFAS and Tata files (story ids 6.1 to 6.3)
+
+- **6.1** How much two funds hold in common: each pair of equity funds in the portfolio shows its overlap
+  percentage, its largest shared stocks and the date of the holdings.
+- **6.2** My largest stocks across all funds: shares held directly and through funds are added together.
+- **6.3** I am told when holdings are missing or old: such a fund is named as unknown, never 0% overlap.
+
+- [x] 6.e Download and store holdings, with dates, pacing and failure handling
+- [x] 6.f Match the same company across sources by its ISIN
+- [x] 6.g Overlap is the sum of the smaller weight of each shared stock
+- [x] 6.h Overlap table and largest-stocks list in the results and the copied or saved report
+- [x] 6.i Tests: identical (100%), nothing shared (0%), hand-worked partial, missing and old data
+- [ ] 6.j Overlap shown in the installed app (ticked once Windows CI passes it)
+
+**Who may be contacted.** Terms read on 27 December 2026 on the sites by the coordinating session; this
+session could not reach them and did not read them itself.
+
+| House | Terms | Files |
+|---|---|---|
+| PPFAS ([terms](https://amc.ppfas.com/other-links/disclaimer.php)) | Permit downloading for personal, non-commercial use | [One `.xlsx` per scheme and month](https://amc.ppfas.com/downloads/portfolio-disclosure/); share of net assets as a fraction |
+| Tata ([terms](https://www.tatamutualfund.com/terms-use)) | Permit downloading for personal, non-commercial use | [One `.xlsx` for all schemes](https://www.tatamutualfund.com/schemes-related/portfolio); per cent |
+
+Not contacted, their funds show as unknown: Aditya Birla (bars robots and downloading), Mirae and DSP
+(restrict copying), HDFC and Kotak (refuse automated visits), SBI (terms silent; robots.txt disallows the
+files), UTI and Nippon (terms silent), ICICI and Axis (terms not found) and every house not checked. AMFI's
+site is not asked for holdings. Whether other houses' files may be opened by hand in the app is **your
+decision**; the reader works on a file's bytes, and no screen to open one is built.
+
+How it asks: only when a portfolio holds an equity fund of one of the two; as `AIFRS`, with no cookies;
+redirects stay on the same site; a file is fetched once; a page is looked at only while the last month-end's
+files are missing, at most every 3 days, and not for 30 days after a refusal. The requests tell a fund house
+that someone uses the app, not what they hold.
+
+A fund is matched to a scheme by its name only, exactly, without plan and option; a renamed scheme shows as
+unknown. Only company shares count (Indian and foreign ISINs; not bonds, fund units, REITs or InvITs). A
+scheme whose shares come to under 20% is treated as not read. Old means a month-end over 75 days ago. Not
+done: overlap for an imported statement portfolio.
+
+**6.c is still open:** the reader has only been run on invented files. The coordinating session will run
+`cargo run --example read_holdings -- <ppfas|tata> <file.xlsx>` (in `backend/`) on the two real November
+files and compare the largest holdings with a factsheet, before any release.
+
 ### Phase 7: import your own portfolio from a CAS statement
 
 - [x] 7.a Layouts studied
@@ -362,7 +404,7 @@ per installation), kept for parity: another id's session reads as 404.
 | `POST /api/sessions` | Body and validation as the Python `CreateSessionRequest`, plus optional `monthly_sip` (to 1e9), `step_up_pct` (0 to 50), `inflation_pct` (0 to 20) and `target_in_todays_money`; 422 on bad input |
 | `POST /api/sessions/{id}/run` | 202; 404, 409 (already started), 429 (2 running), 503 (4 running) |
 | `GET /api/sessions` | Newest first |
-| `GET /api/sessions/{id}` | As the Python detail response |
+| `GET /api/sessions/{id}` | As the Python detail response, plus `overlap` when the portfolio has an equity fund |
 | `GET /api/sessions/{id}/price-history` | Weekly, rebased to 100; 502 if the source fails |
 | `GET`, `POST /api/plans` | Saved plans and whether reminders are on; save a finished analysis as one |
 | `GET`, `DELETE /api/plans/{id}` | Standing, monthly range and entries |
@@ -457,6 +499,8 @@ excerpts (26 Dec 2026), not full reading; the sites are blocked in the developme
 | AMFI | Not found | Unknown |
 | mfapi.in | Not found; its limit of 300 requests a minute is observed (the app paces at 270) | Unknown: a free third-party service with no stated guarantee |
 
+The two fund houses whose portfolio files are downloaded for fund overlap are under phase 6 above.
+
 Whether to publish an app that reads Yahoo and NSE this way is the user's decision (see below). The
 Python app in this repository uses the same sources through `yfinance` and `nselib`.
 
@@ -524,8 +568,8 @@ The live probe of the data sources now gates like every other job.
 
 - **Try your own statement** in the installed app (phase 7). Only invented statements have been read. Do not
   put a real statement in the repository, a pull request or a chat.
-- **Fund overlap (phase 6):** you chose automatic download. The terms are to be confirmed (the coordinating
-  session is asking for access to AMFI's site) before anything is built.
+- **Fund overlap (phase 6):** only PPFAS's and Tata's terms permit the download. Decide whether files of
+  other fund houses may be opened by hand in the app, or whether their funds stay unknown.
 - Optional: open the gazette notification of 25 March 2026 and confirm the 4% inflation target; it was read
   only through search results (see phase 2).
 

@@ -7,6 +7,7 @@ pub mod cas;
 pub mod connect;
 pub mod db;
 pub mod engine;
+pub mod holdings;
 pub mod ingest;
 pub mod limits;
 pub mod llm;

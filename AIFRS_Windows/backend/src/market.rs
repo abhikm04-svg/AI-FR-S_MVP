@@ -26,6 +26,7 @@ pub const GOLD: &str = "Gold/Commodities";
 
 pub struct Market {
     db: Arc<Db>,
+    pub endpoints: Endpoints,
     nse: Nse,
     yahoo: Arc<Yahoo>,
 }
@@ -50,6 +51,7 @@ impl Market {
     pub fn new(db: Arc<Db>, endpoints: Endpoints) -> Self {
         Self {
             db,
+            endpoints: endpoints.clone(),
             nse: Nse::new(endpoints.clone()),
             yahoo: Arc::new(Yahoo::new(endpoints)),
         }

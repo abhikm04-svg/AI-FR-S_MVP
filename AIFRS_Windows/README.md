@@ -43,6 +43,12 @@ address, bank and folio details are not kept, and neither is the PDF or its pass
 read before it is used, and can delete it at any time. The layouts have been tested with invented
 statements only, so check the figures against your own.
 
+## Fund overlap
+
+A finished analysis shows how much its equity funds hold in common and the largest companies across funds
+and shares. Holdings come from the monthly files of PPFAS and Tata mutual funds, the two houses checked whose
+terms permit downloading them for personal use; other funds are shown as unknown.
+
 ## Where the data comes from
 
 Your PC fetches prices directly from Yahoo Finance, NSE, AMFI and mfapi.in; nothing is redistributed by

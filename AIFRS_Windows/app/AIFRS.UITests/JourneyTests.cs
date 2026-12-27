@@ -101,6 +101,11 @@ public class JourneyTests
         Assert.Contains(Flat(Legal.Disclaimer), report, StringComparison.Ordinal);
         Assert.Contains("Illustrative portfolio", report, StringComparison.Ordinal);
         Assert.Contains("Highest-scoring in this screen", report, StringComparison.Ordinal);
+        // One fund's house publishes its file to be downloaded; the other's is unknown.
+        Assert.Contains("Fund overlap", report, StringComparison.Ordinal);
+        Assert.Contains("As on ", report, StringComparison.Ordinal);
+        Assert.Contains("This fund house's files are not downloaded by the app.", report, StringComparison.Ordinal);
+        Assert.Contains("INFOSYS LTD", report, StringComparison.Ordinal);
         CopyHasTheDisclaimer(app);
 
         // A key of the person's own: a warning about charges comes first.
