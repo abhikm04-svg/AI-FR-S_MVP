@@ -211,7 +211,7 @@ month's growth is still counted in full. A goal date passed with no entry since 
 
 - [x] 6.a Possible sources listed
 - [ ] 6.b Terms, coverage, format, frequency and failures recorded for each: **only in part**, see below
-- [x] 6.c A sample checked against a factsheet: done for PPFAS in step 2, see "6.c, real files" below
+- [x] 6.c A sample checked against a factsheet: done in step 2, see "6.c, real files" below
 - [x] 6.d Options recorded; stopped for your decision
 
 Read on 27 December 2026 as **search results only**. The network of the build sessions refuses AMFI's, the
@@ -287,11 +287,22 @@ scheme whose shares come to under 20% is treated as not read. Old means a month-
 done: overlap for an imported statement portfolio.
 
 **6.c, real files** (run by the coordinating session on the November 2026 files with
-`cargo run --example read_holdings -- <ppfas|tata> <file.xlsx>`, last on af1a153): PPFAS's Flexi Cap ten
-largest match the published factsheet in name and percentage, 10 of 10, and its total matches the file's.
-Tata's workbook reads 66 schemes, all dated 30 November, 63 adding up to the sum of the file's rows and three
-differing only by hedging rows that are left out; it was checked **against its own totals, not a factsheet**.
-The first Tata run had found two faults, since fixed.
+`cargo run --example read_holdings -- <ppfas|tata> <file.xlsx>`, at af1a153):
+
+- **PPFAS**: Flexi Cap's ten largest match the published factsheet in name and percentage, 10 of 10. The ELSS
+  and Large Cap files read 97.53% and 99.96% and were not compared with a factsheet.
+- **Tata**: 66 schemes, all dated 30 November; 63 add up to the sum of the file's rows and three differ only
+  by hedging rows that are left out. The ten largest of Flexi Cap, Small Cap, Large Cap, Value, Digital India,
+  ELSS and Mid Cap match the November factsheet, 70 of 70 (one company is abbreviated there, and one tie for
+  tenth place is broken the other way).
+
+The first Tata run had found two faults, since fixed. Not covered: the app itself has not visited either site;
+its link finders were run on saved copies of both pages.
+
+**Automated visits** (read the same day): neither house's terms mention robots, scraping or automated access;
+both permit downloading for non-commercial or personal use only and forbid distributing or modifying.
+Tata's robots.txt allows everything; PPFAS's disallows some folders and PDF files, none of which the app asks
+for.
 
 ### Phase 7: import your own portfolio from a CAS statement
 
