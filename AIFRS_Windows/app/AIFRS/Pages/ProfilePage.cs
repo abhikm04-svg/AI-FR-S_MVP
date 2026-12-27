@@ -275,7 +275,7 @@ internal sealed partial class ProfilePage : UserControl
 
     private TextBox Input(string header, string id, string value, Action<string> set)
     {
-        var box = new TextBox { Header = header, Text = value, Width = 260 }.Id(id);
+        var box = new TextBox { Header = header, Text = value, Width = 260, HorizontalAlignment = HorizontalAlignment.Left }.Id(id);
         box.TextChanged += (_, _) => Change(() => set(box.Text));
         _typed.Add(() => set(box.Text));
         return box;

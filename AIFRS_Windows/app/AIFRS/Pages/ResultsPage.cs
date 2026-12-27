@@ -67,7 +67,7 @@ internal sealed partial class ResultsPage : UserControl
         column.Children.Insert(column.Children.Count - 2, sliders);
         if (session.Backtest?.GoalOutcome is { ProbabilityOfTarget: not null, TargetInr: not null })
         {
-            var name = new TextBox { Header = "Name for this plan", Text = session.Goal, MaxLength = 80, Width = 320 }.Id("PlanName");
+            var name = new TextBox { Header = "Name for this plan", Text = session.Goal, MaxLength = 80, Width = 320, HorizontalAlignment = HorizontalAlignment.Left }.Id("PlanName");
             var save = Ui.Button("Save as a plan", "SavePlan", () => _shell.Do(async () =>
             {
                 var plan = await _shell.Api.SavePlan(_id, name.Text);

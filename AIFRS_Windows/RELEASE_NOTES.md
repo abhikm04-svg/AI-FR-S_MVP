@@ -15,6 +15,10 @@ illustrative portfolio, backtests it and writes a report. It runs on your own PC
 - The app says when a risk step changes nothing, and when a target needs no growth.
 - A few figures and lists that read oddly are fixed.
 
+## Updating from 0.1.0
+
+Close AIFRS, then run the new `setup.exe`. There is no need to uninstall first.
+
 ## Install
 
 64-bit Windows 10 (1809 or later) or Windows 11. No administrator rights are needed.
@@ -53,7 +57,7 @@ Built and tested from commit {commit}.
 - Fund overlap does not cover ETFs or an imported portfolio.
 - Some fund house links go to a home page, and not every link has been opened.
 - Interest rates come with the app; only inflation updates by itself.
-- Nobody has checked the screen layouts by eye.
+- Screens were checked from automated screenshots on a Windows test machine, at 100% display scaling only.
 
 ## Where the data comes from
 

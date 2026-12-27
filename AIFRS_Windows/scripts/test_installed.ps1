@@ -15,6 +15,7 @@ if (-not (Test-Path (Join-Path $installed 'AIFRS.exe'))) { throw 'AIFRS.exe was 
 Set-DisplayResolution -Width 1920 -Height 1080 -Force
 
 $env:AIFRS_APP = Join-Path $installed 'AIFRS.exe'
+$env:AIFRS_SETUP = Join-Path $root 'dist\setup.exe'
 $env:AIFRS_SCREENSHOTS = $results
 $env:AIFRS_FAKES_EXE = Join-Path $root 'backend\target\release\examples\fakes.exe'
 try {

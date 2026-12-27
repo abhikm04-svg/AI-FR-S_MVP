@@ -91,8 +91,8 @@ public partial class JourneyTests
         {
             var id = button.Properties.AutomationId.ValueOrDefault;
             var box = button.BoundingRectangle;
-            // The expander's heading stretches; a button scrolled out of sight has no size.
-            if (string.IsNullOrEmpty(id) || id.StartsWith("Expander", StringComparison.Ordinal) || box.Width <= 0 || box.Height <= 0)
+            // An expander's heading stretches with the page; a button scrolled out of sight has no size.
+            if (string.IsNullOrEmpty(id) || button.Patterns.ExpandCollapse.IsSupported || box.Width <= 0 || box.Height <= 0)
             {
                 continue;
             }
@@ -105,6 +105,28 @@ public partial class JourneyTests
             else if (widest.TryGetValue(key, out var whole) && box.Width < whole - 2)
             {
                 found.Add($"{where}: button {id} is {box.Width} wide, {whole} when maximised");
+            }
+        }
+    }
+
+    /// <summary>A box with nothing to its left on its line starts at the page's left, not adrift in the
+    /// middle of it.</summary>
+    private static void AtTheLeft(AutomationElement page, List<string> found)
+    {
+        var all = page.FindAllDescendants()
+            .Where(e => Controls.Contains(e.Properties.ControlType.ValueOrDefault))
+            .Select(e => (Element: e, Box: e.BoundingRectangle))
+            .Where(e => e.Box.Width > 0 && e.Box.Height > 0)
+            .ToList();
+        var view = page.BoundingRectangle;
+        foreach (var (element, box) in all)
+        {
+            var type = element.Properties.ControlType.ValueOrDefault;
+            if (type is ControlType.Edit or ControlType.ComboBox or ControlType.Slider
+                && box.Left > view.Left + 96
+                && !all.Any(o => o.Box.Right <= box.Left && o.Box.Top < box.Bottom && o.Box.Bottom > box.Top))
+            {
+                found.Add($"{type} {element.Properties.AutomationId.ValueOrDefault} stands alone at {box.Left}, the page starts at {view.Left}");
             }
         }
     }
@@ -123,6 +145,7 @@ public partial class JourneyTests
             if (page is not null)
             {
                 PastTheMargin(page, page.BoundingRectangle, here);
+                AtTheLeft(page, here);
             }
             found.AddRange(here.Select(h => $"{where}: {h}"));
             if (widest is not null)
@@ -208,9 +231,10 @@ public partial class JourneyTests
         Maximise(app);
         InstalledApp.Shot(app, "progress-maximised");
         Fits(app, "progress, maximised while open", found);
-        var view = Page(app)?.BoundingRectangle ?? app.Window.BoundingRectangle;
+        // The page is too short to scroll, so its left edge is where the menu ends.
+        var menu = app.Find("Nav-history").BoundingRectangle;
         var error = app.Find("RunError").BoundingRectangle;
-        Assert.True(error.Left < view.Left + 64, $"the page starts at the left: {error} in {view}");
+        Assert.True(error.Left < menu.Right + 64, $"the page starts at the left: {error}, the menu ends at {menu.Right}");
         app.Window.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Normal);
         Thread.Sleep(800);
         Fits(app, "progress, restored while open", found);

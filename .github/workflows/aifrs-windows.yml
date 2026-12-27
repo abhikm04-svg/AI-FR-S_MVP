@@ -119,8 +119,18 @@ jobs:
           }
       - run: ./scripts/build_windows.ps1
         working-directory: AIFRS_Windows
+      # The upgrade test installs the new setup.exe over the last release.
+      - name: Fetch the last release
+        run: |
+          gh release download aifrs-v0.1.0 --repo $env:GITHUB_REPOSITORY --pattern setup.exe --dir $env:RUNNER_TEMP\last-release
+          $hash = (Get-FileHash $env:RUNNER_TEMP\last-release\setup.exe -Algorithm SHA256).Hash
+          if ($hash -ne '6fb5f3f566dd0cdd806a99936e0f0859182d553b8430f1f0bfe13ed5b0abd6ce') { throw "unexpected file: $hash" }
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: ./scripts/test_installed.ps1
         working-directory: AIFRS_Windows
+        env:
+          AIFRS_OLD_SETUP: ${{ runner.temp }}\last-release\setup.exe
       - uses: actions/upload-artifact@v4
         if: always()
         with:
