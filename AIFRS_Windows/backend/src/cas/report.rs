@@ -14,6 +14,7 @@ use crate::backtest::tax::{self, Kind};
 use crate::market::{FUNDS, GOLD, STOCKS};
 use crate::model::{GoalOutcome, Mix, PortfolioStats, UserPrefs, YearReturn};
 use crate::num;
+use crate::rates;
 use crate::series::{Series, add_days};
 use jiff::civil::Date;
 use serde::Serialize;
@@ -40,6 +41,9 @@ pub struct Inputs<'a> {
     pub prices: &'a BTreeMap<String, Priced>,
     pub benchmarks: &'a Benchmarks,
     pub today: Date,
+    /// The 10-year bond yield debt's assumed return starts from; `None` for the
+    /// fixed assumption.
+    pub ten_year_pct: Option<f64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -371,7 +375,9 @@ pub fn goal(inputs: &Inputs, chosen: &[String], prefs: &UserPrefs) -> Result<Goa
     let long_run_pct: f64 = used
         .iter()
         .zip(&built.weights)
-        .map(|((i, _), (_, weight))| weight * goals::long_run_return_pct(all[*i].asset_class))
+        .map(|((i, _), (_, weight))| {
+            weight * rates::expected_pct(all[*i].asset_class, inputs.ten_year_pct, years)
+        })
         .sum();
     let after_tax = prefs.tax.map(|choice| {
         let series: Vec<&Series> = built.weights.iter().map(|(t, _)| &prices[t]).collect();

@@ -322,6 +322,8 @@ impl Engine {
             assessment,
             portfolio: &state.portfolio,
             backtest,
+            rates: state.rates.as_ref(),
+            after_inflation: state.after_inflation.as_ref(),
             date: today,
         };
         let plain = |notice: &str| Ok((report::plain(&facts, notice), String::new()));

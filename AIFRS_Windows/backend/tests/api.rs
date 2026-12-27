@@ -1620,3 +1620,16 @@ async fn an_analysis_keeps_its_rates_and_shows_returns_after_inflation() {
     let again = w.get(&format!("/api/sessions/{id}")).await;
     assert_eq!(again["rates"], detail["rates"]);
 }
+
+#[tokio::test]
+async fn an_analysis_without_a_connection_uses_the_rates_it_has() {
+    let w = world().await;
+    w.ingest().await;
+    // Every outside service is now out of reach.
+    w.fake.fail("/", 503);
+    let mut wanted = request();
+    wanted["instruments"] = json!(["Mutual Funds/ETFs"]);
+    let detail = w.analyse(wanted).await;
+    assert_eq!(detail["status"], "completed", "{detail}");
+    assert_eq!(detail["rates"]["rates"].as_array().unwrap().len(), 4);
+}

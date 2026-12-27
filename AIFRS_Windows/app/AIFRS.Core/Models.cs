@@ -245,6 +245,12 @@ public sealed record SessionDetail
     public List<Position> Portfolio { get; init; } = [];
     public Backtest? Backtest { get; init; }
     public Overlap? Overlap { get; init; }
+
+    public RatesUsed? Rates { get; init; }
+
+    public AfterInflation? AfterInflation { get; init; }
+
+    public Scenarios? Scenarios { get; init; }
     public string ReportSource { get; init; } = "";
 }
 
@@ -290,3 +296,25 @@ public static class Json
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 }
+
+/// <summary>One official figure with its date and where it is from.</summary>
+public sealed record Rate(
+    string Kind, string Label, double ValuePct, string AsOf, string Source, bool Typed, bool Old, bool NotUpdated = false);
+
+/// <summary>The rates an analysis was made with.</summary>
+public sealed record RatesUsed(IReadOnlyList<Rate> Rates);
+
+/// <summary>The rates as they stand, with what is suggested for a goal of so many years.</summary>
+public sealed record RatesNow(
+    IReadOnlyList<Rate> Rates, double TargetPct, string TargetUntil, double Years, double InflationPct,
+    double DebtReturnPct);
+
+public sealed record AfterInflation(double InflationPct, double PortfolioPct, double? BenchmarkPct);
+
+public sealed record Scenario(
+    string About, double ChangePoints, double? ProbabilityOfTarget, double? P50Inr, double? P50TodayInr);
+
+public sealed record Scenarios(IReadOnlyList<Scenario> List, IReadOnlyList<string> Notes);
+
+/// <summary>A newer value typed by the person; a null value goes back to the shipped one.</summary>
+public sealed record RateChange(string Kind, double? ValuePct, string? AsOf = null);
