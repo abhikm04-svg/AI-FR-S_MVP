@@ -23,6 +23,9 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync",
 jiff = { version = "0.2", features = ["serde"] }
 # Reads statement PDFs; its lopdf opens them, passwords included.
 lopdf = { version = "0.48", default-features = false }
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# Read the fund houses' monthly portfolio workbooks.
+quick-xml = "0.43"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_System_Threading"] }

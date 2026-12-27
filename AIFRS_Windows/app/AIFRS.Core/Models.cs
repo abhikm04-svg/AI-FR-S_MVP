@@ -192,6 +192,46 @@ public sealed record Backtest
     public Rebalancing? Rebalancing { get; init; }
 }
 
+/// <summary>What an equity fund's published portfolio says about it, or why it does not.</summary>
+public sealed record OverlapFund
+{
+    public string Name { get; init; } = "";
+    public string? AsOf { get; init; }
+    public bool Old { get; init; }
+    public string? UnknownBecause { get; init; }
+}
+
+public sealed record SharedStock
+{
+    public string Name { get; init; } = "";
+    public double SmallerPct { get; init; }
+}
+
+public sealed record OverlapPair
+{
+    public string First { get; init; } = "";
+    public string Second { get; init; } = "";
+    public double? OverlapPct { get; init; }
+    public List<SharedStock> LargestShared { get; init; } = [];
+}
+
+public sealed record LargeStock
+{
+    public string Name { get; init; } = "";
+    public double PortfolioPct { get; init; }
+    public double ThroughFundsPct { get; init; }
+    public double HeldDirectlyPct { get; init; }
+}
+
+public sealed record Overlap
+{
+    public List<OverlapFund> Funds { get; init; } = [];
+    public List<OverlapPair> Pairs { get; init; } = [];
+    public List<LargeStock> LargestStocks { get; init; } = [];
+    public double UnknownPct { get; init; }
+    public List<string> Notes { get; init; } = [];
+}
+
 public sealed record SessionDetail
 {
     public string Id { get; init; } = "";
@@ -204,6 +244,7 @@ public sealed record SessionDetail
     public GoalAssessment? GoalAssessment { get; init; }
     public List<Position> Portfolio { get; init; } = [];
     public Backtest? Backtest { get; init; }
+    public Overlap? Overlap { get; init; }
     public string ReportSource { get; init; } = "";
 }
 

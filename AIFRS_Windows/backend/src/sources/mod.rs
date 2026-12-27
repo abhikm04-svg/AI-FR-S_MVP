@@ -34,6 +34,9 @@ pub struct Endpoints {
     pub yahoo_query2: String,
     pub amfi: String,
     pub mfapi: String,
+    /// The two fund houses whose portfolio files may be downloaded.
+    pub ppfas: String,
+    pub tata: String,
 }
 
 /// The stand-in for every outside service named by `AIFRS_SOURCES`, used by
@@ -55,6 +58,8 @@ impl Endpoints {
             yahoo_query2: "https://query2.finance.yahoo.com".into(),
             amfi: "https://www.amfiindia.com".into(),
             mfapi: "https://api.mfapi.in".into(),
+            ppfas: "https://amc.ppfas.com".into(),
+            tata: "https://www.tatamutualfund.com".into(),
         }
     }
 
@@ -70,6 +75,8 @@ impl Endpoints {
             yahoo_query2: at("yahoo-query2"),
             amfi: at("amfi"),
             mfapi: at("mfapi"),
+            ppfas: at("ppfas"),
+            tata: at("tata"),
         }
     }
 }

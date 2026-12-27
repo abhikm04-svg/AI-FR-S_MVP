@@ -41,6 +41,11 @@ public static class Results
         }
 
         Portfolio(blocks, session.Portfolio);
+        if (session.Overlap is { } overlap)
+        {
+            OverlapBlocks(blocks, overlap);
+        }
+
         if (session.Backtest is { } backtest)
         {
             BacktestBlocks(blocks, backtest);
@@ -87,6 +92,11 @@ public static class Results
                     $"- {p.Name} ({p.Ticker}), {Format.AssetClass(p.AssetClass)}: {Format.Pct(p.WeightPct)}"
                     + (p.AmountInr is null ? "" : $", {Format.Inr(p.AmountInr)}")
                     + (p.SipInr is null ? "" : $", {Format.Inr(p.SipInr)} a month")));
+        }
+
+        if (session.Overlap is { } overlap)
+        {
+            body += OverlapText(overlap);
         }
 
         body += InflationText(session.Backtest?.GoalOutcome) + MonthlyText(session.Backtest?.GoalOutcome)
@@ -177,6 +187,86 @@ public static class Results
         }
 
         blocks.Add(new Table([.. columns.Select(c => c.Heading)], rows, help));
+    }
+
+    private const string OverlapMethod =
+        "For two funds: the sum, over every company's shares both hold, of the smaller of the two weights. "
+        + "From the month-end portfolios the fund houses publish.";
+
+    private static string Month(string? date) =>
+        DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)
+            ? day.ToString("d MMM yyyy", CultureInfo.InvariantCulture)
+            : "-";
+
+    private static string Holdings(OverlapFund fund) =>
+        fund.UnknownBecause is { } why ? $"Unknown. {why}"
+        : $"As on {Month(fund.AsOf)}" + (fund.Old ? " (out of date)" : "");
+
+    private static string Shared(OverlapPair pair) =>
+        pair.OverlapPct is null ? "-"
+        : pair.LargestShared.Count == 0 ? "None"
+        : string.Join(", ", pair.LargestShared.Select(s => $"{s.Name} {Format.Pct(s.SmallerPct)}"));
+
+    private static string OverlapOf(OverlapPair pair) =>
+        pair.OverlapPct is null ? "Unknown" : Format.Pct(pair.OverlapPct);
+
+    private static string UnknownHoldings(Overlap overlap) =>
+        $"Equity funds making up {Format.Pct(overlap.UnknownPct)} of the portfolio have unknown holdings "
+        + "and are left out of the figures below. Unknown does not mean no overlap.";
+
+    private const string LargestHeading = "Largest companies across funds and direct shares";
+
+    private static void OverlapBlocks(List<Block> blocks, Overlap overlap)
+    {
+        blocks.Add(new Section("Fund overlap", OverlapMethod));
+        blocks.Add(new Table(
+            ["Equity fund", "Holdings"],
+            [.. overlap.Funds.Select(f => (IReadOnlyList<string>)[f.Name, Holdings(f)])]));
+        if (overlap.UnknownPct > 0)
+        {
+            blocks.Add(new Warning(UnknownHoldings(overlap)));
+        }
+
+        if (overlap.Pairs.Count > 0)
+        {
+            blocks.Add(new Table(
+                ["First fund", "Second fund", "Overlap", "Largest shared"],
+                [.. overlap.Pairs.Select(p => (IReadOnlyList<string>)[p.First, p.Second, OverlapOf(p), Shared(p)])]));
+        }
+
+        if (overlap.LargestStocks.Count > 0)
+        {
+            blocks.Add(new Subheading(LargestHeading));
+            blocks.Add(new Table(
+                ["Company", "Of the portfolio", "Through funds", "Held directly"],
+                [.. overlap.LargestStocks.Select(s => (IReadOnlyList<string>)
+                    [s.Name, Format.Pct(s.PortfolioPct, 2), Format.Pct(s.ThroughFundsPct, 2), Format.Pct(s.HeldDirectlyPct, 2)])]));
+        }
+
+        blocks.AddRange(overlap.Notes.Select(n => new Note(n)));
+    }
+
+    private static string OverlapText(Overlap overlap)
+    {
+        var lines = new List<string> { "", "", "# **Fund overlap**", OverlapMethod };
+        lines.AddRange(overlap.Funds.Select(f => $"- {f.Name}: {Holdings(f)}"));
+        if (overlap.UnknownPct > 0)
+        {
+            lines.Add(UnknownHoldings(overlap));
+        }
+
+        lines.AddRange(overlap.Pairs.Select(p =>
+            $"- {p.First} and {p.Second}: overlap {OverlapOf(p)}"
+            + (p.LargestShared.Count > 0 ? $" ({Shared(p)})" : "")));
+        if (overlap.LargestStocks.Count > 0)
+        {
+            lines.Add(LargestHeading + ":");
+        }
+
+        lines.AddRange(overlap.LargestStocks.Select(s =>
+            $"- {s.Name}: {Format.Pct(s.PortfolioPct, 2)} of the portfolio"));
+        lines.AddRange(overlap.Notes);
+        return string.Join("\n", lines);
     }
 
     private static readonly (string Label, Func<PortfolioStats, string> Value)[] StatRows =

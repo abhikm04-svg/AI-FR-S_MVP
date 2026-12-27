@@ -65,10 +65,10 @@ async fn ingestion_stores_direct_growth_funds_once() {
     assert!(w.db.needs_ingestion(now()).unwrap());
 
     let first = w.ingestion().run(now()).await.unwrap();
-    assert_eq!((first.total, first.succeeded, first.failed), (3, 3, 0));
-    assert_eq!(first.new_rows, 3 * 1500);
+    assert_eq!((first.total, first.succeeded, first.failed), (5, 5, 0));
+    assert_eq!(first.new_rows, 5 * 1500);
     let schemes = w.db.active_schemes().unwrap();
-    assert_eq!(schemes.len(), 3);
+    assert_eq!(schemes.len(), 5);
     assert_eq!(
         schemes["200001"],
         "Alpha Liquid Fund - Direct Plan - Growth Option"
@@ -80,7 +80,7 @@ async fn ingestion_stores_direct_growth_funds_once() {
     let run = w.db.latest_run().unwrap().unwrap();
     assert_eq!(
         (run.status.as_str(), run.total, run.succeeded),
-        ("completed", 3, 3)
+        ("completed", 5, 5)
     );
     assert!(!w.db.needs_ingestion(now()).unwrap());
     assert!(
@@ -94,9 +94,9 @@ async fn a_scheme_that_cannot_be_fetched_is_counted_not_fatal() {
     let w = world().await;
     w.fake.fail("/mfapi/mf/200001", 429);
     let summary = w.ingestion().run(now()).await.unwrap();
-    assert_eq!((summary.succeeded, summary.failed), (2, 1));
+    assert_eq!((summary.succeeded, summary.failed), (4, 1));
     assert_eq!(w.fake.hits("/mfapi/mf/200001"), 3);
-    // One in three missing is not fresh data: try again after the pause.
+    // One in five missing is not fresh data: try again after the pause.
     assert!(
         !w.db
             .needs_ingestion(now() + SignedDuration::from_hours(5))
@@ -380,7 +380,7 @@ async fn a_start_without_a_network_does_not_hold_back_the_next_download() {
     w.ingestion().run(now()).await.unwrap_err();
     assert!(w.db.needs_ingestion(now()).unwrap());
     w.fake.heal();
-    assert_eq!(w.ingestion().run(now()).await.unwrap().succeeded, 3);
+    assert_eq!(w.ingestion().run(now()).await.unwrap().succeeded, 5);
 }
 
 /// Longer than any of the limits below, far shorter than a request's own.

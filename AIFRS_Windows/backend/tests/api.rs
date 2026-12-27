@@ -1135,7 +1135,7 @@ async fn a_saved_plan_is_checked_against_later_values() {
     let w = world().await;
     w.ingest().await;
     let mut wanted = request();
-    wanted["target_amount"] = json!(1_150_000);
+    wanted["target_amount"] = json!(1_165_000);
     wanted["monthly_sip"] = json!(5_000);
     let detail = w.analyse(wanted).await;
     let session = detail["id"].as_str().unwrap();
@@ -1531,4 +1531,25 @@ async fn the_ai_sees_only_allowed_figures_and_only_after_agreement() {
     for detail in personal_details() {
         assert!(!seen.contains(detail), "{detail} was kept or shown");
     }
+}
+
+#[tokio::test]
+async fn a_finished_analysis_shows_what_its_funds_hold_in_common() {
+    let w = world().await;
+    w.ingest().await;
+    let detail = w.analyse(request()).await;
+    let overlap = &detail["overlap"];
+    // Tata's file is read; the other fund's house is not asked, so its
+    // overlap is unknown and never 0.
+    assert_eq!(overlap["funds"].as_array().unwrap().len(), 2);
+    assert!(overlap["funds"][0]["unknown_because"].is_string());
+    assert_eq!(overlap["funds"][1]["unknown_because"], Value::Null);
+    assert_eq!(overlap["pairs"][0]["overlap_pct"], Value::Null);
+    assert_eq!(overlap["unknown_pct"], json!(25.0));
+    // 25% of the portfolio in a fund with 5% in Infosys, and 10% held directly.
+    let first = &overlap["largest_stocks"][0];
+    assert_eq!(first["portfolio_pct"], json!(11.25));
+    assert_eq!(first["through_funds_pct"], json!(1.25));
+    assert_eq!(first["held_directly_pct"], json!(10.0));
+    assert_eq!(w.fake.hits("/ppfas"), 0, "no fund of this house is held");
 }

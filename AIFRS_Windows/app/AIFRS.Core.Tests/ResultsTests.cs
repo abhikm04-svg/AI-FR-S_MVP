@@ -51,6 +51,57 @@ public class ResultsTests
     }
 
     [Fact]
+    public void Overlap_is_shown_and_saved_with_unknown_funds_never_as_none()
+    {
+        var session = Sample() with
+        {
+            FinalThesis = Legal.WithDisclaimer("Commentary."),
+            Overlap = new()
+            {
+                Funds =
+                [
+                    new() { Name = "Known Fund", AsOf = "2026-11-30", Old = true },
+                    new() { Name = "Other Fund", AsOf = "2026-11-30" },
+                    new() { Name = "Unread Fund", UnknownBecause = "Not covered." },
+                ],
+                Pairs =
+                [
+                    new() { First = "Known Fund", Second = "Other Fund", OverlapPct = 14, LargestShared = [new() { Name = "Infosys", SmallerPct = 5 }] },
+                    new() { First = "Known Fund", Second = "Unread Fund" },
+                    new() { First = "Other Fund", Second = "Third Fund", OverlapPct = 0 },
+                ],
+                LargestStocks = [new() { Name = "Infosys", PortfolioPct = 11.25, ThroughFundsPct = 1.25, HeldDirectlyPct = 10 }],
+                UnknownPct = 25,
+                Notes = ["A note."],
+            },
+        };
+
+        var blocks = Results.Build(session, NoHistory);
+        var cells = blocks.OfType<Table>().SelectMany(t => t.Rows).SelectMany(r => r).ToList();
+
+        Assert.Contains("As on 30 Nov 2026 (out of date)", cells);
+        Assert.Contains("Unknown. Not covered.", cells);
+        Assert.Contains("Infosys 5.0%", cells);
+        Assert.Contains("Unknown", cells);
+        Assert.Contains("None", cells);
+        Assert.Contains("11.25%", cells);
+        const string unknown = "Equity funds making up 25.0% of the portfolio have unknown holdings";
+        Assert.Contains(blocks, b => b is Warning { Text: var t } && t.StartsWith(unknown, StringComparison.Ordinal));
+        Assert.Contains(blocks, b => b is Note { Text: "A note." });
+        var text = Results.Export(session);
+        Assert.Contains("- Known Fund and Other Fund: overlap 14.0% (Infosys 5.0%)", text, StringComparison.Ordinal);
+        Assert.Contains("- Known Fund and Unread Fund: overlap Unknown", text, StringComparison.Ordinal);
+        Assert.Contains("- Infosys: 11.25% of the portfolio", text, StringComparison.Ordinal);
+        Assert.Contains(unknown, text, StringComparison.Ordinal);
+        Assert.Contains("Largest companies across funds and direct shares:", text, StringComparison.Ordinal);
+        Assert.EndsWith(Legal.Disclaimer, text.TrimEnd());
+
+        var bare = Results.Build(session with { Overlap = new() }, NoHistory);
+        Assert.Contains(bare, b => b is Section { Text: "Fund overlap" });
+        Assert.DoesNotContain(bare, b => b is Subheading { Text: var t } && t.StartsWith("Largest companies", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Export_keeps_the_disclaimer_last()
     {
         var session = Sample() with { FinalThesis = Legal.WithDisclaimer("Commentary.") };

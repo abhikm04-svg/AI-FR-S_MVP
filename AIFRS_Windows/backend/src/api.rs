@@ -422,6 +422,7 @@ async fn detail(
         result["goal_assessment"] = json!(run.goal_assessment);
         result["portfolio"] = json!(run.portfolio);
         result["backtest"] = json!(run.backtest);
+        result["overlap"] = json!(run.overlap);
         result["report_source"] = json!(run.report_source);
     }
     Ok(Json(result).into_response())

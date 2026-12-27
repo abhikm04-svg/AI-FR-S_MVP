@@ -57,6 +57,10 @@ CREATE TABLE IF NOT EXISTS settings (
     name  TEXT PRIMARY KEY,
     value BLOB NOT NULL
 );
+CREATE TABLE IF NOT EXISTS fund_holdings (
+    house TEXT PRIMARY KEY,
+    data  TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS plans (
     id          TEXT PRIMARY KEY,
     user_id     TEXT NOT NULL,
@@ -268,6 +272,27 @@ impl Db {
              WHERE last_nav_day IS NULL
                 OR last_nav_day >= (SELECT max(last_nav_day) FROM mf_schemes) - {STALE_NAV_DAYS}"
         ))
+    }
+
+    /// What is kept about a fund house's portfolios.
+    pub fn fund_holdings(&self, house: &str) -> Result<Option<String>> {
+        Ok(self
+            .lock()
+            .query_row(
+                "SELECT data FROM fund_holdings WHERE house = ?1",
+                params![house],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn keep_fund_holdings(&self, house: &str, data: &str) -> Result<()> {
+        self.lock().execute(
+            "INSERT INTO fund_holdings (house, data) VALUES (?1, ?2)
+             ON CONFLICT (house) DO UPDATE SET data = excluded.data",
+            params![house, data],
+        )?;
+        Ok(())
     }
 
     /// `{code: AMFI category}` where one is known.
