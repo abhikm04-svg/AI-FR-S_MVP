@@ -841,5 +841,9 @@ ones agreed from the live test.
 - [x] Narrow tables show every column, row by row, instead of scrolling; risk chart read-out only
       near a dot, beside it, with the dot circled. The user saw no read-out on their PC and the cause
       was not reproduced here (no Windows); the pointer-leaving handling is also hardened
-- [ ] First-time walk-through test with a picture after each step
+- [x] First-time walk-through test with a picture after each step (written; not yet run, see
+      "Needs the user": Windows CI is not starting)
 
+Not done: the pictures in the job log use the stand-in's short fund names; long names and five or six
+holdings have not been pictured (the stand-in's schemes are matched by name across many tests).
+Nothing on this list has been seen on Windows yet.

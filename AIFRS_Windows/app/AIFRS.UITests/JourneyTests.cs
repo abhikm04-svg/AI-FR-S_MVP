@@ -451,8 +451,8 @@ public partial class JourneyTests
         app.Press("Acknowledge");
         app.WaitUntilReady();
         RunAnalysis(app);
-        // The link is shown with its full address; it is not opened here.
-        Assert.Equal("https://www.amfiindia.com/", app.Find("OverlapLink_0").Name);
+        // The link says in full where it goes, to a screen reader and on hover; it is not opened here.
+        Assert.EndsWith("open https://www.amfiindia.com/", app.Find("OverlapLink_0").Name, StringComparison.Ordinal);
         app.Find("HoldingsPath").AsTextBox().Text = file;
         app.Press("OpenHoldings");
         // What the file holds is shown, and nothing is used yet.
