@@ -89,7 +89,19 @@ internal sealed class InstalledApp : IDisposable
     public void WaitForText(string automationId, string expected)
     {
         // An element with no text yet has no name at all.
-        string Says() => Find(automationId).Properties.Name.ValueOrDefault ?? "";
+        string Says()
+        {
+            try
+            {
+                return Find(automationId).Properties.Name.ValueOrDefault ?? "";
+            }
+            catch (System.Runtime.InteropServices.COMException)
+            {
+                // UI Automation can fail while the window is still redrawing; ask again.
+                return "";
+            }
+        }
+
         var found = Retry.WhileFalse(() => Says().Contains(expected), Patience).Success;
         Assert.True(found, $"'{automationId}' says '{Says()}', not '{expected}'.");
     }
