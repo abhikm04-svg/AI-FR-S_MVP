@@ -447,7 +447,7 @@ public static class Results
             "Will it reach your goal?",
             $"{outcome.Paths.ToString("N0", CultureInfo.InvariantCulture)} simulated paths over {Format.Years(outcome.HorizonYears)}, resampled from this portfolio's own history"));
         blocks.Add(OutcomeCards(outcome));
-        if (outcome is { TargetInr: { } aimed, InvestedInr: { } paid } && aimed <= paid)
+        if (outcome.TargetInr is { } aimed && (outcome.InvestedInr ?? outcome.StartValueInr) is { } paid && aimed <= paid)
         {
             blocks.Add(new Warning(
                 $"The target, {Format.Inr(aimed)}, is no more than the {Format.Inr(paid)} put in, so reaching it needs no growth. Check the amounts."));

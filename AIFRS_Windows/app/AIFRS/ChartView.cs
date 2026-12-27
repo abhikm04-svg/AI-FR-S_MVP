@@ -65,6 +65,13 @@ internal abstract partial class ChartView : UserControl
 
             args.Handled = true;
             Choose(Count == 0 ? null : next, null);
+            // Said aloud for keys only: following the pointer, it would never stop talking.
+            if (_chosen is { } place)
+            {
+                FrameworkElementAutomationPeer.FromElement(this)?.RaiseNotificationEvent(
+                    AutomationNotificationKind.Other, AutomationNotificationProcessing.ImportantMostRecent,
+                    Read(place).Text, "chart-values");
+            }
         };
     }
 

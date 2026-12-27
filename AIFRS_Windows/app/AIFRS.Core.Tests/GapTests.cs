@@ -111,12 +111,20 @@ public sealed class GapTests
         blocks.Clear();
         Results.Outcome(blocks, new GoalOutcome { TargetInr = 5000000, InvestedInr = 3700000 });
         Assert.DoesNotContain(blocks, b => b is Warning);
+        // With no monthly amount, the starting amount is all that is put in.
+        Results.Outcome(blocks, new GoalOutcome { TargetInr = 300000, StartValueInr = 1000000 });
+        Assert.Contains(blocks, b => b is Warning);
+        // Nothing past the longest simulation is counted: 7,000 a month for 40 years is 33,60,000.
+        var far = new ProfileForm { TargetAmount = "4000000", MonthlySip = "7000", Horizon = "50" };
+        Assert.Equal("", far.TargetNote);
     }
 
     [Fact]
     public void Small_things_read_properly()
     {
         Assert.Equal(("0.0%", "0", "-0.1%"), (Format.Pct(-0.0001), Format.Num(-0.4, 0), Format.Pct(-0.06)));
+        // Halves still round away from nothing.
+        Assert.Equal(("0.1%", "0.01", "-0.1%"), (Format.Pct(0.05), Format.Num(0.005), Format.Pct(-0.05)));
         Assert.True(Markdown.Numbered("12. twelfth"));
         Assert.False(Markdown.Numbered("2026 was a year"));
         Assert.False(Markdown.Numbered(""));

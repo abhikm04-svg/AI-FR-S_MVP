@@ -196,7 +196,7 @@ public sealed class ProfileForm
                 return "";
             }
 
-            var years = Number(Horizon)!.Value;
+            var years = Math.Min(Number(Horizon)!.Value, LongestSimulated);
             var target = Number(TargetAmount)!.Value;
             if (TargetInTodaysMoney)
             {

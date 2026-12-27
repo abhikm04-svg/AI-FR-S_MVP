@@ -85,11 +85,11 @@ internal static class Ui
     };
 
     /// <summary>A page: one scrolling column as wide as the window gives it.</summary>
-    public static ScrollViewer Page(UIElement content) => new()
+    public static ScrollViewer Page(UIElement content) => new ScrollViewer
     {
         Background = PageColour,
         Content = new Border { Padding = new Thickness(32, 24, 32, 32), Child = content },
-    };
+    }.Id("Page");
 
     public static SolidColorBrush Brush(byte a, byte r, byte g, byte b) => new(Windows.UI.Color.FromArgb(a, r, g, b));
 }

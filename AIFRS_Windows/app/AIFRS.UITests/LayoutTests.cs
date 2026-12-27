@@ -25,9 +25,8 @@ public partial class JourneyTests
         Thread.Sleep(800);
     }
 
-    private static AutomationElement? Page(InstalledApp app) => app.Window.FindAllDescendants()
-        .FirstOrDefault(e => e.Patterns.Scroll.PatternOrDefault is { VerticallyScrollable.Value: true }
-            && e.BoundingRectangle.Width > app.Window.BoundingRectangle.Width / 2);
+    private static AutomationElement? Page(InstalledApp app) =>
+        app.Window.FindFirstDescendant(by => by.ByAutomationId("Page"));
 
     /// <summary>Adds what reaches past the window's sides, leaving out what a sideways scroller holds.</summary>
     private static void Outside(AutomationElement element, System.Drawing.Rectangle window, List<string> found)
@@ -136,9 +135,16 @@ public partial class JourneyTests
         InstalledApp app, string where, List<string> found, string screen = "", Dictionary<string, int>? widest = null)
     {
         var page = Page(app);
-        for (var percent = 0; percent <= 100; percent += page is null ? 101 : 25)
+        if (page is null)
         {
-            page?.Patterns.Scroll.Pattern.SetScrollPercent(-1, percent);
+            found.Add($"{where}: no page");
+        }
+
+        // A short page does not scroll, and is checked once.
+        var scroll = page?.Patterns.Scroll.PatternOrDefault is { VerticallyScrollable.Value: true } scrolls ? scrolls : null;
+        for (var percent = 0; percent <= 100; percent += scroll is null ? 101 : 25)
+        {
+            scroll?.SetScrollPercent(-1, percent);
             Thread.Sleep(200);
             var here = new List<string>();
             Outside(app.Window, app.Window.BoundingRectangle, here);
@@ -259,12 +265,13 @@ public partial class JourneyTests
         Maximise(app);
         app.Window.SetForeground();
 
-        var page = Page(app)!;
+        var page = Page(app) ?? throw new InvalidOperationException("No page.");
         var view = page.BoundingRectangle;
-        bool Whole()
+        // UI Automation trims a rectangle to what shows, so only a chart of its full height is whole.
+        bool Whole(string id = "Chart")
         {
-            var box = app.Find("Chart").BoundingRectangle;
-            return box.Height > 100 && box.Top > view.Top && box.Bottom < view.Bottom;
+            var box = app.Find(id).BoundingRectangle;
+            return box.Height >= 330 && box.Top >= view.Top && box.Bottom <= view.Bottom;
         }
 
         // The first place where the whole chart shows, which is with it low on the screen.
@@ -308,6 +315,13 @@ public partial class JourneyTests
         Keyboard.Press(VirtualKeyShort.ESCAPE);
         Assert.True(Retry.WhileTrue(() => app.Has("ChartReadOut"), TimeSpan.FromSeconds(10)).Success, "escape hides it");
 
+        for (var percent = 0.0; percent <= 100 && !Whole("Scatter"); percent += 1)
+        {
+            page.Patterns.Scroll.Pattern.SetScrollPercent(-1, percent);
+            Thread.Sleep(80);
+        }
+
+        Assert.True(Whole("Scatter"), $"the scatter can be seen whole: {app.Find("Scatter").BoundingRectangle} in {view}");
         app.Find("Scatter").Focus();
         Keyboard.Press(VirtualKeyShort.RIGHT);
         Assert.Contains("volatility", app.Find("ScatterReadOut").Name, StringComparison.Ordinal);

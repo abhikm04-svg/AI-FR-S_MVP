@@ -736,30 +736,32 @@ The live probe of the data sources now gates like every other job.
   put a real statement in the repository, a pull request or a chat.
 - **Try a fund house's file** you download yourself (phase 6). Apart from PPFAS's and Tata's, no house's real
   file has been tried; the app lists what it finds before using it.
-- **Release (the plan's last step).** The coordinating session reports that you asked for it and that it will
-  publish it; the session that built the app has not seen that request. The questions under "Before
-  publishing" below are still open and are yours to settle. Its tasks:
-  - [ ] R.a Confirm that every phase is done, or that you decided to leave it out
-  - [ ] R.b Build and test `setup.exe` from the final commit on `develop`, with every check green
-  - [ ] R.c Publish that exact file, with its SHA-256 checksum, what is new, the known limits, the SmartScreen
+- **Release (the plan's last step).** 0.1.0 was published on 27 December 2026 from `bdc1a8b`, after you pushed its
+  tag. The repository is private, so only people with access to it can download it. Its tasks:
+  - [x] R.a Confirm that every phase is done, or that you decided to leave it out
+  - [x] R.b Build and test `setup.exe` from the final commit on `develop`, with every check green
+  - [x] R.c Publish that exact file, with its SHA-256 checksum, what is new, the known limits, the SmartScreen
     warning, and the notice that reports are AI-generated and not financial advice under SEBI's rules
-  - [ ] R.d Download it from the release page and confirm that it matches the tested file
+  - [x] R.d Download it from the release page and confirm that it matches the tested file
 
-  Pushing the tag `aifrs-v0.1.0` on a commit of `develop` runs `.github/workflows/aifrs-release.yml` (added
-  at your request). It builds nothing: `scripts/release.py` checks the version, the branch and every check,
-  publishes the tested `setup.exe` with `RELEASE_NOTES.md` after downloading it back and comparing, and
-  otherwise leaves at most a draft. R.d, a download from the release page, is still to be done by hand.
-
-  The tested file is the `aifrs-setup` artifact of the "AIFRS Windows" run on that commit. It expires after 7
-  days; a re-run builds a different file, so publish only one whose own run passed, and compare with that.
+  Pushing a tag `aifrs-v<version>` on a commit of `develop` runs `.github/workflows/aifrs-release.yml`. It builds
+  nothing: `scripts/release.py` checks the version, the branch and every check, publishes the tested `setup.exe`
+  with `RELEASE_NOTES.md` after downloading it back and comparing, and otherwise leaves at most a draft. A download
+  from the release page is still to be checked by hand. The tested file is the `aifrs-setup` artifact of the
+  "AIFRS Windows" run on that commit; it expires after 7 days, and a re-run builds a different file. The installed
+  tests fetch 0.1.0 from its release to test updating over it, so that release must stay.
+- **Release 0.1.1.** You asked for it once the faults you saw in 0.1.0 were fixed. It fixes them (values at the
+  pointer, screens that follow the window, menu icons, Indian rupee grouping and smaller ones) without a restyle,
+  which follows separately.
 - Optional: open the gazette notification of 25 March 2026 and confirm the 4% inflation target; it was read
   only through search results (see phase 2).
 
 - **Before publishing**: Yahoo's and NSE's terms reportedly forbid automated collection (see "Data
   sources and their terms"). Read them and decide whether to publish, ask permission or use a licensed
   source. Separately, ask a lawyer whether offering the app needs SEBI registration.
-- **Look at the screens.** Layout has not been checked by eye: the development environment cannot
-  download CI's screenshots. They are in the `test-results` artifact of any "AIFRS Windows" run.
+- **Look at the screens.** The installed tests print small pictures of them to their job's log, and these have been
+  looked at, on a test machine at 100% display scaling only. Scaling of 125% to 175% is imitated by window sizes,
+  not tested.
 - **Try a real AI provider** with your own key, and the OpenRouter sign-in. Both are tested only against
   stand-ins.
 - Read the SmartScreen note: `setup.exe` is unsigned, so Windows will warn.
