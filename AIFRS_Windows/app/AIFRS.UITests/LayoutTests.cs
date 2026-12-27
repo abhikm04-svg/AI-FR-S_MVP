@@ -1,0 +1,188 @@
+using AIFRS.TestSupport;
+using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Definitions;
+using FlaUI.Core.Input;
+using FlaUI.Core.Tools;
+using FlaUI.Core.WindowsAPI;
+
+namespace AIFRS.UITests;
+
+public partial class JourneyTests
+{
+    private static readonly string[] Screens = ["profile", "history", "plans", "portfolio", "fundfiles", "settings", "about"];
+
+    private static void Resize(InstalledApp app, int width, int height)
+    {
+        app.Window.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Normal);
+        app.Window.Patterns.Transform.Pattern.Move(0, 0);
+        app.Window.Patterns.Transform.Pattern.Resize(width, height);
+        Thread.Sleep(800);
+    }
+
+    private static void Maximise(InstalledApp app)
+    {
+        app.Window.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Maximized);
+        Thread.Sleep(800);
+    }
+
+    private static AutomationElement? Page(InstalledApp app) => app.Window.FindAllDescendants()
+        .FirstOrDefault(e => e.Patterns.Scroll.PatternOrDefault is { VerticallyScrollable.Value: true }
+            && e.BoundingRectangle.Width > app.Window.BoundingRectangle.Width / 2);
+
+    /// <summary>Adds what reaches past the window's sides, leaving out what a sideways scroller holds.</summary>
+    private static void Outside(AutomationElement element, System.Drawing.Rectangle window, List<string> found)
+    {
+        foreach (var child in element.FindAllChildren())
+        {
+            var box = child.BoundingRectangle;
+            if (box.Width > 0 && box.Height > 0 && (box.Left < window.Left - 2 || box.Right > window.Right + 2))
+            {
+                found.Add($"{child.Properties.ControlType.ValueOrDefault} '{child.Properties.Name.ValueOrDefault}' "
+                    + $"{child.Properties.AutomationId.ValueOrDefault} at {box.Left}..{box.Right}, window {window.Left}..{window.Right}");
+            }
+
+            if (child.Patterns.Scroll.PatternOrDefault is not { HorizontallyScrollable.Value: true })
+            {
+                Outside(child, window, found);
+            }
+        }
+    }
+
+    /// <summary>Checks the screen from its top to its bottom.</summary>
+    private static void Fits(InstalledApp app, string where, List<string> found)
+    {
+        var page = Page(app);
+        for (var percent = 0; percent <= 100; percent += page is null ? 101 : 25)
+        {
+            page?.Patterns.Scroll.Pattern.SetScrollPercent(-1, percent);
+            Thread.Sleep(200);
+            var here = new List<string>();
+            Outside(app.Window, app.Window.BoundingRectangle, here);
+            found.AddRange(here.Select(h => $"{where}: {h}"));
+        }
+
+        page?.Patterns.Scroll.Pattern.SetScrollPercent(-1, 0);
+        Thread.Sleep(200);
+    }
+
+    /// <summary>The sizes are what a 1920 by 1080 screen leaves at 175% and 125% scaling, a small
+    /// window, and maximised then restored.</summary>
+    [Fact]
+    public void NothingReachesPastTheWindowAtAnySize()
+    {
+        using var fakes = new FakeServices(Fakes);
+        IsolatedData.Fresh(fakes.Address);
+        using var app = InstalledApp.Launch();
+        Resize(app, 1100, 620);
+        var found = new List<string>();
+        app.Find("Acknowledge");
+        Fits(app, "first run", found);
+        app.Press("Acknowledge");
+        app.WaitForText("BackendStatus", "is running");
+        RunAnalysis(app);
+
+        foreach (var (size, set) in new (string, Action)[]
+        {
+            ("1000x700", () => Resize(app, 1000, 700)),
+            ("1536x830", () => Resize(app, 1536, 830)),
+            ("maximised", () => Maximise(app)),
+            ("restored", () => app.Window.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Normal)),
+            ("1100x620", () => Resize(app, 1100, 620)),
+        })
+        {
+            set();
+            Thread.Sleep(800);
+            // The results first: they are open from the analysis, or are opened from History.
+            if (!app.Has("CopyReport"))
+            {
+                app.Press("Nav-history");
+                app.Press(app.Named("View"));
+                app.Find("CopyReport");
+                Thread.Sleep(1500);
+            }
+
+            InstalledApp.Shot(app, $"results-{size}");
+            Fits(app, $"results at {size}", found);
+            foreach (var screen in Screens)
+            {
+                app.Press("Nav-" + screen);
+                Thread.Sleep(1000);
+                if (size is "maximised" or "1000x700")
+                {
+                    InstalledApp.Shot(app, $"{screen}-{size}");
+                }
+
+                Fits(app, $"{screen} at {size}", found);
+            }
+        }
+
+        Assert.True(found.Count == 0, string.Join("\n", found.Distinct().Take(40)));
+    }
+
+    [Fact]
+    public void AChartSaysItsValuesBesideThePointerAndByKeyboard()
+    {
+        using var fakes = new FakeServices(Fakes);
+        IsolatedData.Fresh(fakes.Address);
+        using var app = InstalledApp.Launch();
+        app.Press("Acknowledge");
+        app.WaitForText("BackendStatus", "is running");
+        RunAnalysis(app);
+        Maximise(app);
+        app.Window.SetForeground();
+
+        var page = Page(app)!;
+        var view = page.BoundingRectangle;
+        bool Whole()
+        {
+            var box = app.Find("Chart").BoundingRectangle;
+            return box.Height > 100 && box.Top > view.Top && box.Bottom < view.Bottom;
+        }
+
+        // The first place where the whole chart shows, which is with it low on the screen.
+        for (var percent = 0.0; percent <= 100 && !Whole(); percent += 1)
+        {
+            page.Patterns.Scroll.Pattern.SetScrollPercent(-1, percent);
+            Thread.Sleep(80);
+        }
+
+        Assert.True(Whole(), $"the chart can be seen whole: {app.Find("Chart").BoundingRectangle} in {view}");
+        var chart = app.Find("Chart").BoundingRectangle;
+        Assert.True(chart.Width > view.Width * 0.8, $"the chart uses the width: {chart} in {view}");
+
+        var target = new System.Drawing.Point(chart.Left + (chart.Width / 3), chart.Top + 60);
+        var read = Retry.WhileFalse(
+            () =>
+            {
+                Mouse.Position = target;
+                for (var step = 0; step < 6; step++)
+                {
+                    MouseEvent(MouseMoved, step % 2 == 0 ? 8 : -8, 0, 0, IntPtr.Zero);
+                    Thread.Sleep(50);
+                }
+
+                return app.Has("ChartReadOut")
+                    && app.Find("ChartReadOut").Name.Contains("Illustrative portfolio:", StringComparison.Ordinal);
+            },
+            TimeSpan.FromSeconds(30)).Success;
+        InstalledApp.Shot(app, "chart-hover");
+        Assert.True(read, $"the values show: pointer {target}, chart {chart}, under it {app.Under(target)}");
+        var tip = app.Find("ChartReadOut").BoundingRectangle;
+        Assert.True(tip.Height > 0 && chart.Contains(tip), $"the values are inside the chart: {tip} in {chart}");
+        Assert.True(Math.Abs(tip.Left - target.X) < tip.Width + 40, $"and beside the pointer: {tip}, {target}");
+
+        var pointed = app.Find("ChartReadOut").Name;
+        app.Find("Chart").Focus();
+        Keyboard.Press(VirtualKeyShort.RIGHT);
+        Assert.True(
+            Retry.WhileFalse(() => app.Find("ChartReadOut").Name != pointed, TimeSpan.FromSeconds(10)).Success,
+            "the right arrow moves to the next date");
+        Keyboard.Press(VirtualKeyShort.ESCAPE);
+        Assert.True(Retry.WhileTrue(() => app.Has("ChartReadOut"), TimeSpan.FromSeconds(10)).Success, "escape hides it");
+
+        app.Find("Scatter").Focus();
+        Keyboard.Press(VirtualKeyShort.RIGHT);
+        Assert.Contains("volatility", app.Find("ScatterReadOut").Name, StringComparison.Ordinal);
+        InstalledApp.Shot(app, "scatter-keyboard");
+    }
+}

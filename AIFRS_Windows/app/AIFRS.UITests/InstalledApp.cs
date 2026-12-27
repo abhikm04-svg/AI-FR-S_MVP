@@ -119,6 +119,21 @@ internal sealed class InstalledApp : IDisposable
         Capture.Screen().ToFile(Path.Combine(folder, name + ".png"));
     }
 
+    /// <summary>A small picture of the window, which the build prints to its log. The data on screen
+    /// is invented.</summary>
+    public static void Shot(InstalledApp app, string name)
+    {
+        var folder = Path.Combine(Environment.GetEnvironmentVariable("AIFRS_SCREENSHOTS") ?? Path.GetTempPath(), "shots");
+        Directory.CreateDirectory(folder);
+        using var whole = Capture.Element(app.Window);
+        var width = Math.Min(1000, whole.Bitmap.Width);
+        using var small = new System.Drawing.Bitmap(whole.Bitmap, width, whole.Bitmap.Height * width / whole.Bitmap.Width);
+        var jpeg = System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders().Single(c => c.MimeType == "image/jpeg");
+        using var quality = new System.Drawing.Imaging.EncoderParameters(1);
+        quality.Param[0] = new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 55L);
+        small.Save(Path.Combine(folder, name + ".jpg"), jpeg, quality);
+    }
+
     public void Dispose()
     {
         if (!Application.HasExited)
