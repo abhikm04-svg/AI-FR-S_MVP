@@ -200,7 +200,7 @@ public partial class JourneyTests
             if (!app.Has("CopyReport"))
             {
                 app.Press("Nav-history");
-                app.Press(app.Named("View"));
+                app.Press(app.Analysis());
                 app.Find("CopyReport");
                 Thread.Sleep(1500);
             }

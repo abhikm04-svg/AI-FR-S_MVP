@@ -836,7 +836,7 @@ ones agreed from the live test.
 - [x] Progress: time passed, step of 4, what takes the time, Cancel that stops the run. No "typical
       length" in minutes: none has been measured, and a guess would mislead
 - [x] 8, 15: report after the table without repeating it; sources folded; chart line colours
-- [ ] 10: history shows horizon, risk, target and mix; whole row opens; filter
+- [x] 10: history shows horizon, risk, target and mix; whole row opens; filter past eight
 - [ ] 11 to 13: empty states, one AI setup offer, fund file search and order
 - [ ] Narrow tables keep name, share and amount; risk chart read-out near a dot
 - [ ] First-time walk-through test with a picture after each step

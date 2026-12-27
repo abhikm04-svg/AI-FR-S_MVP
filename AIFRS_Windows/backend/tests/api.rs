@@ -496,6 +496,11 @@ async fn runs_and_streams_are_limited() {
     );
     drop(streams);
 
+    // The list says what each analysis was asked for.
+    let listed = w.get("/api/sessions").await;
+    assert_eq!(listed[0]["risk"], "Moderate");
+    assert!(listed[0]["horizon_years"].is_number() && listed[0]["mix"].is_object());
+
     // Stopping a run ends it, says so, and frees its place.
     let cancel = format!("/api/sessions/{}/cancel", ids[1]);
     w.post(&cancel, json!({})).await;

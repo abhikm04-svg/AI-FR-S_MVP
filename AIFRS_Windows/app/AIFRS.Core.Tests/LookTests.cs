@@ -243,6 +243,23 @@ public sealed class LookTests
     }
 
     [Fact]
+    public void History_says_what_each_analysis_was_asked_for()
+    {
+        var done = new SessionSummary("a", "Retirement", "completed", DateTimeOffset.UnixEpoch)
+        {
+            HorizonYears = 25,
+            Risk = "Moderate",
+            TargetInr = 5000000,
+            Mix = new() { ["gold"] = 10, ["equity"] = 75, ["debt"] = 15 },
+        };
+        Assert.Equal($"{Format.Years(25)} · Moderate risk · target ₹50,00,000 · equity 75%, debt 15%, gold 10%", History.Asked(done));
+        Assert.Equal("no target", History.Asked(new SessionSummary("b", "Wealth", "pending", DateTimeOffset.UnixEpoch)));
+        Assert.Equal(["Completed", "Running", "Stopped", "Not started"], new[] { "completed", "running", "failed", "pending" }.Select(History.Status));
+        Assert.True(History.Matches(done, " retire ") && History.Matches(done, "gold") && History.Matches(done, ""));
+        Assert.False(History.Matches(done, "stopped"));
+    }
+
+    [Fact]
     public void The_suggested_portfolio_comes_first_grouped_with_subtotals_and_says_what_it_lacks()
     {
         var session = new SessionDetail

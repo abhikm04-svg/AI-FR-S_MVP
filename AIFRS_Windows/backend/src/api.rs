@@ -420,7 +420,19 @@ async fn cancel(
 }
 
 fn summary(session: &Session) -> Value {
+    let prefs = serde_json::from_str::<UserPrefs>(&session.prefs).ok();
+    let mut mix = std::collections::BTreeMap::<&str, f64>::new();
+    for held in session.state.iter().flat_map(|run| &run.portfolio) {
+        *mix.entry(&held.asset_class).or_default() += held.weight_pct;
+    }
     json!({
+        "horizon_years": prefs.as_ref().and_then(|p| p.horizon_years),
+        "risk": prefs.as_ref().map(|p| match &p.risk {
+            Risk::One(level) => level.clone(),
+            Risk::Range(low, high) => format!("{low} to {high}"),
+        }),
+        "target_inr": prefs.as_ref().and_then(|p| p.target_amount),
+        "mix": mix,
         "id": session.id,
         "thread_id": session.id,
         "goal": session.goal,

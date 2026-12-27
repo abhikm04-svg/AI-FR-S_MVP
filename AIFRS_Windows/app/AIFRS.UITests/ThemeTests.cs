@@ -52,7 +52,7 @@ public partial class JourneyTests
             })
             {
                 app.Press("Nav-history");
-                app.Press(app.Named("View"));
+                app.Press(app.Analysis());
                 app.Find("CopyReport");
                 set();
                 Thread.Sleep(1500);

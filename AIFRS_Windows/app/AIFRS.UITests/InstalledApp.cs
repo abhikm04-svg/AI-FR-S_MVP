@@ -76,6 +76,16 @@ internal sealed class InstalledApp : IDisposable
         Retry.WhileNull(() => Window.FindFirstDescendant(by => by.ByName(name)), Patience).Result
         ?? throw new InvalidOperationException($"Nothing is named '{name}'.");
 
+    /// <summary>The rows of past analyses now listed, newest first.</summary>
+    public AutomationElement[] Analyses() => Window.FindAllDescendants()
+        .Where(e => e.Properties.AutomationId.ValueOrDefault?.StartsWith("View-", StringComparison.Ordinal) == true)
+        .ToArray();
+
+    /// <summary>The newest past analysis, once listed.</summary>
+    public AutomationElement Analysis() =>
+        Retry.WhileNull(() => Analyses().FirstOrDefault(), Patience).Result
+        ?? throw new InvalidOperationException("No analysis is listed. " + ScreenText());
+
     /// <summary>Every piece of text now on the screen.</summary>
     public string ScreenText() => string.Join(
         "\n", Window.FindAllDescendants().Select(e => e.Properties.Name.ValueOrDefault ?? ""));

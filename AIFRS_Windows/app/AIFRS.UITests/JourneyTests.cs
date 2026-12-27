@@ -133,7 +133,7 @@ public partial class JourneyTests
         app.Press("Nav-history");
         app.Named("Past runs");
         Check(app, "history");
-        app.Press(app.Named("View"));
+        app.Press(app.Analysis());
         app.Find("CopyReport");
         Assert.Contains(Flat(Legal.Disclaimer), Check(app, "results-from-history"), StringComparison.Ordinal);
 
@@ -691,10 +691,10 @@ public partial class JourneyTests
         app.Find("Nav-history");
         Assert.True(
             Retry.WhileFalse(
-                () => app.Window.FindAllDescendants(by => by.ByName("View").And(by.ByControlType(ControlType.Button))).Length == 2,
+                () => app.Analyses().Length == 2,
                 TimeSpan.FromSeconds(20)).Success,
             "both runs are listed: " + app.ScreenText());
-        app.Press(app.Named("View"));
+        app.Press(app.Analysis());
         app.Find("RunError");
         Check(app, "failed-run-from-history");
     }

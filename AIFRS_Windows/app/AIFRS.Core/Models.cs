@@ -5,7 +5,15 @@ namespace AIFRS.Core;
 
 // The backend's JSON, in snake_case. Names with digits are spelled out.
 
-public sealed record SessionSummary(string Id, string Goal, string Status, DateTimeOffset CreatedAt);
+public sealed record SessionSummary(string Id, string Goal, string Status, DateTimeOffset CreatedAt)
+{
+    public double? HorizonYears { get; init; }
+    public string? Risk { get; init; }
+    public double? TargetInr { get; init; }
+
+    /// <summary>The share of each asset class in the suggested portfolio; empty until there is one.</summary>
+    public Dictionary<string, double> Mix { get; init; } = [];
+}
 
 public sealed record AssetMetrics
 {
