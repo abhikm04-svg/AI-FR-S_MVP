@@ -91,25 +91,6 @@ public sealed class WhatIfModel
     public IReadOnlyList<WhatIfSlider> Sliders => [Capital, Sip, StepUp, Years, Risk];
     public string? RiskUnavailable => _start.RiskUnavailable;
 
-    private IReadOnlyDictionary<string, double>? _ownMix;
-
-    /// <summary>Why a risk level that was moved to changes nothing, or null. The first answer, with the
-    /// slider at rest, gives the mix to compare with.</summary>
-    public string? SameMix(WhatIfAnswer answer)
-    {
-        if (Risk.Position == 0)
-        {
-            _ownMix = answer.Mix;
-            return null;
-        }
-
-        var same = _ownMix is { } own && own.Count == answer.Mix.Count
-            && own.All(part => answer.Mix.TryGetValue(part.Key, out var other) && Math.Abs(other - part.Value) < 0.005);
-        return same
-            ? $"{_start.RiskLevels[(int)Risk.Value]} gives the same mix as {_start.Values.Risk} here: your goal sets this mix, so this risk level changes nothing."
-            : null;
-    }
-
     public WhatIfValues Values => new(
         Capital.Position == 0 ? _start.Values.Capital : Capital.Value,
         Sip.Position == 0 ? _start.Values.MonthlySip : Math.Round(Sip.Value),

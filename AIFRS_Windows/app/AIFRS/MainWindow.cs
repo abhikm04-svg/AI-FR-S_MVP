@@ -105,16 +105,9 @@ public sealed partial class MainWindow : Window, IShell
             PaneDisplayMode = NavigationViewPaneDisplayMode.Left,
             OpenPaneLength = 200,
         };
-        foreach (var (tag, label, icon) in new[]
+        foreach (var (tag, label) in new[] { ("profile", "New analysis"), ("history", "History"), ("plans", "Plans"), ("portfolio", "Portfolio"), ("fundfiles", "Fund files"), ("settings", "Settings"), ("about", "About") })
         {
-            ("profile", "New analysis", Symbol.Add), ("history", "History", Symbol.Clock), ("plans", "Plans", Symbol.Flag),
-            ("portfolio", "Portfolio", Symbol.Library), ("fundfiles", "Fund files", Symbol.OpenFile),
-            ("settings", "Settings", Symbol.Setting), ("about", "About", Symbol.Help),
-        })
-        {
-            var item = new NavigationViewItem { Content = label, Tag = tag, Icon = new SymbolIcon(icon) }.Id("Nav-" + tag);
-            ToolTipService.SetToolTip(item, label);
-            navigation.MenuItems.Add(item);
+            navigation.MenuItems.Add(new NavigationViewItem { Content = label, Tag = tag }.Id("Nav-" + tag));
         }
 
         var content = new Grid();
