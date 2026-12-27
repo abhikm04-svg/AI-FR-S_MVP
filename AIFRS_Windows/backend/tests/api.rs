@@ -1168,11 +1168,12 @@ async fn a_saved_plan_is_checked_against_later_values() {
         assert!(apart.abs() <= 0.02, "{month}: {apart}");
     }
 
-    // Today's value equal to what was put in at the start: the chance it began with.
+    // The capital and the first month's amount, on the first day: the chance it
+    // began with.
     let entries = format!("{path}/entries");
     let entry =
         |value: f64, invested: f64| json!({"date": today, "value": value, "invested": invested});
-    let first = w.post(&entries, entry(500_000.0, 500_000.0)).await;
+    let first = w.post(&entries, entry(505_000.0, 505_000.0)).await;
     assert_eq!(first["standing"]["status"], "on_track");
     assert_eq!(first["standing"]["chance"], json!(chance));
     assert_eq!(first["standing"]["years_left"], json!(5.0));

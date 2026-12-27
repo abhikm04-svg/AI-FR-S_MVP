@@ -502,7 +502,7 @@ async fn plan_list(State(state): State<AppState>, headers: HeaderMap) -> Reply {
 /// The plan as it now stands.
 async fn shown(state: &AppState, id: String, user: String) -> Reply {
     let db = state.app.db.clone();
-    let plan = tokio::task::spawn_blocking(move || db.plan(&id, &user))
+    let plan = tokio::task::spawn_blocking(move || db.plan(&id, &user, today_local()))
         .await
         .map_err(|e| DbError(e.to_string()))??
         .ok_or_else(no_plan)?;

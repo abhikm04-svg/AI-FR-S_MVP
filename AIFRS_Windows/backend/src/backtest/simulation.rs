@@ -151,12 +151,14 @@ impl PlanPaths<'_> {
     }
 
     /// Walks every future for `months`, starting `elapsed` months into the plan
-    /// with `value` rupees, and shows the values after each month.
+    /// with `value` rupees, and shows the values after each month. `paid_in`
+    /// says the first month's instalment is already part of `value`.
     fn follow(
         &self,
         value: f64,
         elapsed: usize,
         months: usize,
+        paid_in: bool,
         mut each: impl FnMut(usize, &[f64]),
     ) -> Option<()> {
         let returns = self.returns()?;
@@ -168,7 +170,11 @@ impl PlanPaths<'_> {
             DEFAULT_PATHS,
             seed,
             |month, index| {
-                let paid = self.monthly_sip * instalment(elapsed + month, self.step_up_pct);
+                let paid = if paid_in && month == 0 {
+                    0.0
+                } else {
+                    self.monthly_sip * instalment(elapsed + month, self.step_up_pct)
+                };
                 for (value, &i) in values.iter_mut().zip(index) {
                     *value = (*value + paid) * (1.0 + returns[i]);
                 }
@@ -182,7 +188,7 @@ impl PlanPaths<'_> {
     /// starts with `capital`.
     pub fn ranges(&self, capital: f64, months: usize) -> Option<Vec<[f64; 3]>> {
         let mut ranges = Vec::with_capacity(months);
-        self.follow(capital, 0, months, |_, values| {
+        self.follow(capital, 0, months, false, |_, values| {
             let mut sorted = values.to_vec();
             sorted.sort_by(f64::total_cmp);
             ranges.push(
@@ -193,10 +199,11 @@ impl PlanPaths<'_> {
     }
 
     /// The share of futures that end at `target` or more, from `value` rupees
-    /// `elapsed` months in, with `months` still to go.
+    /// `elapsed` months in, with `months` still to go, the running one counted.
+    /// The value includes this month's instalment, which is not added again.
     pub fn chance(&self, value: f64, elapsed: usize, months: usize, target: f64) -> Option<f64> {
         let mut reached = 0;
-        self.follow(value, elapsed, months, |month, values| {
+        self.follow(value, elapsed, months, true, |month, values| {
             if month + 1 == months {
                 reached = values.iter().filter(|v| **v >= target).count();
             }

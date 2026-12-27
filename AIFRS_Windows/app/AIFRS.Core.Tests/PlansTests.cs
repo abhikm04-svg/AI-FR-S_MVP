@@ -24,9 +24,9 @@ public sealed class PlansTests(Engine engine) : IClassFixture<Engine>
         Assert.StartsWith("Enter what your investments are worth", Plans.Summary(plan), StringComparison.Ordinal);
         Assert.DoesNotContain(Plans.Build(plan).OfType<Table>(), t => t.Headers[0] == "Date");
 
-        plan = await api.PutEntry(id, null, Plans.Entry(Today, "5,00,000", "500000").Entry!);
+        plan = await api.PutEntry(id, null, Plans.Entry(Today, "5,01,000", "501000").Entry!);
         Assert.Contains("Chance of reaching the target", Plans.Summary(plan), StringComparison.Ordinal);
-        Assert.Contains("10 years left", Plans.Summary(plan), StringComparison.Ordinal);
+        Assert.Contains("10 years left from that date", Plans.Summary(plan), StringComparison.Ordinal);
         var entry = plan.Entries.Single();
         plan = await api.PutEntry(id, entry.Id, new(Today, 510000, 500000));
         Assert.Equal(510000, plan.Entries.Single().Value);
@@ -36,6 +36,9 @@ public sealed class PlansTests(Engine engine) : IClassFixture<Engine>
         Assert.Contains(blocks, b => b is Note { Text: var t } && t.Contains("5 percentage points", StringComparison.Ordinal));
         var chart = blocks.OfType<LineChart>().Single();
         Assert.Equal(["Good", "Typical", "Poor", "Your values"], chart.Series.Select(s => s.Name));
+        // One entry is one marked point; a line through it alone would not show.
+        var marked = Charts.Lines(chart.Series, 100, 50, chart.Dotted).Lines.Single(l => l.Dotted);
+        Assert.Equal(("Your values", 1), (marked.Name, marked.Points.Count));
         var tables = blocks.OfType<Table>().Where(t => t.Headers.Count == 4).ToList();
         Assert.Equal(10, tables[0].Rows.Count);
         Assert.Equal([Today, "₹5,10,000", "₹5,00,000", "₹10,000"], tables[1].Rows.Single());
@@ -59,12 +62,15 @@ public sealed class PlansTests(Engine engine) : IClassFixture<Engine>
     {
         Plan With(string status, double? chance) => new() { Standing = new(status, chance, 1.5, "2027-01-31") };
         Assert.Equal(
-            "Behind. Chance of reaching the target from the value of 2027-01-31: 40%, with 1.5 years left.",
+            "Behind. Chance of reaching the target from the value of 2027-01-31: 40%, with 1.5 years left from that date.",
             Plans.Summary(With("behind", 0.4)));
         Assert.StartsWith("Ahead. ", Plans.Summary(With("ahead", 0.9)), StringComparison.Ordinal);
         Assert.StartsWith("On track. ", Plans.Summary(With("on_track", 0.5)), StringComparison.Ordinal);
         Assert.Equal("Goal date reached: target met, judged by the value of 2027-01-31.", Plans.Summary(With("met", null)));
         Assert.StartsWith("Goal date reached: target not met", Plans.Summary(With("not_met", null)), StringComparison.Ordinal);
+        Assert.StartsWith(
+            "The goal date has passed. The last value entered is from 2027-01-31",
+            Plans.Summary(With("passed", null)), StringComparison.Ordinal);
         Assert.Equal("unheard", Plans.Status("unheard"));
     }
 

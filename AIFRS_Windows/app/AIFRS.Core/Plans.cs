@@ -42,6 +42,7 @@ public static class Plans
         "behind" => "Behind",
         "met" => "Goal date reached: target met",
         "not_met" => "Goal date reached: target not met",
+        "passed" => "The goal date has passed",
         _ => status,
     };
 
@@ -50,8 +51,11 @@ public static class Plans
         ? "Enter what your investments are worth to see where this plan stands."
         : standing.Chance is { } chance
             ? $"{Status(standing.Status)}. Chance of reaching the target from the value of {standing.AsOf}: "
-                + $"{Format.FractionPct(chance)}, with {Format.Years(Math.Round(standing.YearsLeft, 2))} left."
-            : $"{Status(standing.Status)}, judged by the value of {standing.AsOf}.";
+                + $"{Format.FractionPct(chance)}, with {Format.Years(Math.Round(standing.YearsLeft, 2))} left from that date."
+            : standing.Status == "passed"
+                ? $"{Status(standing.Status)}. The last value entered is from {standing.AsOf}: "
+                    + "enter one dated on or after the goal date to see whether the target was met."
+                : $"{Status(standing.Status)}, judged by the value of {standing.AsOf}.";
 
     public static IReadOnlyList<Block> Build(Plan plan)
     {
@@ -76,7 +80,7 @@ public static class Plans
             ("Poor", Line(plan.Range.Select(p => (p.Date, p.Poor)))),
             ("Your values", Line(plan.Entries.Select(e => (e.Date, e.Value)))),
         ];
-        blocks.Add(new LineChart("Your values against the plan's range", series));
+        blocks.Add(new LineChart("Your values against the plan's range", series, Dotted: "Your values"));
 
         // The same as text: the range a year apart, and every entry.
         var years = plan.Range.Where((_, month) => month % 12 == 11 || month == plan.Range.Count - 1);

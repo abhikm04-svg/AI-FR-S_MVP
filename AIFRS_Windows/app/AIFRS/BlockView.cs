@@ -226,7 +226,7 @@ internal static class BlockView
 
     private static UIElement Lines(LineChart chart)
     {
-        var layout = Charts.Lines(chart.Series, ChartWidth, ChartHeight);
+        var layout = Charts.Lines(chart.Series, ChartWidth, ChartHeight, chart.Dotted);
         var canvas = Axes(layout.Y, layout.X);
         var legend = Ui.Row(16);
         for (var i = 0; i < layout.Lines.Count; i++)
@@ -239,6 +239,13 @@ internal static class BlockView
             }
 
             canvas.Children.Add(new Polyline { Points = points, Stroke = colour, StrokeThickness = 2 });
+            foreach (var point in layout.Lines[i].Dotted ? layout.Lines[i].Points : [])
+            {
+                var dot = new Ellipse { Width = 8, Height = 8, Fill = colour };
+                Canvas.SetLeft(dot, AxisRoom + point.X - 4);
+                Canvas.SetTop(dot, point.Y - 4);
+                canvas.Children.Add(dot);
+            }
             legend.Children.Add(Legend(colour, layout.Lines[i].Name));
         }
 

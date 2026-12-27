@@ -203,7 +203,9 @@ mirrors "behind". After the goal date it only says whether the value reaches the
 Choices made here: the "current monthly amount" is the plan's own, stepped up on the plan's anniversaries
 (months are counted whole); a plan needs a target and money invested; chances and ranges are before tax and
 costs, because an entry says nothing about purchase dates; the plan's range ends exactly on the report's
-poor, typical and good figures; an entry cannot be dated before the analysis or after today.
+poor, typical and good figures; an entry cannot be dated before the analysis or after today. An entered
+value is taken to include that month's investment, so it is not added again (the screen says so); the running
+month's growth is still counted in full. A goal date passed with no entry since says so.
 
 ### How monthly investing is computed
 

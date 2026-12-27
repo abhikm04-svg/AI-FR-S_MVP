@@ -18,7 +18,7 @@ const REMIND_AFTER_MONTHS: i32 = 6;
 const REMINDERS_OFF: &str = "plan_reminders_off";
 const MOST_RUPEES: f64 = 1e11;
 
-pub const RULE: &str = "On track: the chance of reaching the target, worked out from your latest value, is within 5 percentage points of the chance the plan started with. Ahead: more than 5 points above it. Behind: more than 5 points below it. All figures are before tax and costs.";
+pub const RULE: &str = "A value you enter is taken to include that month's investment. On track: the chance of reaching the target, worked out from your latest value, is within 5 percentage points of the chance the plan started with. Ahead: more than 5 points above it. Behind: more than 5 points below it. All figures are before tax and costs.";
 
 /// Everything a plan is measured with, copied when it was saved.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -85,6 +85,8 @@ pub enum Status {
     /// The goal date has passed and the value reaches the target.
     Met,
     NotMet,
+    /// The goal date has passed with no value entered on or after it.
+    Passed,
 }
 
 /// The on-track rule.
@@ -201,12 +203,14 @@ pub fn plan_of(analysis: &Analysis<'_>, made: Date) -> std::result::Result<Strin
 }
 
 /// Where the plan stands after the latest of its entries.
-fn standing_of(data: &PlanData, latest: &Values) -> Option<Standing> {
+fn standing_of(data: &PlanData, latest: &Values, today: Date) -> Option<Standing> {
     let elapsed = months_between(data.start(), latest.date).min(data.months);
     let left = data.months - elapsed;
     let (status, chance) = if left == 0 || latest.date >= data.goal_date() {
         let met = latest.value >= data.target_inr;
         (if met { Status::Met } else { Status::NotMet }, None)
+    } else if today >= data.goal_date() {
+        (Status::Passed, None)
     } else {
         let chance = data
             .paths()
@@ -316,12 +320,14 @@ impl Db {
     }
 
     /// The whole plan. CPU-bound.
-    pub fn plan(&self, id: &str, user: &str) -> Result<Option<Plan>> {
+    pub fn plan(&self, id: &str, user: &str, today: Date) -> Result<Option<Plan>> {
         let Some((name, data)) = self.plan_data(id, user)? else {
             return Ok(None);
         };
         let entries = self.entries(id)?;
-        let standing = entries.last().and_then(|e| standing_of(&data, &e.values));
+        let standing = entries
+            .last()
+            .and_then(|e| standing_of(&data, &e.values, today));
         let range = data
             .ranges
             .iter()
@@ -491,8 +497,9 @@ mod tests {
         let data = data();
         assert_eq!(data.goal_date(), date(2028, 1, 31));
         assert!(0.0 < data.start_chance && data.start_chance < 1.0);
-        let at = |day, value| standing_of(&data, &entry(day, value)).unwrap();
-        let start = at(date(2026, 1, 31), 100_000.0);
+        let at = |day, value| standing_of(&data, &entry(day, value), day).unwrap();
+        // The capital and the first month's instalment.
+        let start = at(date(2026, 1, 31), 101_000.0);
         assert_eq!(start.status, Status::OnTrack);
         assert_eq!(start.chance, Some(data.start_chance));
         assert_eq!(start.years_left, 2.0);
@@ -511,6 +518,66 @@ mod tests {
     }
 
     #[test]
+    fn a_goal_date_passed_since_the_last_entry_is_said() {
+        let data = data();
+        let entry = entry(date(2027, 7, 31), 130_000.0);
+        let before = standing_of(&data, &entry, date(2028, 1, 30)).unwrap();
+        assert!(before.chance.is_some() && before.years_left == 0.5);
+        let after = standing_of(&data, &entry, date(2028, 6, 1)).unwrap();
+        assert_eq!(
+            (after.status, after.chance, after.years_left, after.as_of),
+            (Status::Passed, None, 0.0, date(2027, 7, 31))
+        );
+    }
+
+    #[test]
+    fn an_instalment_already_in_the_value_is_not_added_again() {
+        let flat = PlanData {
+            capital: 0.0,
+            monthly_sip: 10_000.0,
+            step_up_pct: 0.0,
+            months: 12,
+            target_inr: 120_000.0,
+            returns: vec![0.0; 24],
+            ..data()
+        };
+        // Half way through the second month, two instalments are in.
+        let day = date(2026, 3, 15);
+        let chance = |value| standing_of(&flat, &entry(day, value), day).unwrap().chance;
+        assert_eq!(chance(20_000.0), Some(1.0));
+        assert_eq!(chance(19_999.0), Some(0.0));
+    }
+
+    #[test]
+    fn a_short_plan_on_its_typical_path_is_on_track() {
+        // Varied returns, so that the typical value is not one of a few steps.
+        let mut plan = PlanData {
+            capital: 0.0,
+            monthly_sip: 10_000.0,
+            step_up_pct: 0.0,
+            months: 12,
+            returns: (0..120)
+                .map(|i| f64::from((i * i * 7 + i * 3) % 101 - 46) / 1000.0)
+                .collect(),
+            ..data()
+        };
+        plan.ranges = plan.paths().ranges(0.0, 12).unwrap();
+        plan.target_inr = plan.ranges[11][1];
+        plan.start_chance = plan
+            .paths()
+            .chance(10_000.0, 0, 12, plan.target_inr)
+            .unwrap();
+        // Mid-month: what the month before typically ended with, and this
+        // month's instalment.
+        for (day, month) in [(date(2026, 3, 15), 1), (date(2026, 7, 15), 5)] {
+            let value = plan.ranges[month - 1][1] + 10_000.0;
+            let standing = standing_of(&plan, &entry(day, value), day).unwrap();
+            assert_eq!(standing.status, Status::OnTrack, "{day} {standing:?}");
+            println!("{day}: {:?} from {}", standing.chance, plan.start_chance);
+        }
+    }
+
+    #[test]
     fn the_expected_range_is_ordered_and_grows_by_the_instalments() {
         let data = data();
         assert_eq!(data.ranges.len(), 24);
@@ -524,8 +591,9 @@ mod tests {
         assert_eq!(ranges[11][1], 12_000.0);
         assert_eq!(ranges[23][1], 25_200.0);
         // From a year in, only the larger instalments are still to come.
-        assert_eq!(flat.paths().chance(0.0, 12, 12, 13_200.0), Some(1.0));
-        assert_eq!(flat.paths().chance(0.0, 12, 12, 13_201.0), Some(0.0));
+        // The running month's is already in the value.
+        assert_eq!(flat.paths().chance(1_100.0, 12, 12, 13_200.0), Some(1.0));
+        assert_eq!(flat.paths().chance(1_100.0, 12, 12, 13_201.0), Some(0.0));
     }
 
     #[test]
@@ -558,7 +626,7 @@ mod tests {
         db.add_plan("p", "u", "Home", "{}").unwrap();
         // Unreadable data is not shown, and does not break the list.
         assert!(db.plans("u", date(2026, 1, 1)).unwrap().is_empty());
-        assert!(db.plan("p", "u").unwrap().is_none());
+        assert!(db.plan("p", "u", date(2026, 1, 1)).unwrap().is_none());
         drop(db);
         std::fs::remove_dir_all(folder).unwrap();
     }
