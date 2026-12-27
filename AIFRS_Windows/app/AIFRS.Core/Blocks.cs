@@ -34,6 +34,9 @@ public sealed record LineChart(
 /// <summary>Where the price chart goes. It is filled in once the prices have arrived.</summary>
 public sealed record PriceSection(IReadOnlyList<Block> Blocks) : Block;
 
+/// <summary>Where the app offers to open a file for the funds with unknown holdings.</summary>
+public sealed record HoldingsFiles(Overlap Overlap) : Block;
+
 public sealed record ScatterChart(IReadOnlyList<AssetMetrics> Assets) : Block;
 
 public sealed record Report(IReadOnlyList<MarkdownLine> Lines) : Block;

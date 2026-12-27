@@ -40,12 +40,19 @@ internal sealed partial class ResultsPage : UserControl
             Ui.Button("Copy report", "CopyReport", () => _shell.Do(() => Copy(session))),
             Ui.Button("Save report…", "SaveReport", () => _shell.Do(() => Save(session)))));
         var prices = Ui.Column(10);
+        var files = Ui.Column(10);
+        Overlap? unknown = null;
         foreach (var block in Results.Build(session, history: null))
         {
             if (block is PriceSection section)
             {
                 Fill(prices, section.Blocks);
                 column.Children.Add(prices);
+            }
+            else if (block is HoldingsFiles holdings)
+            {
+                unknown = holdings.Overlap;
+                column.Children.Add(files);
             }
             else
             {
@@ -72,6 +79,11 @@ internal sealed partial class ResultsPage : UserControl
 
         var whatIf = Ui.Column(10);
         sliders.Children.Add(whatIf);
+        if (unknown is not null)
+        {
+            await FillHoldings(files, unknown);
+        }
+
         await WhatIfPanel.Fill(whatIf, _shell, _id);
         Dictionary<string, List<PricePoint>> history;
         try
@@ -84,6 +96,21 @@ internal sealed partial class ResultsPage : UserControl
         }
 
         Fill(prices, Results.PriceChart(session, history));
+    }
+
+    /// <summary>Each unknown fund's house and page, and the way to open its file.</summary>
+    private async Task FillHoldings(StackPanel panel, Overlap overlap)
+    {
+        var list = await _shell.Api.FundHouses();
+        panel.Children.Add(Ui.Muted(FundFiles.Explanation + " " + FundFiles.LinkRule));
+        var funds = FundFiles.Unknown(overlap, list);
+        for (var i = 0; i < funds.Count; i++)
+        {
+            var house = funds[i].House;
+            panel.Children.Add(FundFilesPage.House($"{funds[i].Fund} ({house.Name})", house, funds[i].Link, $"OverlapLink_{i}"));
+        }
+
+        panel.Children.Add(FundFilesPage.Chooser(_shell, _id, () => _shell.Go(new ResultsPage(_shell, _id))));
     }
 
     private static void Fill(StackPanel panel, IReadOnlyList<AIFRS.Core.Block> blocks)
