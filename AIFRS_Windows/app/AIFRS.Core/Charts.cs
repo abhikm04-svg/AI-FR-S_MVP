@@ -90,11 +90,16 @@ public static class Charts
         return new(x, marks, string.Join('\n', lines));
     }
 
-    /// <summary>Which dot, counted from the left, is nearest to a place.</summary>
-    public static int NearestDot(IReadOnlyList<Dot> dots, double x, double y)
+    /// <summary>How far beyond a dot's edge a pointer still counts as on it.</summary>
+    private const double Reach = 16;
+
+    /// <summary>Which dot, counted from the left, a place is on or close to; none when it is not near any.</summary>
+    public static int? NearestDot(IReadOnlyList<Dot> dots, double x, double y)
     {
+        double Away(Dot d) => Math.Sqrt(Math.Pow(d.X - x, 2) + Math.Pow(d.Y - y, 2));
         var across = dots.OrderBy(d => d.X).ToList();
-        return across.IndexOf(across.MinBy(d => Math.Pow(d.X - x, 2) + Math.Pow(d.Y - y, 2))!);
+        var nearest = across.MinBy(d => Away(d) - d.Radius);
+        return nearest is null || Away(nearest) > nearest.Radius + Reach ? null : across.IndexOf(nearest);
     }
 
     /// <summary>Where a box of the given size goes beside a place: right of it, or left when there is

@@ -838,6 +838,8 @@ ones agreed from the live test.
 - [x] 8, 15: report after the table without repeating it; sources folded; chart line colours
 - [x] 10: history shows horizon, risk, target and mix; whole row opens; filter past eight
 - [x] 11 to 13: empty states, one AI setup offer, fund file search and order
-- [ ] Narrow tables keep name, share and amount; risk chart read-out near a dot
+- [x] Narrow tables show every column, row by row, instead of scrolling; risk chart read-out only
+      near a dot, beside it, with the dot circled. The user saw no read-out on their PC and the cause
+      was not reproduced here (no Windows); the pointer-leaving handling is also hardened
 - [ ] First-time walk-through test with a picture after each step
 

@@ -324,6 +324,25 @@ public partial class JourneyTests
         }
 
         Assert.True(Whole("Scatter"), $"the scatter can be seen whole: {app.Find("Scatter").BoundingRectangle} in {view}");
+        // With the mouse: the first dot's number is beside its dot, on one of four sides.
+        var one = app.Find("Scatter").FindFirstDescendant(by => by.ByName("1"))?.BoundingRectangle
+            ?? throw new InvalidOperationException("The first dot's number is not there: " + app.ScreenText());
+        var (middle, height) = (one.Left + (one.Width / 2), one.Top + (one.Height / 2));
+        System.Drawing.Point[] beside =
+            [new(one.Left - 6, height), new(one.Right + 6, height), new(middle, one.Bottom + 6), new(middle, one.Top - 6)];
+        var tries = 0;
+        var onDot = Retry.WhileFalse(
+            () =>
+            {
+                Mouse.Position = beside[tries++ % beside.Length];
+                MouseEvent(MouseMoved, 1, 0, 0, IntPtr.Zero);
+                Thread.Sleep(150);
+                return app.Has("ScatterReadOut");
+            },
+            TimeSpan.FromSeconds(30)).Success;
+        InstalledApp.Shot(app, "scatter-hover");
+        Assert.True(onDot, $"pointing at a dot shows its values: beside {one}");
+
         app.Find("Scatter").Focus();
         Keyboard.Press(VirtualKeyShort.RIGHT);
         Assert.Contains("volatility", app.Find("ScatterReadOut").Name, StringComparison.Ordinal);

@@ -157,7 +157,10 @@ public sealed class GapTests
 
         Dot[] dots = [new(90, 10, 4, "right", true), new(10, 40, 4, "left", false)];
         Assert.Equal(1, Charts.NearestDot(dots, 80, 12));
-        Assert.Equal(0, Charts.NearestDot(dots, 0, 0));
+        Assert.Equal(0, Charts.NearestDot(dots, 10, 58));
+        // Away from every dot there is nothing to say.
+        Assert.Null(Charts.NearestDot(dots, 10, 62));
+        Assert.Null(Charts.NearestDot([], 0, 0));
 
         Assert.Equal((26, 15), Charts.TipPlace(10, 25, 40, 20, 100, 100));
         Assert.Equal((34, 80), Charts.TipPlace(90, 99, 40, 20, 100, 100));

@@ -12,7 +12,8 @@ using Point = Windows.Foundation.Point;
 namespace AIFRS;
 
 /// <summary>What a chart says about one of its places, in the plot's own coordinates.</summary>
-internal sealed record ChartReading(Point At, string Text, List<(Point At, Brush Colour)> Marks, bool Rule);
+/// <param name="Ring">The radius of the dot spoken of, which is then circled and the box put beside it.</param>
+internal sealed record ChartReading(Point At, string Text, List<(Point At, Brush Colour)> Marks, bool Rule, double Ring = 0);
 
 /// <summary>A chart drawn at the size it is given. Pointing at it, or the arrow keys, shows the
 /// values beside the place.</summary>
@@ -45,7 +46,15 @@ internal abstract partial class ChartView : UserControl
 
         whole.SizeChanged += (_, args) => Redraw(args.NewSize.Width);
         whole.PointerMoved += (_, args) => Point(args.GetCurrentPoint(whole));
-        whole.PointerExited += (_, _) => Choose(null, null);
+        whole.PointerExited += (_, args) =>
+        {
+            // A mark inside the chart also reports the pointer leaving it: only leaving the chart counts.
+            var at = args.GetCurrentPoint(whole).Position;
+            if (at.X <= 0 || at.Y <= 0 || at.X >= whole.ActualWidth || at.Y >= whole.ActualHeight)
+            {
+                Choose(null, null);
+            }
+        };
         whole.PointerPressed += (_, _) => Focus(FocusState.Pointer);
         LostFocus += (_, _) => Choose(null, null);
         KeyDown += (_, args) =>
@@ -84,7 +93,8 @@ internal abstract partial class ChartView : UserControl
     /// <summary>Draws into a plot of <see cref="PlotWidth"/> by <see cref="Tall"/>, right of the axis room.</summary>
     protected abstract void Draw(Canvas canvas);
 
-    protected abstract int Nearest(Point inPlot);
+    /// <summary>The place pointed at, or none.</summary>
+    protected abstract int? Nearest(Point inPlot);
 
     protected abstract ChartReading Read(int place);
 
@@ -151,6 +161,13 @@ internal abstract partial class ChartView : UserControl
             });
         }
 
+        if (reading.Ring > 0)
+        {
+            var round = (reading.Ring * 2) + 8;
+            Place(_over, new Ellipse { Width = round, Height = round, Stroke = Theme.Muted, StrokeThickness = 2 },
+                AxisRoom + reading.At.X - (round / 2), reading.At.Y - (round / 2));
+        }
+
         foreach (var (at, colour) in reading.Marks)
         {
             Place(_over, new Ellipse { Width = 10, Height = 10, Fill = colour }, AxisRoom + at.X - 5, at.Y - 5);
@@ -167,7 +184,8 @@ internal abstract partial class ChartView : UserControl
             Child = Ui.Text(reading.Text).Id(_readOutId),
         };
         tip.Measure(new Windows.Foundation.Size(tip.MaxWidth, double.PositiveInfinity));
-        var from = pointer ?? new Point(AxisRoom + reading.At.X, reading.At.Y);
+        // Beside the dot it speaks of; on a line chart, beside the pointer.
+        var from = reading.Ring > 0 || pointer is not { } pointed ? new Point(AxisRoom + reading.At.X, reading.At.Y) : pointed;
         var (left, top) = Charts.TipPlace(
             from.X, from.Y, tip.DesiredSize.Width, tip.DesiredSize.Height, PlotWidth + AxisRoom + RightRoom, PlotHeight + FootRoom);
         Place(_over, tip, left, top);
@@ -216,7 +234,7 @@ internal sealed partial class LineChartView : ChartView
         }
     }
 
-    protected override int Nearest(Windows.Foundation.Point inPlot) => Charts.NearestDay(_chart.Series, inPlot.X, PlotWidth);
+    protected override int? Nearest(Windows.Foundation.Point inPlot) => Charts.NearestDay(_chart.Series, inPlot.X, PlotWidth);
 
     protected override ChartReading Read(int place)
     {
@@ -277,7 +295,7 @@ internal sealed partial class ScatterChartView : ChartView
         }
     }
 
-    protected override int Nearest(Windows.Foundation.Point inPlot) =>
+    protected override int? Nearest(Windows.Foundation.Point inPlot) =>
         Charts.NearestDot(Charts.Scatter(_chart.Assets, PlotWidth, Tall).Dots, inPlot.X, inPlot.Y);
 
     protected override ChartReading Read(int place)
@@ -285,7 +303,6 @@ internal sealed partial class ScatterChartView : ChartView
         // Left to right, so that the arrow keys go the way they point.
         var dot = Charts.Scatter(_chart.Assets, PlotWidth, Tall).Dots.OrderBy(d => d.X).ElementAt(place);
         var at = new Windows.Foundation.Point(dot.X, dot.Y);
-        var marks = new List<(Windows.Foundation.Point, Brush)> { (at, dot.Rising ? _rising : _falling) };
-        return new ChartReading(at, dot.Label, marks, Rule: false);
+        return new ChartReading(at, dot.Label, [], Rule: false, Ring: dot.Radius);
     }
 }

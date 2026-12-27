@@ -170,7 +170,73 @@ internal static class BlockView
             Padding = new Thickness(0, 0, 0, 12),
         };
         sideways.ViewChanging += (_, args) => names.ForEach(n => n.X = args.NextView.HorizontalOffset);
-        return sideways;
+        return header && table.Headers.Count > 3 ? Fitted(table, grid, sideways) : sideways;
+    }
+
+    /// <summary>The table as columns where they fit, and otherwise row by row with every column named
+    /// under the row's name, so that nothing is out of sight.</summary>
+    private static Grid Fitted(Table table, Grid columns, ScrollViewer wide)
+    {
+        var stacked = Stacked(table);
+        stacked.Visibility = Visibility.Collapsed;
+        var both = new Grid();
+        both.Children.Add(wide);
+        both.Children.Add(stacked);
+        var needed = 0d;
+        void Choose()
+        {
+            if (needed > 0 && both.ActualWidth > 0)
+            {
+                var narrow = needed > both.ActualWidth + 1;
+                wide.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+                stacked.Visibility = narrow ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
+        columns.SizeChanged += (_, args) =>
+        {
+            needed = Math.Max(needed, args.NewSize.Width);
+            Choose();
+        };
+        both.SizeChanged += (_, _) => Choose();
+        return both;
+    }
+
+    private static StackPanel Stacked(Table table)
+    {
+        var rows = Ui.Column(0);
+        foreach (var row in table.Rows)
+        {
+            var name = Ui.Text(row[0]);
+            name.FontWeight = FontWeights.SemiBold;
+            var rest = Ui.Row(16);
+            for (var column = 1; column < row.Count; column++)
+            {
+                var cell = Ui.Text($"{table.Headers[column]}: {row[column]}");
+                if (Look.ToneOf(row[column]) is var tone && tone != Tone.Plain)
+                {
+                    cell.Foreground = Theme.Of(tone);
+                }
+
+                if (table.Help?.GetValueOrDefault(table.Headers[column]) is { } help)
+                {
+                    ToolTipService.SetToolTip(cell, help);
+                    AutomationProperties.SetHelpText(cell, help);
+                }
+
+                rest.Children.Add(cell);
+            }
+
+            rows.Children.Add(new Border
+            {
+                Child = Ui.Column(4, name, rest),
+                Padding = new Thickness(0, 8, 0, 8),
+                BorderBrush = Theme.Line,
+                BorderThickness = new Thickness(0, 0, 0, 1),
+            });
+        }
+
+        return rows;
     }
 
     /// <summary>As many cards across as the width holds.</summary>
