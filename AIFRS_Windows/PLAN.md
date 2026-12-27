@@ -550,14 +550,29 @@ focused, value, contra, dividend yield, tax saver and whole-market index funds a
 assumption: their holdings are not read for this); a sector or theme fund stays a satellite, outside
 the split. A size with no eligible holding gives its share to the next larger size, and a note says so.
 
+**One fund category**
+
+- No more than 20% of the portfolio in any one equity fund category (mid cap, small cap, focused,
+  flexi cap and so on). Reason: a fifth, so one style of management is never a quarter or more, as
+  focused funds were in the live test. Large-cap index funds and ETFs are outside it: they hold the
+  large market itself and carry no manager's style. The 25% limit on one holding still applies to them.
+- Where this and the size split disagree (mid cap at Aggressive can ask for 21%), the category limit
+  wins and the excess goes to the next larger size. If no large-cap index fund or other category is
+  eligible to take it, the largest-company holding takes it and a warning says so.
+
 **Debt**
 
 - Debt funds are always scored on the defensive weights, whatever the goal's growth tilt.
+- A fund that swings less than 1% a year has no Sharpe, Sortino or Calmar ratio (the floor shown on
+  screen since the correctness fixes), so those are left out of its score instead of deciding it, and
+  its swings count as 1% when holdings are weighted. Liquid funds then neither win on a ratio of
+  almost nothing nor take the whole debt share.
 - Credit risk funds: left out below Aggressive; where allowed, at most one, at most 10% of the
   portfolio, and never the only debt fund.
-- When debt is more than 20% of the portfolio: at most one fund from each debt category and at most
-  20% in any one debt fund. Reason: one manager's or one issuer's failure then touches a fifth at most.
-- Too few eligible debt funds to hold to the 20%: the calmest fund that is not credit risk takes more,
+- When debt is more than 10% of the portfolio: at least two debt funds from different categories, at
+  most one from each, none above 60% of the debt share or 25% of the portfolio. So 15% debt
+  (retirement over 25 years) is at least two funds. Reason: it no longer rests on one manager.
+- Too few eligible debt funds to hold to this: the calmest fund that is not credit risk takes more,
   and a warning names it. No other rule bends.
 
 **Time**
@@ -567,10 +582,13 @@ the split. A size with no eligible holding gives its share to the next larger si
 - The results say either in one line.
 
 **Gold**: only when ticked, never above the goal mix's gold share, and screened on its own limit of
-25% a year of price swings instead of the risk level's per-holding limit (which shuts gold out at
-Conservative). The goal's limit on the worst fall still applies.
+25% a year of price swings instead of the risk level's per-holding limit (in the live test at
+Moderate every gold fund failed that 20% limit). The goal's limit on the worst fall still applies.
+The 25% is provisional: real swings measured from AMFI's prices are to be added here before building,
+and the limit set where gold in an ordinary year passes. **Silver is not gold**: silver funds and ETFs
+are left out, since they swing far more and do not steady a portfolio in the same way.
 
-**Unchanged**: at most 25% in one holding (except where the debt rule above says), at most two
+**Unchanged**: at most 25% in one holding and four holdings per class, at most two
 satellites of 10% each, and a higher target return never brings in riskier holdings (a test will hold
 this). The same rules run in the out-of-sample and walk-forward tests, what-if, plans and the portfolio
 comparison. The what-if note about a risk step changing nothing will be rewritten, since a step now
@@ -582,6 +600,12 @@ debt and gold rules in `scoring.rs` and `portfolio.rs`; notes; the other paths a
 (retirement, 25 years, Moderate, ₹10,00,000 and ₹30,000 a month: holds gold, no credit risk fund, and
 more than one debt fund where available); parity checks kept where the rules still match Python, the
 differences listed under "Deliberate differences".
+
+**Separate small change, after the look is merged**: name the two Budget memoranda as the tax rules'
+sources (`https://www.indiabudget.gov.in/doc/memo.pdf` and
+`https://www.indiabudget.gov.in/budget2024-25/doc/memo.pdf`), saying they are memoranda to the Bills,
+not the Acts as passed; transaction tax rates and stamp duty keep their present sources. Another
+session read them; this one cannot open that site. No rate changes.
 
 **Old against new**: before merging, run both rule sets through the out-of-sample test on the same
 prices for five cases (retirement 25 years Moderate and Aggressive, wealth 10 and 1 years Moderate,
@@ -816,10 +840,6 @@ The live probe of the data sources now gates like every other job.
 
 ## Needs the user
 
-- **Cite the Budget memoranda for the tax rules.** Another session reports that the memoranda to the
-  Finance Bills on `www.indiabudget.gov.in` cover the rates the app uses and need no rate changed.
-  This session cannot reach that host, so it has not read them and the app still names its old
-  sources. Allow the host in the environment's network settings and they can be checked and cited.
 - **GitHub Actions is not starting jobs** (seen 27 December 2026): "recent account payments have failed
   or your spending limit needs to be increased". Fix under GitHub Settings, Billing and plans. Until
   then no pull request can be merged, because every check must be green. Work goes on, checked on
