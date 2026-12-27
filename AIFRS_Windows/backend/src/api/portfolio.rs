@@ -163,7 +163,7 @@ async fn known(state: &AppState, portfolio: &Portfolio) -> Result<Known, Refusal
         .nav_series(&codes, crate::series::add_days(today, -10 * 365))?;
     let debt = debt.into_iter().collect();
     let mut benchmarks = bm::select_benchmarks(&downloaded, debt_peer_curve(&universe, &debt));
-    benchmarks.safe = rates::safe_rate();
+    benchmarks.use_dated_safe_rate(rates::safe_rate());
     let now = rates::current(&app.db, today);
     Ok(Known {
         prices,

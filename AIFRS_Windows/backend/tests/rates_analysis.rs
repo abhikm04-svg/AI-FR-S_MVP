@@ -71,7 +71,7 @@ fn an_analysis_with_rates_uses_them_and_says_so() {
         let metrics = researcher::universe_metrics(&universe, &prices, &Default::default());
         let screen = analyst::screen(&metrics, &prefs, &[]);
         let shortlist = analyst::shortlist(&screen.eligible);
-        let run = |rates: Option<&Rates>| {
+        let run = |rates: Option<&Rates>, universe: &[AssetRef]| {
             backtester::analyse(&backtester::Inputs {
                 rates,
                 shortlist: &shortlist,
@@ -80,11 +80,11 @@ fn an_analysis_with_rates_uses_them_and_says_so() {
                 seed: name,
                 prices: &prices,
                 downloaded: &downloaded,
-                universe: &universe,
+                universe,
             })
             .unwrap_or_else(|e| panic!("{name}: {}", e.0))
         };
-        let (plain, dated) = (run(None), run(Some(&used)));
+        let (plain, dated) = (run(None, &universe), run(Some(&used), &universe));
         // Each return is measured against the safe rate of its own date.
         assert_ne!(
             plain.summary.portfolio.sharpe_ratio, dated.summary.portfolio.sharpe_ratio,
@@ -118,6 +118,11 @@ fn an_analysis_with_rates_uses_them_and_says_so() {
             );
         };
         near(outcome.assumed_return_pct.unwrap(), years);
+        // Without debt funds to compare with, the benchmark is named after the yields.
+        let label = |rates| run(rates, &[]).summary.benchmark_label;
+        let (flat, bills) = (label(None), label(Some(&used)));
+        assert!(flat.contains("6% debt accrual"), "{name}: {flat}");
+        assert!(bills.contains("Treasury bill accrual"), "{name}: {bills}");
         // And, asked about another horizon, the yield's share of it changes.
         let analysis = whatif::Analysis {
             prefs: &prefs,

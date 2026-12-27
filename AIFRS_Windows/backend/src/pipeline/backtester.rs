@@ -348,10 +348,7 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
     let mut benchmarks =
         bm::select_benchmarks(inputs.downloaded, debt_peer_curve(universe, prices));
     if inputs.rates.is_some() {
-        benchmarks.safe = rates::safe_rate();
-        if benchmarks.debt.is_none() {
-            benchmarks.debt_name = bm::BILL_ACCRUAL_NAME;
-        }
+        benchmarks.use_dated_safe_rate(rates::safe_rate());
     }
     let shortlist = pf::attach_benchmark_stats(inputs.shortlist, prices, &benchmarks);
 

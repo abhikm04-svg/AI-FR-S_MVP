@@ -1352,6 +1352,10 @@ async fn a_statement_is_checked_kept_analysed_and_deleted() {
         fund["record"]["benchmark_yearly_pct"].is_number(),
         "{report}"
     );
+    // With no debt funds to compare with, the debt part grows at the bill yields.
+    let said = report.to_string();
+    assert!(said.contains("Treasury bill accrual"), "{said}");
+    assert!(!said.contains("6% debt accrual"), "{said}");
     assert!(
         report["backtest"]["portfolio"]["cagr_pct"].is_number(),
         "{report}"

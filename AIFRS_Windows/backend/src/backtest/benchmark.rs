@@ -40,7 +40,18 @@ pub struct Benchmarks {
 
 const ACCRUAL_NAME: &str = "6% debt accrual";
 /// The accrual's name when each year grows at its own safe return.
-pub const BILL_ACCRUAL_NAME: &str = "Treasury bill accrual";
+const BILL_ACCRUAL_NAME: &str = "Treasury bill accrual";
+
+impl Benchmarks {
+    /// Measures risk against each year's own safe yield, and names the debt leg
+    /// after it where no debt funds stand in.
+    pub fn use_dated_safe_rate(&mut self, safe: SafeRate) {
+        self.safe = safe;
+        if self.debt.is_none() {
+            self.debt_name = BILL_ACCRUAL_NAME;
+        }
+    }
+}
 
 /// The value (base 100) of the median fund: each day's median return across the funds
 /// that have a price that day, so no fund needs to exist throughout.
