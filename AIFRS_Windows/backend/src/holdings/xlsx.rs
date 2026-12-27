@@ -12,7 +12,10 @@ const MAX_UNPACKED: u64 = 80_000_000;
 const MAX_SHEETS: usize = 200;
 const MAX_ROWS: usize = 20_000;
 const MAX_COLUMNS: usize = 64;
-const MAX_CELLS: usize = 400_000;
+/// Cells held, the empty ones before and between them included, and the text
+/// in them: a small file can repeat or scatter into far more than it is.
+const MAX_CELLS: usize = 1_000_000;
+const MAX_TEXT: usize = 16_000_000;
 const MAX_CELL_CHARS: usize = 300;
 
 /// Rows by row number (from 0), each a list of cells by column.
@@ -57,7 +60,7 @@ pub fn sheets(bytes: &[u8]) -> Result<Vec<(String, Rows)>, String> {
         Some(_) => shared_strings(&parts.text("xl/sharedStrings.xml")?)?,
         None => Vec::new(),
     };
-    let mut cells = 0;
+    let mut held = Held::default();
     let mut sheets = Vec::new();
     for (name, id) in listed {
         let target = targets
@@ -69,7 +72,7 @@ pub fn sheets(bytes: &[u8]) -> Result<Vec<(String, Rows)>, String> {
             Some(absolute) => absolute.to_string(),
             None => format!("xl/{target}"),
         };
-        let rows = rows(&parts.text(&path)?, &shared, &mut cells)?;
+        let rows = rows(&parts.text(&path)?, &shared, &mut held)?;
         sheets.push((name, rows));
     }
     Ok(sheets)
@@ -195,7 +198,14 @@ fn place(reference: &str) -> Option<(usize, usize)> {
     Some((row.checked_sub(1)?, column - 1))
 }
 
-fn rows(xml: &str, shared: &[String], cells: &mut usize) -> Result<Rows, String> {
+/// What has been kept of a workbook so far.
+#[derive(Default)]
+struct Held {
+    cells: usize,
+    text: usize,
+}
+
+fn rows(xml: &str, shared: &[String], held: &mut Held) -> Result<Rows, String> {
     let mut rows: Rows = Vec::new();
     // The cell being read: where it is, its type, and its value so far.
     let mut cell: Option<((usize, usize), String, String)> = None;
@@ -226,15 +236,20 @@ fn rows(xml: &str, shared: &[String], cells: &mut usize) -> Result<Rows, String>
                     if value.is_empty() || column >= MAX_COLUMNS {
                         return Ok(());
                     }
-                    *cells += 1;
-                    if row >= MAX_ROWS || *cells > MAX_CELLS {
+                    if row >= MAX_ROWS {
                         return Err(TOO_LARGE.into());
                     }
                     if rows.len() <= row {
+                        held.cells += row + 1 - rows.len();
                         rows.resize(row + 1, Vec::new());
                     }
                     if rows[row].len() <= column {
+                        held.cells += column + 1 - rows[row].len();
                         rows[row].resize(column + 1, String::new());
+                    }
+                    held.text += value.len();
+                    if held.cells > MAX_CELLS || held.text > MAX_TEXT {
+                        return Err(TOO_LARGE.into());
                     }
                     rows[row][column] = value;
                 }

@@ -210,6 +210,12 @@ public static class Results
     private static string OverlapOf(OverlapPair pair) =>
         pair.OverlapPct is null ? "Unknown" : Format.Pct(pair.OverlapPct);
 
+    private static string UnknownHoldings(Overlap overlap) =>
+        $"Equity funds making up {Format.Pct(overlap.UnknownPct)} of the portfolio have unknown holdings "
+        + "and are left out of the figures below. Unknown does not mean no overlap.";
+
+    private const string LargestHeading = "Largest companies across funds and direct shares";
+
     private static void OverlapBlocks(List<Block> blocks, Overlap overlap)
     {
         blocks.Add(new Section("Fund overlap", OverlapMethod));
@@ -218,9 +224,7 @@ public static class Results
             [.. overlap.Funds.Select(f => (IReadOnlyList<string>)[f.Name, Holdings(f)])]));
         if (overlap.UnknownPct > 0)
         {
-            blocks.Add(new Warning(
-                $"The holdings of {Format.Pct(overlap.UnknownPct)} of the portfolio's equity funds are unknown "
-                + "and are left out of the figures below. Unknown does not mean no overlap."));
+            blocks.Add(new Warning(UnknownHoldings(overlap)));
         }
 
         if (overlap.Pairs.Count > 0)
@@ -232,7 +236,7 @@ public static class Results
 
         if (overlap.LargestStocks.Count > 0)
         {
-            blocks.Add(new Subheading("Largest companies across funds and direct shares"));
+            blocks.Add(new Subheading(LargestHeading));
             blocks.Add(new Table(
                 ["Company", "Of the portfolio", "Through funds", "Held directly"],
                 [.. overlap.LargestStocks.Select(s => (IReadOnlyList<string>)
@@ -246,9 +250,19 @@ public static class Results
     {
         var lines = new List<string> { "", "", "# **Fund overlap**", OverlapMethod };
         lines.AddRange(overlap.Funds.Select(f => $"- {f.Name}: {Holdings(f)}"));
+        if (overlap.UnknownPct > 0)
+        {
+            lines.Add(UnknownHoldings(overlap));
+        }
+
         lines.AddRange(overlap.Pairs.Select(p =>
             $"- {p.First} and {p.Second}: overlap {OverlapOf(p)}"
             + (p.LargestShared.Count > 0 ? $" ({Shared(p)})" : "")));
+        if (overlap.LargestStocks.Count > 0)
+        {
+            lines.Add(LargestHeading + ":");
+        }
+
         lines.AddRange(overlap.LargestStocks.Select(s =>
             $"- {s.Name}: {Format.Pct(s.PortfolioPct, 2)} of the portfolio"));
         lines.AddRange(overlap.Notes);

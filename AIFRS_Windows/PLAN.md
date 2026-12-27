@@ -211,8 +211,7 @@ month's growth is still counted in full. A goal date passed with no entry since 
 
 - [x] 6.a Possible sources listed
 - [ ] 6.b Terms, coverage, format, frequency and failures recorded for each: **only in part**, see below
-- [ ] 6.c A sample checked against a factsheet: **not done**. The terms could not be read, and the sites are
-  blocked from the build sessions
+- [x] 6.c A sample checked against a factsheet: done for PPFAS in step 2, see "6.c, real files" below
 - [x] 6.d Options recorded; stopped for your decision
 
 Read on 27 December 2026 as **search results only**. The network of the build sessions refuses AMFI's, the
@@ -277,8 +276,8 @@ site is not asked for holdings. Whether other houses' files may be opened by han
 decision**; the reader works on a file's bytes, and no screen to open one is built.
 
 How it asks: only when a portfolio holds an equity fund of one of the two; as `AIFRS`, with no cookies;
-redirects stay on the same site; a file is fetched once; a page is looked at only while the last month-end's
-files are missing, at most every 3 days, and not for 30 days after a refusal. The requests tell a fund house
+redirects stay on the same site; a file is fetched once; a scheme missing from a newer month keeps its earlier
+holdings and date; a page is looked at only while the last month-end's files are missing, at most every 3 days, and not for 30 days after a refusal. The requests tell a fund house
 that someone uses the app, not what they hold.
 
 A fund is matched to a scheme by its name only, exactly, without plan and option; a renamed scheme shows as
@@ -288,9 +287,11 @@ scheme whose shares come to under 20% is treated as not read. Old means a month-
 done: overlap for an imported statement portfolio.
 
 **6.c, real files** (run by the coordinating session on the November 2026 files with
-`cargo run --example read_holdings -- <ppfas|tata> <file.xlsx>`): PPFAS matches its factsheet's ten largest
-holdings. Tata's first run showed two faults, now fixed (every scheme read as "Index", and three dated by a
-note); a second run on the fixed code is awaited.
+`cargo run --example read_holdings -- <ppfas|tata> <file.xlsx>`, last on af1a153): PPFAS's Flexi Cap ten
+largest match the published factsheet in name and percentage, 10 of 10, and its total matches the file's.
+Tata's workbook reads 66 schemes, all dated 30 November, 63 adding up to the sum of the file's rows and three
+differing only by hedging rows that are left out; it was checked **against its own totals, not a factsheet**.
+The first Tata run had found two faults, since fixed.
 
 ### Phase 7: import your own portfolio from a CAS statement
 

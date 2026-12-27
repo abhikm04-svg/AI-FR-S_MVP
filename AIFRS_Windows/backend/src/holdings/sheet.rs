@@ -132,7 +132,6 @@ fn scheme(rows: &Rows, scale: f64) -> Option<Scheme> {
         !c.is_empty() && !c.eq_ignore_ascii_case("index")
     })?;
     let title = title.split('(').next().unwrap_or_default().trim();
-    // Only the statement's own date: notes above the table carry others.
     let yields: Vec<usize> = rows[at]
         .iter()
         .enumerate()
@@ -142,6 +141,7 @@ fn scheme(rows: &Rows, scale: f64) -> Option<Scheme> {
         })
         .map(|(n, _)| n)
         .collect();
+    // Only the statement's own date: notes above the table carry others.
     let as_of = rows[..at]
         .iter()
         .flatten()

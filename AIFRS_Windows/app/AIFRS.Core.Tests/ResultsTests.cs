@@ -85,12 +85,15 @@ public class ResultsTests
         Assert.Contains("Unknown", cells);
         Assert.Contains("None", cells);
         Assert.Contains("11.25%", cells);
-        Assert.Contains(blocks, b => b is Warning { Text: var t } && t.Contains("25.0%", StringComparison.Ordinal));
+        const string unknown = "Equity funds making up 25.0% of the portfolio have unknown holdings";
+        Assert.Contains(blocks, b => b is Warning { Text: var t } && t.StartsWith(unknown, StringComparison.Ordinal));
         Assert.Contains(blocks, b => b is Note { Text: "A note." });
         var text = Results.Export(session);
         Assert.Contains("- Known Fund and Other Fund: overlap 14.0% (Infosys 5.0%)", text, StringComparison.Ordinal);
         Assert.Contains("- Known Fund and Unread Fund: overlap Unknown", text, StringComparison.Ordinal);
         Assert.Contains("- Infosys: 11.25% of the portfolio", text, StringComparison.Ordinal);
+        Assert.Contains(unknown, text, StringComparison.Ordinal);
+        Assert.Contains("Largest companies across funds and direct shares:", text, StringComparison.Ordinal);
         Assert.EndsWith(Legal.Disclaimer, text.TrimEnd());
 
         var bare = Results.Build(session with { Overlap = new() }, NoHistory);

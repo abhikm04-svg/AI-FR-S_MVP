@@ -327,3 +327,32 @@ fn a_foreign_bond_or_fund_unit_is_not_a_company() {
     let marked: Vec<bool> = found.securities.iter().map(|s| s.not_a_share).collect();
     assert_eq!(marked, [false, true]);
 }
+
+#[test]
+fn a_small_file_cannot_be_read_into_far_more_than_it_is() {
+    // Long text repeated in a wide sheet.
+    let long = "x".repeat(300);
+    let rows = vec![vec![long; 26]; 2_500];
+    let file = workbook(&[("a", rows)]);
+    assert!(file.len() < 1_000_000);
+    assert!(schemes(&file, 1.0).unwrap_err().contains("larger than"));
+    // One cell far along every row of many sheets.
+    let mut row = vec![String::new(); 25];
+    row.push("1".into());
+    let rows = vec![row; 20_000];
+    let file = workbook(&[("a", rows.clone()), ("b", rows)]);
+    assert!(schemes(&file, 1.0).unwrap_err().contains("larger than"));
+}
+
+#[test]
+fn an_indian_company_with_fund_in_its_name_is_still_a_company() {
+    let holdings = [("SBI Funds Management Ltd", A, "0.5")];
+    let file = invented::ppfas(
+        "Parag Parikh Flexi Cap Fund",
+        "November 30, 2026",
+        &holdings,
+    );
+    let found = schemes(&file, 1.0).unwrap().remove(0);
+    assert!(found.securities[0].not_a_share);
+    assert_eq!(pair(&found, &found), Some(50.0));
+}

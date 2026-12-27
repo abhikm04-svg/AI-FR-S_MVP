@@ -103,8 +103,15 @@ struct Kept {
     /// When its page was last looked at, and why that brought nothing.
     checked: Option<Date>,
     problem: Option<String>,
-    /// The month-end of the newest files fetched: none is fetched twice.
+    /// The newest month-end whose files have all been read and cover every
+    /// scheme held before.
     fetched: Option<Date>,
+    /// The files already downloaded, and those of them that could be read: none
+    /// is fetched twice, and a corrected copy has another address.
+    #[serde(default)]
+    tried: Vec<String>,
+    #[serde(default)]
+    read: Vec<String>,
     schemes: Vec<Scheme>,
 }
 
@@ -222,39 +229,31 @@ impl Holdings {
         kept.checked = Some(today);
         kept.problem = Some(UNREACHABLE.into());
         self.keep(house, &kept);
-        let download = tokio::time::timeout(HOUSE_TIMEOUT, self.download(house, &kept, today));
-        match download.await.unwrap_or(Err(UNREACHABLE)) {
-            Ok(Some((date, schemes))) => {
-                kept.fetched = Some(date);
-                kept.problem = schemes.is_empty().then(|| UNREADABLE.into());
-                if !schemes.is_empty() {
-                    kept.schemes = schemes;
-                }
-            }
-            Ok(None) => kept.problem = None,
-            Err(problem) => kept.problem = Some(problem.into()),
-        }
+        let download = tokio::time::timeout(HOUSE_TIMEOUT, self.download(house, &mut kept, today));
+        kept.problem = download
+            .await
+            .unwrap_or(Err(UNREACHABLE))
+            .err()
+            .map(str::to_string);
         self.keep(house, &kept);
         kept
     }
 
-    /// The newer month's schemes, or nothing when there is no newer month.
+    /// Takes into `kept` whatever the latest month's files add to it.
     async fn download(
         &self,
         house: House,
-        kept: &Kept,
+        kept: &mut Kept,
         today: Date,
-    ) -> Result<Option<(Date, Vec<Scheme>)>, &'static str> {
+    ) -> Result<(), &'static str> {
         let base = house.base(&self.endpoints).to_string();
-        let host = url::Url::parse(&base)
-            .ok()
-            .and_then(|u| u.host_str().map(str::to_string));
+        let home = url::Url::parse(&base).map_err(|_| UNREACHABLE)?.origin();
         // A redirect elsewhere is not followed: only this house is contacted.
         let client = reqwest::Client::builder()
             .user_agent(USER_AGENT)
             .timeout(Duration::from_secs(30))
             .redirect(reqwest::redirect::Policy::custom(move |attempt| {
-                if attempt.url().host_str() == host.as_deref() && attempt.previous().len() < 5 {
+                if attempt.url().origin() == home && attempt.previous().len() < 5 {
                     attempt.follow()
                 } else {
                     attempt.stop()
@@ -272,24 +271,46 @@ impl Holdings {
         let page = String::from_utf8_lossy(&page);
         let (date, paths) = house.links(&page, today).ok_or(UNREADABLE)?;
         if kept.fetched.is_some_and(|f| f >= date) {
-            return Ok(None);
+            return Ok(());
         }
-        let mut schemes = Vec::new();
-        for (n, path) in paths.iter().enumerate() {
-            if n > 0 {
-                tokio::time::sleep(BETWEEN_FILES).await;
+        kept.tried.retain(|p| paths.contains(p));
+        kept.read.retain(|p| paths.contains(p));
+        let held: Vec<String> = kept.schemes.iter().map(|s| plain_name(&s.name)).collect();
+        for path in &paths {
+            if kept.tried.contains(path) {
+                continue;
             }
+            tokio::time::sleep(BETWEEN_FILES).await;
             let bytes = get(&client, &format!("{base}{path}")).await.map_err(why)?;
             let scale = house.scale();
             let read = tokio::task::spawn_blocking(move || sheet::schemes(&bytes, scale)).await;
+            kept.tried.push(path.clone());
             if let Ok(Ok(found)) = read {
-                schemes.extend(found.into_iter().map(|mut s| {
-                    s.as_of = s.as_of.or(Some(date));
-                    s
-                }));
+                kept.read.push(path.clone());
+                // A scheme not in these files keeps its earlier holdings, which
+                // are shown with their own date.
+                for mut scheme in found {
+                    scheme.as_of = scheme.as_of.or(Some(date));
+                    let name = plain_name(&scheme.name);
+                    kept.schemes.retain(|s| plain_name(&s.name) != name);
+                    kept.schemes.push(scheme);
+                }
             }
+            self.keep(house, kept);
         }
-        Ok(Some((date, schemes)))
+        if paths.iter().any(|p| !kept.read.contains(p)) {
+            return Err(UNREADABLE);
+        }
+        let covered = held.iter().all(|name| {
+            kept.schemes
+                .iter()
+                .any(|s| plain_name(&s.name) == *name && s.as_of.is_some_and(|d| d >= date))
+        });
+        // A month only partly out is looked at again.
+        if covered {
+            kept.fetched = Some(date);
+        }
+        Ok(())
     }
 
     /// The overlap within an illustrative portfolio. Nothing is downloaded unless it has

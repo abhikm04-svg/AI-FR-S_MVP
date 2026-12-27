@@ -157,7 +157,7 @@ pub fn last_day() -> Date {
 }
 
 #[path = "../support/workbook.rs"]
-mod workbook;
+pub mod workbook;
 
 /// The month-end the invented fund-house files are for.
 pub fn month_end() -> Date {
