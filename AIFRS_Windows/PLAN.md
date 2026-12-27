@@ -474,7 +474,7 @@ Rates are never used to predict share prices.
 - [x] 8.f Rate and inflation scenarios (debt funds' rate sensitivity is assumed by type, not measured)
 - [x] 8.g Rates shown in the app, reports, copy and save; the AI is given only dated figures
 - [x] 8.h Tests: worked examples, missing months, old or wrong data, no connection, fixed rates match Python
-- [ ] 8.i An analysis with current rates, then offline, in the installed app
+- [x] 8.i An analysis with current rates, then offline, in the installed app
 
 **Sources and terms**, read on the sites on 27 December 2026 by the coordinating session; this session could
 not reach them.

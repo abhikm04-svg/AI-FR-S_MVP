@@ -351,7 +351,8 @@ internal sealed partial class PortfolioPage : UserControl
             try
             {
                 var rates = await _shell.Api.Rates(form.RateYears);
-                if (form.Suggest(rates))
+                // The person may have typed a rate of their own while these loaded.
+                if (form.Suggest(rates, inflation.Text))
                 {
                     inflation.Text = form.Inflation;
                 }

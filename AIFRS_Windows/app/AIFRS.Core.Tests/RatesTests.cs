@@ -28,6 +28,17 @@ public sealed class RatesTests(Engine engine) : IClassFixture<Engine>
     }
 
     [Fact]
+    public void A_rate_typed_while_the_rates_loaded_is_kept()
+    {
+        var form = new ProfileForm();
+        Assert.False(form.Suggest(Now(4.32), "7"));
+        Assert.Equal("7", form.Inflation);
+        var untouched = new ProfileForm();
+        Assert.True(untouched.Suggest(Now(4.32), "4"));
+        Assert.Equal("4.32", untouched.Inflation);
+    }
+
+    [Fact]
     public void A_suggestion_stays_within_what_the_form_takes()
     {
         var form = new ProfileForm();

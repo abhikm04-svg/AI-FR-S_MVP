@@ -88,6 +88,13 @@ public sealed class ProfileForm
         return true;
     }
 
+    /// <summary>The same, for a box that may have been typed in while the rates were loading.</summary>
+    public bool Suggest(RatesNow rates, string inBox)
+    {
+        Inflation = inBox;
+        return Suggest(rates);
+    }
+
     /// <summary>How the suggested inflation was worked out.</summary>
     public static string InflationBasis(RatesNow rates)
     {
