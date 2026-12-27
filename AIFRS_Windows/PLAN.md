@@ -581,12 +581,30 @@ the split. A size with no eligible holding gives its share to the next larger si
 - Horizon under 5 years: no sector or theme funds. Exactly 5 years allows them.
 - The results say either in one line.
 
-**Gold**: only when ticked, never above the goal mix's gold share, and screened on its own limit of
-25% a year of price swings instead of the risk level's per-holding limit (in the live test at
-Moderate every gold fund failed that 20% limit). The goal's limit on the worst fall still applies.
-The 25% is provisional: real swings measured from AMFI's prices are to be added here before building,
-and the limit set where gold in an ordinary year passes. **Silver is not gold**: silver funds and ETFs
-are left out, since they swing far more and do not steady a portfolio in the same way.
+**Gold**: only when ticked, never above the goal mix's gold share. Its price swings are judged over its
+whole history (the history the goal already asks for) against a limit of 25% a year, not on the larger of
+the past year and the history, and not against the risk level's per-holding limit (in the live test at
+Moderate every gold fund failed that 20% limit). **Silver is not gold**: silver funds and ETFs are left
+out.
+
+Measured by another session from AMFI's NAVs, Nippon India funds, 26 December 2016 to 24 December 2026
+(daily returns, annualised; the one unit-change jump left out); not re-run here:
+
+| | past year | whole history | worst fall |
+|---|---|---|---|
+| Gold ETF (Gold BeES) | 27.9% | 14.9% | |
+| Gold savings fund | 29.6% | 15.8% | 32% |
+| Silver ETF, from February 2022 | 54.8% | 32.7% | 62% |
+
+So 25% on the past year would still shut out all gold today. On the whole history ordinary gold passes
+and silver would not, and the limit is not raised to fit one unusual year. Because gold is jumpy now,
+the results say so in one line, for example "Gold swung about 28% over the past year against 15% over
+ten years".
+
+The goal's limit on the worst fall still applies. A 32% fall is beyond it for money needed soon (for
+example a home within 7 years, limits 12% to 30%), so gold drops out there: the report names the limit
+and says where gold's share went. Retirement over 25 years allows 55%, so gold passes. Both are tested,
+with 28% past year and 15% over the history as a fixture.
 
 **Unchanged**: at most 25% in one holding and four holdings per class, at most two
 satellites of 10% each, and a higher target return never brings in riskier holdings (a test will hold
