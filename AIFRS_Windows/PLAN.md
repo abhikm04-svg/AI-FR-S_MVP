@@ -565,6 +565,7 @@ per installation), kept for parity: another id's session reads as 404.
 | `POST /shutdown` | 202, then the process exits |
 | `POST /api/sessions` | Body and validation as the Python `CreateSessionRequest`, plus optional `monthly_sip` (to 1e9), `step_up_pct` (0 to 50), `inflation_pct` (0 to 20) and `target_in_todays_money`; 422 on bad input |
 | `POST /api/sessions/{id}/run` | 202; 404, 409 (already started), 429 (2 running), 503 (4 running) |
+| `POST /api/sessions/{id}/cancel` | 202, the run stops and reads as failed, "You stopped this analysis."; 404, 409 (not running) |
 | `GET /api/sessions` | Newest first |
 | `GET /api/sessions/{id}` | As the Python detail response, plus `overlap` when the portfolio has an equity fund |
 | `GET /api/sessions/{id}/price-history` | Weekly, rebased to 100; 502 if the source fails |
@@ -832,7 +833,8 @@ ones agreed from the live test.
 - [x] Menu that adapts, minimum and first window size, reading width, quieter bottom bar
 - [x] Small chances read "less than 1%"; "0%" says what to try
 - [x] 6: goal form order, one "Assumptions" line, messages under their fields, last values kept
-- [ ] Progress: time passed, step of 4, typical length, Cancel that stops the run
+- [x] Progress: time passed, step of 4, what takes the time, Cancel that stops the run. No "typical
+      length" in minutes: none has been measured, and a guess would mislead
 - [ ] 8, 15: report after the table without repeating it; sources folded; chart line colours
 - [ ] 10: history shows horizon, risk, target and mix; whole row opens; filter
 - [ ] 11 to 13: empty states, one AI setup offer, fund file search and order

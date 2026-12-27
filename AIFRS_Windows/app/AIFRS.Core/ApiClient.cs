@@ -28,6 +28,9 @@ public sealed class ApiClient
 
     public Task Run(string id) => Send<JsonElement>(HttpMethod.Post, $"api/sessions/{id}/run", new { });
 
+    /// <summary>Stops a run under way.</summary>
+    public Task Cancel(string id) => Send<JsonElement>(HttpMethod.Post, $"api/sessions/{id}/cancel", new { });
+
     public Task<List<SessionSummary>> Sessions() => Send<List<SessionSummary>>(HttpMethod.Get, "api/sessions");
 
     public Task<SessionDetail> Session(string id) => Send<SessionDetail>(HttpMethod.Get, $"api/sessions/{id}");

@@ -622,6 +622,31 @@ public partial class JourneyTests
     }
 
     [Fact]
+    public void ARunCanBeStopped()
+    {
+        // A data source that takes the call and never answers keeps the run going.
+        var silent = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        silent.Start();
+        try
+        {
+            IsolatedData.Fresh($"http://127.0.0.1:{((System.Net.IPEndPoint)silent.LocalEndpoint).Port}");
+            using var app = InstalledApp.Launch();
+            app.Press("Acknowledge");
+            app.WaitUntilReady();
+            app.Press("Submit");
+            app.WaitForText("RunProgress", "Step 1 of 4");
+            app.Press("CancelRun");
+            app.WaitForText("RunTitle", "Analysis stopped");
+            app.WaitForText("RunError", "You stopped this analysis.");
+            Assert.True(app.Find("TryAgain").IsEnabled);
+        }
+        finally
+        {
+            silent.Stop();
+        }
+    }
+
+    [Fact]
     public void MistakesAndAFailedRunAreExplained()
     {
         // Nothing listens here, so no data source answers.

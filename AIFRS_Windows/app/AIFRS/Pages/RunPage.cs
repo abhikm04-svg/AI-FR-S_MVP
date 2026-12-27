@@ -13,6 +13,11 @@ internal sealed partial class RunPage : UserControl
     private readonly StackPanel _end = Ui.Column(8);
     private readonly TextBlock _title = Ui.Heading("Analysis in progress", 28).Id("RunTitle");
     private readonly NewSession? _request;
+    private readonly TextBlock _where = Ui.Text("").Id("RunProgress");
+    private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly Button _cancel;
+    private IReadOnlyList<StepState> _states = Agents.States(null);
+    private DateTimeOffset _since = DateTimeOffset.UtcNow;
 
     /// <param name="request">What was asked for, where this screen's run was started from the form:
     /// it can then be sent again as it is.</param>
@@ -40,15 +45,45 @@ internal sealed partial class RunPage : UserControl
         }
 
         // What stops a run is said above the steps, in view in a small window.
-        Content = Ui.Page(Ui.Column(16, _title, _end, cards));
+        _cancel = Ui.Button("Cancel", "CancelRun", () => _shell.Do(Cancel));
+        Content = Ui.Page(Ui.Column(16, _title, _where, _end, Ui.Muted(Agents.Expect), Ui.Row(8, _cancel), cards));
         Show(null);
-        Loaded += (_, _) => _shell.Do(Follow);
-        Unloaded += (_, _) => _left.Cancel();
+        _clock.Tick += (_, _) => _where.Text = Agents.Where(_states, DateTimeOffset.UtcNow - _since);
+        Loaded += (_, _) =>
+        {
+            _clock.Start();
+            _shell.Do(Follow);
+            _shell.Do(Started);
+        };
+        Unloaded += (_, _) =>
+        {
+            _clock.Stop();
+            _left.Cancel();
+        };
+    }
+
+    /// <summary>The time counts from when the analysis was asked for, also on coming back to it.</summary>
+    private async Task Started() => _since = (await _shell.Api.Session(_id)).CreatedAt;
+
+    private async Task Cancel()
+    {
+        _cancel.IsEnabled = false;
+        try
+        {
+            await _shell.Api.Cancel(_id);
+        }
+        catch (ApiException)
+        {
+            // It ended just as the button was pressed, or the engine could not be told: ask again.
+            _cancel.IsEnabled = true;
+            throw;
+        }
     }
 
     private void Show(Progress? progress)
     {
-        var states = Agents.States(progress);
+        var states = _states = Agents.States(progress);
+        _where.Text = Agents.Where(states, DateTimeOffset.UtcNow - _since);
         for (var i = 0; i < _cards.Count; i++)
         {
             _cards[i].Ring.IsActive = states[i] == StepState.Active;
@@ -80,6 +115,11 @@ internal sealed partial class RunPage : UserControl
                 () => _shell.EngineGone, _left.Token))
             {
                 Show(progress);
+                if (progress.SessionStatus is "failed" or Follower.Lost)
+                {
+                    _clock.Stop();
+                    _cancel.Visibility = Visibility.Collapsed;
+                }
                 if (progress.SessionStatus == "completed")
                 {
                     _shell.Go(new ResultsPage(_shell, _id));

@@ -215,6 +215,17 @@ public sealed class LookTests
     }
 
     [Fact]
+    public void A_run_says_which_step_it_is_on_and_how_long_it_has_taken()
+    {
+        var states = Agents.States(new Progress("running", "analyzing", null, null));
+        Assert.Equal("Step 2 of 4 · 1:05 so far", Agents.Where(states, TimeSpan.FromSeconds(65)));
+        Assert.Equal("Step 1 of 4 · 0:00 so far", Agents.Where(Agents.States(null), TimeSpan.FromSeconds(-3)));
+        Assert.Equal("Step 4 of 4 · 61:00 so far", Agents.Where([StepState.Done, StepState.Done, StepState.Done, StepState.Done], TimeSpan.FromMinutes(61)));
+        Assert.Equal("Start it again whenever you like.", Failures.NextStep("You stopped this analysis."));
+        Assert.True(Failures.Retryable("You stopped this analysis."));
+    }
+
+    [Fact]
     public void The_suggested_portfolio_comes_first_grouped_with_subtotals_and_says_what_it_lacks()
     {
         var session = new SessionDetail

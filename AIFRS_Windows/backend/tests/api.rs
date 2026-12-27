@@ -496,6 +496,26 @@ async fn runs_and_streams_are_limited() {
     );
     drop(streams);
 
+    // Stopping a run ends it, says so, and frees its place.
+    let cancel = format!("/api/sessions/{}/cancel", ids[1]);
+    w.post(&cancel, json!({})).await;
+    let events = w.events(&ids[1]).await;
+    assert_eq!(events.last().unwrap()["session_status"], "failed");
+    let stopped = w.get(&format!("/api/sessions/{}", ids[1])).await;
+    assert_eq!(stopped["error_message"], "You stopped this analysis.");
+    for _ in 0..200 {
+        if w.call(Method::POST, &cancel, None).await.0 == StatusCode::CONFLICT {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(
+        w.call(Method::POST, &cancel, None).await.0,
+        StatusCode::CONFLICT
+    );
+    let third = format!("/api/sessions/{}/run", ids[2]);
+    assert_eq!(w.call(Method::POST, &third, None).await.0.as_u16(), 202);
+
     // A restart marks what was running as interrupted.
     let restarted = serve(&w.folder, &w.stand_in).await;
     let detail: Value = w

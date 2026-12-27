@@ -19,6 +19,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::sync::Notify;
 use tokio::task::{JoinSet, spawn_blocking};
 use tokio::time::Instant;
 
@@ -30,6 +31,7 @@ const CACHED_RUNS: usize = 4;
 const MODEL_SHARE: f64 = 0.9;
 const UNEXPECTED: &str = "The analysis failed unexpectedly. Please try again.";
 const TOO_LONG: &str = "The analysis took too long and was stopped. Please try again.";
+const STOPPED: &str = "You stopped this analysis.";
 
 pub struct Engine {
     pub db: Arc<Db>,
@@ -112,20 +114,30 @@ impl Engine {
     }
 
     /// Runs a claimed session to its end and records how it went.
-    pub async fn run(self: Arc<Self>, session: String, prefs: UserPrefs) {
+    pub async fn run(self: Arc<Self>, session: String, prefs: UserPrefs, stop: Arc<Notify>) {
         let engine = self.clone();
         let id = session.clone();
         let limit = Duration::from_millis(self.run_limit.load(Ordering::Relaxed));
         let deadline = Instant::now() + limit;
         // Its own task, so that a panic ends this run and not the program.
         let mut task = tokio::spawn(async move { engine.pipeline(&id, &prefs, deadline).await });
-        let error = match tokio::time::timeout(limit, &mut task).await {
-            Ok(Ok(Ok(()))) => None,
-            Ok(Ok(Err(Stop(message)))) => Some(message),
-            Ok(Err(_)) => Some(UNEXPECTED.to_string()),
-            Err(_) => {
+        let error = tokio::select! {
+            ended = tokio::time::timeout(limit, &mut task) => match ended {
+                Ok(Ok(Ok(()))) => None,
+                Ok(Ok(Err(Stop(message)))) => Some(message),
+                Ok(Err(_)) => Some(UNEXPECTED.to_string()),
+                Err(_) => {
+                    task.abort();
+                    Some(TOO_LONG.to_string())
+                }
+            },
+            () = stop.notified() => {
                 task.abort();
-                Some(TOO_LONG.to_string())
+                // Waited for, so that nothing more is saved after the run is recorded as stopped.
+                match task.await {
+                    Ok(Ok(())) => None,
+                    _ => Some(STOPPED.to_string()),
+                }
             }
         };
         if let Err(e) = self.db.end_session(&session, error.as_deref()) {
