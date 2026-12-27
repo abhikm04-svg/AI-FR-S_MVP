@@ -204,6 +204,16 @@ pub struct PortfolioPosition {
 /// What an equity fund's published portfolio says about it, or why it does not.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct OverlapFund {
+    /// The holdings come from a file the person opened.
+    #[serde(default)]
+    pub opened: bool,
+    /// Opening a file cannot fill this fund in.
+    #[serde(default)]
+    pub no_file: bool,
+    /// For a fund whose holdings are unknown: its house, whose page the person
+    /// can open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub house: Option<String>,
     pub name: String,
     pub as_of: Option<jiff::civil::Date>,
     /// The holdings are more than two month-ends old.

@@ -104,7 +104,7 @@ public class JourneyTests
         // One fund's house publishes its file to be downloaded; the other's is unknown.
         Assert.Contains("Fund overlap", report, StringComparison.Ordinal);
         Assert.Contains("As on ", report, StringComparison.Ordinal);
-        Assert.Contains("This fund house's files are not downloaded by the app.", report, StringComparison.Ordinal);
+        Assert.Contains("The app does not download this fund house's files.", report, StringComparison.Ordinal);
         Assert.Contains("INFOSYS LTD", report, StringComparison.Ordinal);
         CopyHasTheDisclaimer(app);
 
@@ -487,6 +487,104 @@ public class JourneyTests
         again.Press(again.Named("Open"));
         again.WaitForText("PlanSummary", "Chance of reaching the target");
         Assert.Contains("₹5,20,000", Check(again, "plan-reopened"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AFundHousesFileThePersonOpensFillsInItsHoldings()
+    {
+        using var fakes = new FakeServices(Fakes);
+        IsolatedData.Fresh(fakes.Address);
+        var folder = Directory.CreateTempSubdirectory("aifrs-holdings-").FullName;
+        var file = Path.Combine(folder, "portfolio.xlsx");
+        InventedWorkbook(file, "Beta Flexi Cap Fund", DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1));
+
+        using var app = InstalledApp.Launch();
+        app.Press("Acknowledge");
+        app.WaitForText("BackendStatus", "is running");
+        RunAnalysis(app);
+        // The link is shown with its full address; it is not opened here.
+        Assert.Equal("https://www.amfiindia.com/", app.Find("OverlapLink_0").Name);
+        app.Find("HoldingsPath").AsTextBox().Text = file;
+        app.Press("OpenHoldings");
+        // What the file holds is shown, and nothing is used yet.
+        app.WaitForText("HoldingsFound", "Beta Flexi Cap Fund");
+        Assert.True(app.Has("OverlapLink_0"));
+        app.Press("UseHoldings");
+        Assert.True(
+            Retry.WhileFalse(() => app.ScreenText().Contains("from a file you opened", StringComparison.Ordinal), TimeSpan.FromMinutes(1)).Success,
+            app.ScreenText());
+        var report = Check(app, "results-with-opened-file");
+        Assert.Contains(Flat(Legal.Disclaimer), report, StringComparison.Ordinal);
+        Assert.False(app.Has("OverlapLink_0"), "no fund is left unknown");
+
+        // Every house's page, without an analysis.
+        app.Press("Nav-fundfiles");
+        app.Find("FundFiles");
+        var pages = Check(app, "fund-files");
+        Assert.Contains("https://www.axismf.com/statutory-disclosures", pages, StringComparison.Ordinal);
+        Assert.Contains("Beta Flexi Cap Fund, as on", pages, StringComparison.Ordinal);
+
+        // Kept across a restart, then removed.
+        app.Window.Close();
+        Assert.True(Retry.WhileFalse(() => app.Application.HasExited, TimeSpan.FromSeconds(30)).Success);
+        using var again = InstalledApp.Launch();
+        again.WaitForText("BackendStatus", "is running");
+        again.Press("Nav-fundfiles");
+        again.Find("FundFiles");
+        Assert.Contains("Beta Flexi Cap Fund, as on", again.ScreenText(), StringComparison.Ordinal);
+        again.Press("RemoveHoldings_0");
+        Assert.True(
+            Retry.WhileTrue(() => again.Has("RemoveHoldings_0"), TimeSpan.FromMinutes(1)).Success,
+            again.ScreenText());
+        Assert.DoesNotContain("Beta Flexi Cap Fund, as on", again.ScreenText(), StringComparison.Ordinal);
+        Directory.Delete(folder, recursive: true);
+    }
+
+    /// <summary>A workbook in the usual layout, with two invented holdings.</summary>
+    private static void InventedWorkbook(string path, string scheme, DateOnly asOf)
+    {
+        string[][] rows =
+        [
+            [scheme],
+            [$"Portfolio as on {asOf.ToString("dd-MM-yyyy", System.Globalization.CultureInfo.InvariantCulture)}"],
+            ["ISIN", "Name of the Instrument", "% to NAV"],
+            ["INE009A01021", "INFOSYS LTD", "30"],
+            ["INE467B01029", "TCS LTD", "20"],
+            ["", "Grand Total", "100"],
+        ];
+        var sheet = new System.Text.StringBuilder("<worksheet><sheetData>");
+        var shared = new System.Text.StringBuilder("<sst>");
+        var strings = 0;
+        for (var r = 0; r < rows.Length; r++)
+        {
+            sheet.Append($"<row r=\"{r + 1}\">");
+            for (var c = 0; c < rows[r].Length; c++)
+            {
+                if (rows[r][c].Length == 0)
+                {
+                    continue;
+                }
+
+                sheet.Append($"<c r=\"{(char)('A' + c)}{r + 1}\" t=\"s\"><v>{strings++}</v></c>");
+                shared.Append($"<si><t>{System.Security.SecurityElement.Escape(rows[r][c])}</t></si>");
+            }
+
+            sheet.Append("</row>");
+        }
+
+        var parts = new[]
+        {
+            ("xl/workbook.xml", "<workbook><sheets><sheet name=\"One\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>"),
+            ("xl/_rels/workbook.xml.rels", "<Relationships><Relationship Id=\"rId1\" Target=\"worksheets/sheet1.xml\"/></Relationships>"),
+            ("xl/worksheets/sheet1.xml", sheet + "</sheetData></worksheet>"),
+            ("xl/sharedStrings.xml", shared + "</sst>"),
+        };
+        using var zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create);
+        foreach (var (name, content) in parts)
+        {
+            using var writer = new StreamWriter(zip.CreateEntry(name).Open());
+            writer.Write(content);
+        }
     }
 
     [Fact]

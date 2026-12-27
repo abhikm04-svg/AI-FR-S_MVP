@@ -305,6 +305,96 @@ both permit downloading for non-commercial or personal use only and forbid distr
 Tata's robots.txt allows everything; PPFAS's disallows some folders and PDF files, none of which the app asks
 for.
 
+#### Phase 6, step 3: files you open yourself (story 6.4)
+
+Your decision, passed on by the coordinating session: PPFAS and Tata stay as they are; for other houses the app
+links to each house's page and reads the file you download.
+
+- **6.4** As an investor, I can open a holdings file I downloaded, and its funds count in the overlap. Accepted
+  when the file's funds show with their holdings date, and a file the app can't read leaves its funds unknown
+  and says why.
+- **6.5** As an investor, I can reach each fund house's site from the app. Accepted when a fund with unknown
+  holdings shows its fund house and a link that opens in my own browser. A page that isn't confirmed is
+  replaced by the fund house's home page, and the app says so.
+
+- [x] 6.k Let you pick a holdings file, read only on your computer
+- [x] 6.l Show the funds and date found before using them, and refuse a file rather than guess
+- [x] 6.m Use them in the overlap, the largest-stocks list and the report, and keep them until you replace or
+  remove them
+- [x] 6.n Test different layouts, damaged files, old months and unmatched fund names, using invented files only
+- [x] 6.o Open a file, restart and remove it in the installed app
+- [x] 6.p Add the fund house links, each confirmed from the fund house's own site or documents
+
+**Reading.** The file is read in a second process with a time limit and, on Windows, a memory limit. It is
+refused, with the reason, for: no date or a future date, no total of 100 to tell per cent from fractions,
+shares adding to more than the whole, a sheet that names only the house, two tables for one fund, old `.xls`,
+anything that is not a workbook. Nothing is kept until you have seen the funds and dates found and press
+"Use these holdings". An older file never replaces a newer one, nor a newer download. Removing an opened file
+works out the overlap of every saved analysis that used one again. A scheme is matched by its whole name, less
+only plan and option words. Layouts are recognised by their ISIN, name and "% to NAV" style headings; files of
+other houses have not been tried (none is downloaded or committed here), so some will be refused. **Holdings
+of exchange-traded funds cannot be added yet** (they are known here by their NSE symbol, which no file
+prints); the app says so and offers no link for them. A file opened from an analysis works out that
+analysis's overlap again; other saved analyses keep theirs until a file is opened from them.
+
+**Checked on real files.** The coordinating session opened the November 2026 Tata and PPFAS workbooks by hand:
+dates, security counts and totals equal the automatic reading. Four Tata schemes are not read: the gold and
+silver ETFs, which hold no shares, and Tata Ultra Short Term and Tata Floating Interest Rates, whose rows add
+to more than the fund because they also list interest rate swaps; the app says so.
+
+**Links.** Opened only when you click, in your own browser; the app never requests, checks or preloads them.
+They are https, from a list in `backend/src/holdings/houses.rs`, and the whole address is shown. Addresses as
+of 27 December 2026; this session visited none of them.
+
+| House | Address | Where it came from |
+|---|---|---|
+| 360 ONE | <https://360.one/> | The house's home page: its domain was seen answering |
+| Abakkus | <https://www.abakkusmf.com/statutory-disclosures.html> | The house's own page came up with fitting content |
+| Aditya Birla Sun Life | <https://mutualfund.adityabirlacapital.com/forms-and-downloads/portfolio> | Portfolio page, opened by the coordinating session |
+| Axis | <https://www.axismf.com/statutory-disclosures> | Portfolio page, opened by the coordinating session |
+| Bandhan | <https://bandhanmutual.com/> | The house's home page: its domain was seen answering |
+| Bank of India | <https://www.boimf.in/investor-corner#t2> | Address printed in the house's own document |
+| Baroda BNP Paribas | <https://www.barodabnpparibasmf.in/downloads/monthly-portfolio-scheme> | The house's own page came up with fitting content |
+| Canara Robeco | <https://canararobeco.com/> | The house's home page: its domain was seen answering |
+| Capitalmind | <https://capitalmindmf.com/statutory-disclosures.html> | The house's own page came up with fitting content |
+| Carnelian | <https://carnelianmf.com/statutory-disclosures> | The house's own page came up with fitting content |
+| DSP | <https://www.dspim.com/mandatory-disclosures/portfolio-disclosures> | Portfolio page, opened by the coordinating session |
+| Edelweiss | <https://edelweissmf.com/> | The house's home page: its domain was seen answering |
+| Groww | <https://www.growwmf.in/statutory-disclosure/portfolio> | The house's own page came up with fitting content |
+| HDFC | <https://www.hdfcfund.com/statutory-disclosure/portfolio/monthly-portfolio> | Address printed in the house's own document |
+| Helios | <https://heliosmf.in/> | The house's home page: its domain was seen answering |
+| HSBC | <https://www.assetmanagement.hsbc.co.in/> | Home page with a note: the listing seen ended in 2021 |
+| ICICI Prudential | <https://www.icicipruamc.com/> | Home page with a note: its portfolio page gave 404 to a visit |
+| Invesco | <https://invescomutualfund.com/> | The house's home page: its domain was seen answering |
+| ITI | <https://www.itiamc.com/statuory-disclosure> | Address printed in the house's own document |
+| Jio BlackRock | <https://jioblackrockamc.com/> | The house's home page: its domain was seen answering |
+| JM Financial | <https://www.jmfinancialmf.com/downloads/Portfolio-Disclosure> | Address printed in the house's own document |
+| Kotak Mahindra | <https://kotakmf.com/> | The house's home page: its domain was seen answering |
+| LIC | <https://www.licmf.com/sid-disclosure> | Address printed in the house's own document |
+| Mahindra Manulife | <https://mahindramanulife.com/> | The house's home page: its domain was seen answering |
+| Mirae Asset | <https://www.miraeassetmf.co.in/> | Home page: its terms bar other links without approval |
+| Motilal Oswal | <https://www.motilaloswalmf.com/downloads/scheme-portfolio-details> | Address printed in the house's own document |
+| Navi | <https://navi.com/mutual-fund/downloads/portfolio> | The house's own page came up with fitting content |
+| Nippon India | <https://mf.nipponindiaim.com/investor-service/downloads/factsheet-portfolio-and-other-disclosures> | Portfolio page, opened by the coordinating session |
+| Old Bridge | <https://oldbridgemf.com/statutory-disclosures.html> | The house's own page came up with fitting content |
+| PPFAS | <https://amc.ppfas.com/downloads/portfolio-disclosure/> | The page the app already reads (step 2) |
+| quant | <https://quantmutual.com/statutory-disclosures> | Address printed in the house's own document |
+| Quantum | <https://www.quantumamc.com/portfolio/combined/-1/1/0/0> | Address printed in the house's own document |
+| Samco | <https://samcomf.com/> | The house's home page: its domain was seen answering |
+| SBI | <https://www.sbimf.com/portfolios> | Portfolio page, opened by the coordinating session |
+| Sundaram | <https://www.sundarammutual.com/> | Home page with a note: the address seen comes from an old merger document |
+| Tata | <https://www.tatamutualfund.com/schemes-related/portfolio> | The page the app already reads (step 2) |
+| Taurus | <https://taurusmutualfund.com/> | The house's home page: its domain was seen answering |
+| Unifi | <https://unifimf.com/statutorydocuments/> | The house's own page came up with fitting content |
+| Union | <https://www.unionmf.com/about-us/downloads/monthly-portfolio> | Address printed in the house's own document |
+| UTI | <https://www.utimf.com/downloads/consolidate-all-portfolio-disclosure> | Portfolio page, opened by the coordinating session |
+| Zerodha | <https://www.zerodhafundhouse.com/resources/disclosures> | The house's disclosures page; no monthly holdings were seen on it, and the app says to look for the monthly portfolio |
+
+No page or site of these could be confirmed, so they link to AMFI's home page with "look for Portfolio
+Disclosure" (the only AMFI link its [linking policy](https://www.amfiindia.com/terms-of-use) allows): AlphaGrep, Angel One, ASK, Bajaj Finserv, Choice, Franklin Templeton, IL&FS, Lakshya, Monarch, NJ, PGIM India, Shriram, The Wealth Company, Trust, WhiteOak Capital. So
+does a fund of a house not listed. The 56 houses and a scheme of each come from AMFI's NAV file of 24 December
+2026; all addresses and names were gathered by the coordinating session.
+
 ### Phase 7: import your own portfolio from a CAS statement
 
 - [x] 7.a Layouts studied
@@ -402,6 +492,10 @@ not reach them.
   market figures, not auction cut-offs. 2025-26 inflation (2.1%) is our own month-weighted figure across a change
   of base year. April to June 2026 gives the yield since then.
 
+In a rate scenario the price of money held once moves at the start, and the yield earned afterwards moves too,
+added on top of the long-run limit in later years. The repo rate and Treasury bill yield typed by a person are
+shown, not used in the calculations.
+
 **Assumptions, not measurements:** debt's assumed yearly return moves from today's 10-year yield to 6.5% over ten
 years; inflation eases from the latest figure to 4% in equal steps over three years; a debt fund's price sensitivity to rates is
 taken from the kind of fund in its name, as the app has no history of yields to measure each fund's own.
@@ -477,6 +571,9 @@ per installation), kept for parity: another id's session reads as 404.
 | `POST /api/portfolio/commentary/preview`, `.../commentary` | The exact AI request; send the one you were shown, once |
 | `GET /api/sessions/{id}/stream` | Server-sent `status` events, max 5 open streams |
 | `GET/PUT /api/rates` | Rates with date and source, suggested figures for `?years=`, and typed values |
+| `GET /api/holdings` | Fund houses' pages and the files opened |
+| `POST /api/holdings/file` | Say what a chosen holdings file holds; with `use`, keep it and recompute one analysis's overlap |
+| `POST /api/holdings/remove` | Forget an opened scheme and recompute the analyses that used it |
 | `GET /api/settings` | Provider, and per provider: model, base URL, `has_key` |
 | `PUT /api/settings` | Choose provider, model, base URL; set or clear a key |
 | `POST /api/settings/test` | One tiny request to the chosen model; returns ok or a readable reason |

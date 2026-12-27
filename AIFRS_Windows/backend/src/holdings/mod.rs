@@ -2,7 +2,9 @@
 //! publish. Only the houses whose terms permit downloading for personal use are
 //! ever contacted; every other fund's holdings are shown as unknown.
 
+pub mod houses;
 pub mod links;
+pub mod opened;
 pub mod overlap;
 pub mod sheet;
 pub mod xlsx;
@@ -32,6 +34,10 @@ const AFTER_REFUSAL_DAYS: i64 = 30;
 /// Holdings older than this are pointed out.
 const OLD_DAYS: i64 = 75;
 const BETWEEN_FILES: Duration = Duration::from_secs(1);
+/// How an exchange-traded fund is named, by its symbol: no file has that name.
+const ETF: &str = " (ETF)";
+/// Where schemes from opened files are kept.
+const OPENED: &str = "opened";
 /// All of one house's downloads together.
 const HOUSE_TIMEOUT: Duration = Duration::from_secs(40);
 
@@ -137,25 +143,58 @@ fn due(kept: &Kept, today: Date) -> bool {
     kept.checked.is_none_or(|c| add_days(c, wait) <= today)
 }
 
-/// A fund's name without its plan and option, for comparing two spellings.
+/// Words that name a plan or an option of a scheme, not the scheme.
+const PLAN_WORDS: [&str; 19] = [
+    "direct",
+    "regular",
+    "growth",
+    "plan",
+    "option",
+    "idcw",
+    "dividend",
+    "payout",
+    "reinvestment",
+    "bonus",
+    "cumulative",
+    "daily",
+    "weekly",
+    "fortnightly",
+    "monthly",
+    "quarterly",
+    "annual",
+    "half",
+    "yearly",
+];
+/// What a bracket says when it describes the scheme and does not name it.
+const ASIDES: [&str; 4] = ["formerly", "erstwhile", "open ended", "open-ended"];
+
+/// A fund's name without its plan and option, for comparing two spellings. Only
+/// those words are taken off the end: everything else tells schemes apart.
 fn plain_name(name: &str) -> String {
-    let lower = name.to_lowercase().replace('&', " and ");
-    let end = [
-        " - ",
-        "(",
-        "direct plan",
-        "regular plan",
-        "-direct",
-        "-regular",
-    ]
-    .iter()
-    .filter_map(|mark| lower.find(mark))
-    .min()
-    .unwrap_or(lower.len());
-    lower[..end]
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .collect()
+    let lower = name
+        .to_lowercase()
+        .replace('&', " and ")
+        .replace("income distribution cum capital withdrawal", "idcw");
+    let mut kept = String::new();
+    for (i, part) in lower.split('(').enumerate() {
+        match part.split_once(')') {
+            Some((inside, after)) if i > 0 && ASIDES.iter().any(|a| inside.contains(a)) => {
+                kept += after;
+            }
+            _ => {
+                kept.push(' ');
+                kept += part;
+            }
+        }
+    }
+    let mut words: Vec<&str> = kept
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    while words.last().is_some_and(|w| PLAN_WORDS.contains(w)) {
+        words.pop();
+    }
+    words.concat()
 }
 
 enum Fetch {
@@ -325,6 +364,73 @@ impl Holdings {
         Ok(())
     }
 
+    /// The schemes from files the person opened.
+    pub fn opened(&self) -> Vec<Scheme> {
+        self.db
+            .fund_holdings(OPENED)
+            .ok()
+            .flatten()
+            .and_then(|data| serde_json::from_str(&data).ok())
+            .unwrap_or_default()
+    }
+
+    /// Keeps the schemes of an opened file. One already held with a newer date
+    /// stays; their names are returned.
+    pub fn keep_opened(&self, schemes: Vec<Scheme>) -> crate::db::Result<Vec<String>> {
+        let kept_newer = self.older_than_held(&schemes);
+        let mut held = self.opened();
+        for scheme in schemes {
+            if kept_newer.contains(&scheme.name) {
+                continue;
+            }
+            let name = plain_name(&scheme.name);
+            held.retain(|s| plain_name(&s.name) != name);
+            held.push(scheme);
+        }
+        self.save_opened(&held)?;
+        Ok(kept_newer)
+    }
+
+    fn save_opened(&self, held: &[Scheme]) -> crate::db::Result<()> {
+        // Names, dates and numbers always have a JSON form.
+        let data = serde_json::to_string(held).expect("plain values");
+        self.db.keep_fund_holdings(OPENED, &data)
+    }
+
+    /// Whether one of `schemes` is the fund of this name.
+    pub fn names(schemes: &[Scheme], fund: &str) -> bool {
+        schemes.iter().any(|s| Self::same(&s.name, fund))
+    }
+
+    /// Whether two spellings are one scheme.
+    pub fn same(one: &str, other: &str) -> bool {
+        plain_name(one) == plain_name(other)
+    }
+
+    /// Forgets the opened scheme of this name; false if none was held.
+    pub fn remove_opened(&self, name: &str) -> crate::db::Result<bool> {
+        let mut held = self.opened();
+        let before = held.len();
+        held.retain(|s| plain_name(&s.name) != plain_name(name));
+        self.save_opened(&held)?;
+        Ok(held.len() < before)
+    }
+
+    /// The names among `schemes` that an older file than the one held brings.
+    pub fn older_than_held(&self, schemes: &[Scheme]) -> Vec<String> {
+        let held = self.opened();
+        let older = |scheme: &&Scheme| {
+            let name = plain_name(&scheme.name);
+            held.iter()
+                .any(|s| plain_name(&s.name) == name && s.as_of > scheme.as_of)
+        };
+        schemes
+            .iter()
+            .filter(older)
+            .map(|s| s.name.clone())
+            .collect()
+    }
+
     /// The overlap within an illustrative portfolio. Nothing is downloaded unless it has
     /// an equity fund of a house that may be asked.
     pub async fn overlap(&self, positions: &[PortfolioPosition], today: Date) -> Option<Overlap> {
@@ -341,14 +447,18 @@ impl Holdings {
                 houses.insert(house.id(), self.current(house, today).await);
             }
         }
+        let own = self.opened();
         let found: Vec<overlap::Fund> = funds
             .iter()
             .map(|p| {
-                let scheme = match House::of(&p.name) {
-                    None => Err("This fund house's files are not downloaded by the app.".into()),
+                let wanted = plain_name(&p.name);
+                let downloaded = match House::of(&p.name) {
+                    _ if p.name.ends_with(ETF) => {
+                        Err("Holdings of exchange-traded funds cannot be added yet.".into())
+                    }
+                    None => Err("The app does not download this fund house's files.".into()),
                     Some(house) => {
                         let kept = &houses[house.id()];
-                        let wanted = plain_name(&p.name);
                         kept.schemes
                             .iter()
                             .find(|s| plain_name(&s.name) == wanted)
@@ -359,14 +469,23 @@ impl Holdings {
                             })
                     }
                 };
+                // The person's own file counts unless the download is newer.
+                let own = own.iter().find(|s| plain_name(&s.name) == wanted);
+                let (scheme, opened) = match (own, downloaded) {
+                    (Some(own), Ok(theirs)) if theirs.as_of > own.as_of => (Ok(theirs), false),
+                    (Some(own), _) => (Ok(own), true),
+                    (None, theirs) => (theirs, false),
+                };
                 let old = scheme
                     .as_ref()
                     .is_ok_and(|s| s.as_of.is_none_or(|d| add_days(d, OLD_DAYS) < today));
                 overlap::Fund {
+                    no_file: p.name.ends_with(ETF),
                     name: &p.name,
                     weight_pct: p.weight_pct,
                     scheme,
                     old,
+                    opened,
                 }
             })
             .collect();

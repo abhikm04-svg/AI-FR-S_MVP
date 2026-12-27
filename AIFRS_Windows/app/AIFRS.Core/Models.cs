@@ -199,6 +199,29 @@ public sealed record OverlapFund
     public string? AsOf { get; init; }
     public bool Old { get; init; }
     public string? UnknownBecause { get; init; }
+    /// <summary>The holdings come from a file the person opened.</summary>
+    public bool Opened { get; init; }
+    /// <summary>The fund house of a fund whose holdings are unknown.</summary>
+    public string? House { get; init; }
+    /// <summary>Opening a file cannot fill this fund in.</summary>
+    public bool NoFile { get; init; }
+}
+
+public sealed record FundHouse(string Name, string Url, string? Note);
+
+public sealed record OpenedScheme(string Name, string? AsOf, int Securities = 0);
+
+public sealed record FundHouses(List<FundHouse> Houses, List<OpenedScheme> Opened);
+
+/// <summary>What a file holds, and whether it has been put to use.</summary>
+public sealed record OpenedFile(List<OpenedScheme> Read, List<string> Refused, List<string> KeptNewer)
+{
+    /// <summary>The analysis's unknown funds that the file has, and those it has not.</summary>
+    public List<string> Filled { get; init; } = [];
+    public List<string> Missing { get; init; } = [];
+    /// <summary>Unknown funds the file names but lists too little of to compare.</summary>
+    public List<string> Unusable { get; init; } = [];
+    public bool Used { get; init; }
 }
 
 public sealed record SharedStock

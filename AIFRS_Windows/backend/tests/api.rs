@@ -1637,3 +1637,137 @@ async fn an_analysis_without_a_connection_uses_the_rates_it_has() {
     assert_eq!(detail["status"], "completed", "{detail}");
     assert_eq!(detail["rates"]["rates"].as_array().unwrap().len(), 4);
 }
+
+/// Today as a fund house writes it.
+fn day_text() -> String {
+    let day = aifrs_backend::series::today_utc().to_string();
+    let day: Vec<&str> = day.split('-').collect();
+    format!("{}-{}-{}", day[2], day[1], day[0])
+}
+
+#[tokio::test]
+async fn a_file_the_person_opens_fills_in_an_unknown_fund() {
+    let w = world().await;
+    w.ingest().await;
+    let detail = w.analyse(request()).await;
+    let unknown = detail["overlap"]["funds"][0].clone();
+    let name = unknown["name"].as_str().unwrap().to_string();
+    let id = detail["id"].as_str().unwrap().to_string();
+
+    let list = w.get("/api/holdings").await;
+    let houses = list["houses"].as_array().unwrap();
+    assert!(houses.len() > 40);
+    assert!(
+        houses
+            .iter()
+            .all(|h| h["url"].as_str().unwrap().starts_with("https://"))
+    );
+    assert_eq!(list["opened"], json!([]));
+    assert_eq!(unknown["opened"], json!(false));
+
+    let open = |file: Vec<u8>, id: &str| {
+        let path = w.folder.join("chosen.xlsx");
+        std::fs::write(&path, file).unwrap();
+        json!({"path": path, "session_id": id, "use": true})
+    };
+    let holdings = [
+        ("INFOSYS", "INE009A01021", "0.3"),
+        ("TCS", "INE467B01029", "0.2"),
+    ];
+    let (status, reply) = w
+        .call(
+            Method::POST,
+            "/api/holdings/file",
+            Some(open(b"PDF".to_vec(), &id)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{reply}");
+    let ahead = common::fakes::workbook::ppfas(&name, "30-11-2999", &holdings);
+    let (status, reply) = w
+        .call(Method::POST, "/api/holdings/file", Some(open(ahead, &id)))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(reply.to_string().contains("in the future"), "{reply}");
+
+    let file = common::fakes::workbook::ppfas(&name, &day_text(), &holdings);
+    let (status, _) = w
+        .call_as(
+            "another-person",
+            Method::POST,
+            "/api/holdings/file",
+            Some(open(file.clone(), &id)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    // Looked at first: what it holds is said, and nothing changes.
+    let mut look = open(file.clone(), &id);
+    look["use"] = json!(false);
+    let seen = w.post("/api/holdings/file", look).await;
+    assert_eq!(seen["used"], json!(false));
+    assert_eq!(seen["read"][0]["securities"], json!(2), "{seen}");
+    assert_eq!(seen["filled"], json!([name]));
+    assert_eq!(seen["overlap"], Value::Null);
+    assert_eq!(w.get("/api/holdings").await["opened"], json!([]));
+    assert_eq!(
+        w.get(&format!("/api/sessions/{id}")).await["overlap"]["funds"][0],
+        unknown
+    );
+
+    // A file of another scheme says which funds are still not found.
+    let mut wrong = open(
+        common::fakes::workbook::ppfas("Invented Other Fund", &day_text(), &holdings),
+        &id,
+    );
+    wrong["use"] = json!(false);
+    let seen = w.post("/api/holdings/file", wrong).await;
+    assert_eq!(seen["filled"], json!([]));
+    assert_eq!(seen["missing"], json!([name]));
+
+    // Its scheme, but holding only units of another fund: not filled in.
+    let units = [("Invented Liquid Fund", "INF879O01027", "0.9")];
+    let only_units = common::fakes::workbook::ppfas(&name, &day_text(), &units);
+    let mut look = open(only_units.clone(), &id);
+    look["use"] = json!(false);
+    let seen = w.post("/api/holdings/file", look).await;
+    assert_eq!(seen["filled"], json!([]), "{seen}");
+    assert_eq!(seen["unusable"], json!([name]));
+    let reply = w.post("/api/holdings/file", open(only_units, &id)).await;
+    assert_eq!(reply["filled"], json!([]), "{reply}");
+    assert_eq!(reply["unusable"], json!([name]));
+    let too_few = &reply["overlap"]["funds"][0]["unknown_because"];
+    assert!(
+        too_few.as_str().unwrap().contains("too few shares"),
+        "{reply}"
+    );
+    // Removing it takes its message out of the analysis too.
+    w.post("/api/holdings/remove", json!({"name": name})).await;
+    let after = w.get(&format!("/api/sessions/{id}")).await;
+    assert_eq!(after["overlap"]["funds"][0], unknown);
+
+    let reply = w.post("/api/holdings/file", open(file, &id)).await;
+    assert_eq!(reply["read"].as_array().unwrap().len(), 1, "{reply}");
+    let funds = &reply["overlap"]["funds"];
+    assert_eq!(funds[0]["opened"], json!(true));
+    assert_eq!(funds[0]["unknown_because"], Value::Null);
+    assert_eq!(reply["overlap"]["unknown_pct"], json!(0.0));
+    assert!(reply["overlap"]["pairs"][0]["overlap_pct"].is_number());
+    // Kept with the analysis, without running it again.
+    let after = w.get(&format!("/api/sessions/{id}")).await;
+    assert_eq!(after["overlap"], reply["overlap"]);
+    let opened = w.get("/api/holdings").await;
+    assert_eq!(opened["opened"][0]["name"], json!(name));
+
+    // Removing it makes the fund unknown again in the analysis that used it.
+    let (status, reply) = w
+        .call(
+            Method::POST,
+            "/api/holdings/remove",
+            Some(json!({"name": "Invented Other Fund"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{reply}");
+    w.post("/api/holdings/remove", json!({"name": name})).await;
+    assert_eq!(w.get("/api/holdings").await["opened"], json!([]));
+    let after = w.get(&format!("/api/sessions/{id}")).await;
+    assert_eq!(after["overlap"]["funds"][0], unknown);
+}

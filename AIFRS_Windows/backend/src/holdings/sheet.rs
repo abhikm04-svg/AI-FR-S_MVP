@@ -102,6 +102,11 @@ fn number(cell: &str) -> Option<f64> {
     digits.parse().ok().filter(|n: &f64| n.is_finite())
 }
 
+/// How houses head the column of each security's share.
+const SHARE_HEADINGS: [&str; 6] = [
+    "% to nav", "% to net", "% of nav", "% of net", "% to aum", "% of aum",
+];
+
 /// Where the table starts, and its ISIN, name and share columns.
 fn header(rows: &Rows) -> Option<(usize, usize, usize, usize)> {
     rows.iter().enumerate().find_map(|(at, row)| {
@@ -119,19 +124,126 @@ fn header(rows: &Rows) -> Option<(usize, usize, usize, usize)> {
             at,
             find(&|c| c.starts_with("isin"))?,
             find(&|c| c.starts_with("name of"))?,
-            find(&|c| c.contains("% to nav") || c.contains("% to net"))?,
+            find(&|c| SHARE_HEADINGS.iter().any(|heading| c.contains(heading)))?,
         ))
     })
 }
 
-fn scheme(rows: &Rows, scale: f64) -> Option<Scheme> {
-    let (at, isin, name, share) = header(rows)?;
+/// The row that says a table has ended.
+fn is_total(row: &[String]) -> bool {
+    row.iter().any(|c| {
+        let c = c.to_lowercase();
+        ["grand total", "portfolio total", "total net assets"]
+            .iter()
+            .any(|total| c.contains(total))
+    })
+}
+
+/// Why one sheet's table cannot be used.
+pub const NO_TOTAL: &str =
+    "has no total of 100 per cent to tell whether its shares are per cent or fractions";
+
+/// What the share column is multiplied by to give fractions, told by the
+/// totals: a portfolio total can leave out cash, so the row of net assets
+/// counts too. Totals that say both are not believed.
+fn scale_of(rows: &Rows, at: usize, share: usize) -> Option<f64> {
+    let net_assets = |row: &[String]| {
+        row.iter()
+            .any(|c| c.trim().eq_ignore_ascii_case("net assets"))
+    };
+    let mut said = rows[at + 1..]
+        .iter()
+        .filter(|row| is_total(row) || net_assets(row))
+        .filter_map(|row| row.get(share).and_then(|c| number(c)))
+        .filter_map(|total| {
+            if (0.95..=MOST).contains(&total) {
+                Some(1.0)
+            } else if (95.0..=MOST * 100.0).contains(&total) {
+                Some(0.01)
+            } else {
+                None
+            }
+        });
+    let first: f64 = said.next()?;
+    said.all(|scale| scale == first).then_some(first)
+}
+
+/// What a house's heading says and a scheme's name does not.
+const BANNERS: [&str; 5] = [
+    "mutual fund",
+    "asset management",
+    "disclosure",
+    "managers",
+    "funds management",
+];
+
+/// The scheme's name: the first cell above the table that reads as a scheme of a
+/// known house, else the first cell of all.
+fn title(rows: &Rows, at: usize) -> Option<&str> {
     // Tata's first cell is a link back to its index sheet.
-    let title = rows.first()?.iter().find(|c| {
+    let real = |c: &&String| {
         let c = c.trim();
         !c.is_empty() && !c.eq_ignore_ascii_case("index")
-    })?;
-    let title = title.split('(').next().unwrap_or_default().trim();
+    };
+    let named = rows[..at]
+        .iter()
+        .flatten()
+        .filter(real)
+        .map(|c| after_label(c))
+        .find(|c| super::houses::of(c).is_some() && !is_banner(c));
+    let first = named.or_else(|| Some(after_label(rows.first()?.iter().find(real)?)))?;
+    // Only a house's own name is left: which scheme this is, is not said.
+    (!is_banner(first)).then(|| first.split('(').next().unwrap_or_default().trim())
+}
+
+/// A cell without a label such as "Scheme:" before the name.
+fn after_label(cell: &str) -> &str {
+    let cell = cell.trim();
+    match cell.split_once(':') {
+        Some((label, name))
+            if ["scheme", "scheme name", "name of the scheme"]
+                .contains(&label.trim().to_lowercase().as_str()) =>
+        {
+            name.trim()
+        }
+        _ => cell,
+    }
+}
+
+fn is_banner(cell: &str) -> bool {
+    let cell = cell
+        .split('(')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_lowercase();
+    let end = cell.trim_end_matches('.');
+    BANNERS.iter().any(|b| cell.contains(b)) || end.ends_with(" limited") || end.ends_with(" ltd")
+}
+
+/// Whether a cell above the table gives the statement's own date.
+fn says_its_date(cell: &str) -> bool {
+    let words = cell.to_lowercase();
+    let words = format!(
+        " {} ",
+        words.split_whitespace().collect::<Vec<_>>().join(" ")
+    );
+    [" as on ", " as of ", " month ended ", " month ending "]
+        .iter()
+        .any(|phrase| words.contains(phrase))
+}
+
+/// `None` for a sheet with no table; `scale` of `None` is told from the total.
+fn scheme(rows: &Rows, scale: Option<f64>) -> Option<Result<Scheme, String>> {
+    let (at, isin, name, share) = header(rows)?;
+    let Some(title) = title(rows, at) else {
+        return Some(Err(
+            "A sheet names only the fund house, not the scheme".into()
+        ));
+    };
+    let Some(scale) = scale.or_else(|| scale_of(rows, at, share)) else {
+        return Some(Err(format!("{title} {NO_TOTAL}")));
+    };
     let yields: Vec<usize> = rows[at]
         .iter()
         .enumerate()
@@ -145,15 +257,11 @@ fn scheme(rows: &Rows, scale: f64) -> Option<Scheme> {
     let as_of = rows[..at]
         .iter()
         .flatten()
-        .filter(|c| c.to_lowercase().contains(" as on "))
+        .filter(|c| says_its_date(c))
         .find_map(|c| date_in(c));
     let mut securities: Vec<Security> = Vec::new();
     for row in &rows[at + 1..] {
-        let ends = row.iter().any(|c| {
-            let c = c.to_lowercase();
-            c.contains("grand total") || c.contains("portfolio total")
-        });
-        if ends {
+        if is_total(row) {
             break;
         }
         let cell = |column: usize| row.get(column).map_or("", |c| c.trim());
@@ -179,11 +287,19 @@ fn scheme(rows: &Rows, scale: f64) -> Option<Scheme> {
         }
     }
     let total: f64 = securities.iter().map(|s| s.weight).sum();
-    (!title.is_empty() && total <= MOST).then(|| Scheme {
+    if title.is_empty() {
+        return None;
+    }
+    if total > MOST {
+        return Some(Err(format!(
+            "{title} lists shares adding to more than the whole fund"
+        )));
+    }
+    Some(Ok(Scheme {
         name: title.to_string(),
         as_of,
         securities,
-    })
+    }))
 }
 
 /// Every scheme table in a workbook whose share column is multiplied by `scale`
@@ -191,10 +307,19 @@ fn scheme(rows: &Rows, scale: f64) -> Option<Scheme> {
 pub fn schemes(bytes: &[u8], scale: f64) -> Result<Vec<Scheme>, String> {
     let found: Vec<Scheme> = xlsx::sheets(bytes)?
         .iter()
-        .filter_map(|(_, rows)| scheme(rows, scale))
+        .filter_map(|(_, rows)| scheme(rows, Some(scale))?.ok())
         .collect();
     if found.is_empty() {
         return Err("No scheme's holdings could be found in the file.".into());
     }
     Ok(found)
+}
+
+/// Every scheme table in a file the person chose, each with its own scale told
+/// from its total, or why it cannot be used.
+pub fn schemes_as_found(bytes: &[u8]) -> Result<Vec<Result<Scheme, String>>, String> {
+    Ok(xlsx::sheets(bytes)?
+        .iter()
+        .filter_map(|(_, rows)| scheme(rows, None))
+        .collect())
 }

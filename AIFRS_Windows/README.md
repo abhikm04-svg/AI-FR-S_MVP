@@ -56,6 +56,10 @@ A finished analysis shows how much its equity funds hold in common and the large
 and shares. Holdings come from the monthly files of PPFAS and Tata mutual funds, the two houses checked whose
 terms permit downloading them for personal use; other funds are shown as unknown.
 
+For another house's fund, the app shows a link to that house's page. Download its monthly portfolio (`.xlsx`)
+in your browser and open it in the app, from the results or under "Fund files"; it shows what it found and uses it only when you say so. The file is read on your PC.
+The app never visits those pages itself.
+
 ## Where the data comes from
 
 Your PC fetches prices directly from Yahoo Finance, NSE, AMFI and mfapi.in; nothing is redistributed by
