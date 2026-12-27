@@ -6,6 +6,15 @@ illustrative portfolio, backtests it and writes a report. It runs on your own PC
 >
 > This is an AI-generated overview for information and education only. AIFRS computes its figures by fixed rules on your PC, and any commentary is written by the AI model you connect. It is not investment advice, a research report or a recommendation to buy, sell or hold any security under the regulations of the Securities and Exchange Board of India (SEBI). AIFRS and its contributors are not registered with SEBI as investment advisers or research analysts. AIFRS does not know your full financial situation. AI output and market data can be wrong, incomplete or out of date. Scores, illustrative portfolios, backtests and simulations are hypothetical, and past performance does not guarantee future results. Investments in securities are subject to market risks, including loss of capital. Consult a SEBI-registered investment adviser before investing.
 
+## New in 0.1.1
+
+- A chart's values show beside the pointer, and with the arrow keys.
+- Screens follow the window: they no longer run past its side when it is small or maximised.
+- The menu has icons, so it can be collapsed.
+- Rupees are grouped the Indian way everywhere.
+- The app says when a risk step changes nothing, and when a target needs no growth.
+- A few figures and lists that read oddly are fixed.
+
 ## Install
 
 64-bit Windows 10 (1809 or later) or Windows 11. No administrator rights are needed.

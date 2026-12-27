@@ -9,7 +9,8 @@ from pathlib import Path
 import release
 
 SHA = "a" * 40
-TAG = "aifrs-v0.1.0"
+VERSION = next(iter(release.app_versions().values()))
+TAG = f"aifrs-v{VERSION}"
 BUILT = b"the tested installer"
 
 
@@ -81,8 +82,8 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("--draft", self.gh.commands[1])
 
     def test_a_wrong_version_or_tag_is_refused(self):
-        self.refused("the tag says 0.2.0", "aifrs-v0.2.0")
-        self.refused("not a tag of the form", "v0.1.0")
+        self.refused("the tag says 9.9.9", "aifrs-v9.9.9")
+        self.refused("not a tag of the form", f"v{VERSION}")
         self.assertEqual(self.gh.commands, [])
 
     def test_a_commit_that_is_not_on_develop_is_refused(self):

@@ -77,8 +77,41 @@ public partial class JourneyTests
         }
     }
 
+    /// <summary>A button is as wide as its label. One narrower than it is in a maximised window is cut
+    /// off, even where UI Automation reports only what shows of it.</summary>
+    private static void SameWidths(
+        InstalledApp app, string screen, string where, Dictionary<string, int> widest, List<string> found)
+    {
+        if (Page(app) is not { } page)
+        {
+            return;
+        }
+
+        foreach (var button in page.FindAllDescendants(by => by.ByControlType(ControlType.Button)))
+        {
+            var id = button.Properties.AutomationId.ValueOrDefault;
+            var box = button.BoundingRectangle;
+            // The expander's heading stretches; a button scrolled out of sight has no size.
+            if (string.IsNullOrEmpty(id) || id.StartsWith("Expander", StringComparison.Ordinal) || box.Width <= 0 || box.Height <= 0)
+            {
+                continue;
+            }
+
+            var key = $"{screen}/{id}";
+            if (where.EndsWith("maximised", StringComparison.Ordinal))
+            {
+                widest[key] = Math.Max(box.Width, widest.GetValueOrDefault(key));
+            }
+            else if (widest.TryGetValue(key, out var whole) && box.Width < whole - 2)
+            {
+                found.Add($"{where}: button {id} is {box.Width} wide, {whole} when maximised");
+            }
+        }
+    }
+
     /// <summary>Checks the screen from its top to its bottom.</summary>
-    private static void Fits(InstalledApp app, string where, List<string> found)
+    private static void Fits(
+        InstalledApp app, string where, List<string> found, string screen = "", Dictionary<string, int>? widest = null)
     {
         var page = Page(app);
         for (var percent = 0; percent <= 100; percent += page is null ? 101 : 25)
@@ -92,6 +125,10 @@ public partial class JourneyTests
                 PastTheMargin(page, page.BoundingRectangle, here);
             }
             found.AddRange(here.Select(h => $"{where}: {h}"));
+            if (widest is not null)
+            {
+                SameWidths(app, screen, where, widest, found);
+            }
         }
 
         page?.Patterns.Scroll.Pattern.SetScrollPercent(-1, 0);
@@ -114,11 +151,14 @@ public partial class JourneyTests
         app.WaitForText("BackendStatus", "is running");
         RunAnalysis(app);
 
+        var widest = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var (size, set) in new (string, Action)[]
         {
+            // First, so that each button's whole width is known.
+            ("maximised", () => Maximise(app)),
             ("1000x700", () => Resize(app, 1000, 700)),
             ("1536x830", () => Resize(app, 1536, 830)),
-            ("maximised", () => Maximise(app)),
+            ("maximised again", () => Maximise(app)),
             ("restored", () => app.Window.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Normal)),
             ("1100x620", () => Resize(app, 1100, 620)),
         })
@@ -135,7 +175,7 @@ public partial class JourneyTests
             }
 
             InstalledApp.Shot(app, $"results-{size}");
-            Fits(app, $"results at {size}", found);
+            Fits(app, $"results at {size}", found, "results", widest);
             foreach (var screen in Screens)
             {
                 app.Press("Nav-" + screen);
@@ -145,7 +185,7 @@ public partial class JourneyTests
                     InstalledApp.Shot(app, $"{screen}-{size}");
                 }
 
-                Fits(app, $"{screen} at {size}", found);
+                Fits(app, $"{screen} at {size}", found, screen, widest);
             }
         }
 

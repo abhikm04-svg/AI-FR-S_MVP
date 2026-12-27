@@ -1,5 +1,5 @@
 ; setup.exe for AIFRS: installs for the current user, without administrator rights.
-#define AppVersion "0.1.0"
+#define AppVersion "0.1.1"
 
 [Setup]
 AppId={{5B7C2E4A-9D13-4F0B-8A6E-2C1F7B9D4E33}
