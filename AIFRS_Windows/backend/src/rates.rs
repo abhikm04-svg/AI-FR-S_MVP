@@ -1,11 +1,13 @@
 //! Interest and inflation rates: a dated table of official figures shipped with
-//! the app, which the person can type newer values over. Nothing is downloaded,
-//! and no rate is used to predict a share price.
+//! the app, which the person can type newer values over. Only inflation is
+//! downloaded, where the source's terms allow it, and no rate is used to predict
+//! a share price.
 
 use crate::analysis::goals;
 use crate::backtest::metrics::SafeRate;
 use crate::db::Db;
 use crate::series::days_between;
+use crate::sources::{Endpoints, mospi};
 use jiff::civil::{Date, date};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -22,6 +24,75 @@ const YIELD_YEARS: f64 = 10.0;
 /// Years over which inflation is assumed to reach the target.
 const EASING_YEARS: f64 = 2.0;
 const SETTING: &str = "rates";
+/// What was last learnt about inflation.
+const FETCHED: &str = "rates_cpi";
+/// The day of a month by which the month before's inflation is out.
+const PUBLISHED_BY: i8 = 13;
+const LOOK_AGAIN_DAYS: i64 = 3;
+const AFTER_REFUSAL_DAYS: i64 = 30;
+
+/// Inflation as last downloaded, and how the last try went.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct Fetched {
+    checked: Option<Date>,
+    refused: bool,
+    failed: bool,
+    /// `(month end, per cent)`.
+    found: Option<(Date, f64)>,
+}
+
+fn fetched(db: &Db) -> Fetched {
+    db.setting(FETCHED)
+        .ok()
+        .flatten()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// The month-end whose inflation should be out by `today`.
+fn expected(today: Date) -> Date {
+    let last = today.first_of_month().yesterday().unwrap_or(today);
+    if today.day() >= PUBLISHED_BY {
+        last
+    } else {
+        last.first_of_month().yesterday().unwrap_or(last)
+    }
+}
+
+/// Asks for newer inflation when a month should be out that is not held: at most
+/// every few days, and not for a month after being turned away.
+pub async fn refresh(db: &Db, endpoints: &Endpoints, today: Date) {
+    let mut held = fetched(db);
+    let newest = held
+        .found
+        .map_or(Kind::Inflation.shipped().1, |(day, _)| day)
+        .max(Kind::Inflation.shipped().1);
+    let wait = if held.refused {
+        AFTER_REFUSAL_DAYS
+    } else {
+        LOOK_AGAIN_DAYS
+    };
+    if newest >= expected(today) || held.checked.is_some_and(|d| days_between(d, today) < wait) {
+        return;
+    }
+    held.checked = Some(today);
+    let answer = mospi::latest(endpoints).await;
+    held.refused = answer == Err(mospi::Failure::Refused);
+    held.failed = answer.is_err();
+    if let Ok((day, value)) = answer {
+        let (low, high) = Kind::Inflation.bounds();
+        // An impossible figure, or one from the future, is not kept.
+        if (low..=high).contains(&value) && day <= today {
+            held.found = Some((day, value));
+        } else {
+            held.failed = true;
+        }
+    }
+    let bytes = serde_json::to_vec(&held).expect("plain values");
+    if let Err(error) = db.set_setting(FETCHED, &bytes) {
+        eprintln!("rates: inflation was not kept: {error}");
+    }
+}
 
 /// One April-to-March year: `(year it starts in, 91-day Treasury bill yield %,
 /// consumer price inflation %)`, from the Reserve Bank of India's Handbook of
@@ -117,6 +188,9 @@ pub struct Rate {
     pub source: String,
     pub typed: bool,
     pub old: bool,
+    /// The last try to download a newer figure did not work.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_updated: bool,
 }
 
 /// The rates one analysis is made with; kept with it.
@@ -168,10 +242,16 @@ pub fn keep(db: &Db, changes: &[(Kind, Option<Typed>)]) -> crate::db::Result<()>
 /// shipped one, so an update of the app brings newer figures through.
 pub fn current(db: &Db, today: Date) -> Rates {
     let held = typed(db);
+    let cpi = fetched(db);
     let rates = KINDS
         .iter()
         .map(|&kind| {
-            let (value, as_of, source) = kind.shipped();
+            let (mut value, mut as_of, mut source) = kind.shipped();
+            if let (Kind::Inflation, Some((day, found))) = (kind, cpi.found)
+                && day > as_of
+            {
+                (value, as_of, source) = (found, day, "MoSPI, downloaded");
+            }
             let own = held.get(&kind).filter(|t| t.as_of >= as_of);
             let (value_pct, as_of, source) = own.map_or((value, as_of, source), |t| {
                 (t.value_pct, t.as_of, "Typed by you")
@@ -184,6 +264,7 @@ pub fn current(db: &Db, today: Date) -> Rates {
                 source: source.into(),
                 typed: own.is_some(),
                 old: days_between(as_of, today) > OLD_DAYS,
+                not_updated: kind == Kind::Inflation && own.is_none() && cpi.failed,
             }
         })
         .collect();
@@ -358,6 +439,68 @@ mod tests {
         for day in [date(2026, 12, 28), date(1999, 1, 1)] {
             assert!(check(Kind::Repo, &typed(6.0, day), today).is_err(), "{day}");
         }
+    }
+
+    /// A stand-in for the ministry that answers every request the same way.
+    async fn service(status: u16, inflation: &str) -> Endpoints {
+        let reply = format!(
+            r#"{{"data":[{{"base_year":"2024","year":"2027","month":"January","state":"All India","sector":"Combined","division":"CPI (General)","inflation":"{inflation}"}}]}}"#
+        );
+        let answer = move || {
+            let reply = reply.clone();
+            async move { (axum::http::StatusCode::from_u16(status).unwrap(), reply) }
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let router = axum::Router::new().fallback(answer);
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        Endpoints::all_at(&base)
+    }
+
+    #[tokio::test]
+    async fn newer_inflation_is_downloaded_and_failures_keep_the_last_figure() {
+        let db = Db::in_memory().unwrap();
+        let inflation = |today| current(&db, today).rates.remove(3);
+        // Nothing newer than the shipped figure is due yet: nothing is asked.
+        let nowhere = Endpoints::all_at("http://127.0.0.1:1");
+        refresh(&db, &nowhere, date(2026, 12, 27)).await;
+        assert!(!inflation(date(2026, 12, 27)).not_updated);
+
+        let today = date(2027, 2, 20);
+        refresh(&db, &nowhere, today).await;
+        assert!(inflation(today).not_updated);
+        assert_eq!(inflation(today).value_pct, 6.17);
+        let good = service(200, "5.50").await;
+        // Not asked again the same day.
+        refresh(&db, &good, today).await;
+        assert_eq!(inflation(today).value_pct, 6.17);
+        let later = date(2027, 2, 24);
+        refresh(&db, &good, later).await;
+        let found = inflation(later);
+        assert_eq!((found.value_pct, found.as_of), (5.5, date(2027, 1, 31)));
+        assert!(!found.not_updated && found.source.contains("MoSPI"));
+    }
+
+    #[tokio::test]
+    async fn a_refusal_waits_a_month_and_an_impossible_figure_is_not_kept() {
+        let db = Db::in_memory().unwrap();
+        let today = date(2027, 2, 20);
+        refresh(&db, &service(403, "5.00").await, today).await;
+        let good = service(200, "5.00").await;
+        refresh(&db, &good, date(2027, 3, 1)).await;
+        assert_eq!(fetched(&db).found, None);
+        refresh(&db, &good, date(2027, 3, 25)).await;
+        assert!(fetched(&db).found.is_some());
+
+        let db = Db::in_memory().unwrap();
+        refresh(&db, &service(200, "99").await, today).await;
+        assert!(fetched(&db).found.is_none() && fetched(&db).failed);
+    }
+
+    #[test]
+    fn the_month_due_follows_the_day_it_is_published() {
+        assert_eq!(expected(date(2027, 1, 12)), date(2026, 11, 30));
+        assert_eq!(expected(date(2027, 1, 13)), date(2026, 12, 31));
     }
 
     #[test]

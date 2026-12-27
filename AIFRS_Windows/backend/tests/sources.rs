@@ -303,7 +303,7 @@ async fn the_probe_reports_each_source() {
     let w = world().await;
     let (report, ok) = probe(w.endpoints.clone(), last_day()).await;
     assert!(ok, "{report}");
-    assert_eq!(report.lines().count(), 9, "{report}");
+    assert_eq!(report.lines().count(), 10, "{report}");
 
     w.fake.fail("/amfi", 500);
     let (report, ok) = probe(w.endpoints.clone(), last_day()).await;

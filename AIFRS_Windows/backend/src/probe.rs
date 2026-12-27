@@ -4,7 +4,7 @@
 use crate::sources::mfapi::{MfApi, REQUESTS_PER_MINUTE};
 use crate::sources::nse::Nse;
 use crate::sources::yahoo::Yahoo;
-use crate::sources::{Endpoints, SourceError, amfi};
+use crate::sources::{Endpoints, SourceError, amfi, mospi};
 use jiff::civil::Date;
 use std::fmt::Write;
 
@@ -58,6 +58,14 @@ pub async fn probe(endpoints: Endpoints, today: Date) -> (String, bool) {
                 h.category.as_deref().unwrap_or("none")
             )
         }),
+    );
+
+    line(
+        "MoSPI inflation",
+        mospi::latest(&endpoints)
+            .await
+            .map(|(month, value)| format!("{value}% to {month}"))
+            .map_err(|why| SourceError(format!("{why:?}"))),
     );
 
     let yahoo = Yahoo::new(endpoints);

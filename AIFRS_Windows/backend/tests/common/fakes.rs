@@ -164,6 +164,17 @@ pub fn month_end() -> Date {
     today_utc().first_of_month().yesterday().unwrap()
 }
 
+/// The ministry's reply: last month's general inflation.
+fn inflation() -> Response {
+    let day = month_end();
+    let month = day.strftime("%B").to_string();
+    let reply = format!(
+        r#"{{"data":[{{"base_year":"2024","year":"{}","month":"{month}","state":"All India","sector":"Combined","division":"CPI (General)","inflation":"6.17"}}]}}"#,
+        day.year()
+    );
+    reply.into_response()
+}
+
 /// The two fund houses' pages and files.
 fn fund_house(path: &str) -> Option<Response> {
     let day = month_end();
@@ -253,6 +264,9 @@ async fn answer(State(fake): State<Arc<Fake>>, request: Request) -> Response {
     }
     if let Some(response) = fund_house(&path) {
         return response;
+    }
+    if path == "/mospi/api/cpi/getCPIData" {
+        return inflation();
     }
     let last = path.rsplit('/').next().unwrap_or_default();
     if let Some(rest) = path.strip_prefix("/llm/") {

@@ -169,6 +169,7 @@ impl Engine {
         let benchmarks = self.market.benchmarks(today).await;
         let prices = Arc::new(prices);
         self.keep_prices(session, prices.clone());
+        crate::rates::refresh(&self.db, &self.market.endpoints, today).await;
         let rates = crate::rates::current(&self.db, today);
         let shortlist = state.analyzed_metrics.clone();
         let (assessment, owned_prefs, seed) =

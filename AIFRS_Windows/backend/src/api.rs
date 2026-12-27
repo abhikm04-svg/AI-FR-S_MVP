@@ -827,6 +827,8 @@ async fn rates_now(State(state): State<AppState>, Query(over): Query<Over>) -> R
     if !(0.0..=100.0).contains(&years) {
         return Err(invalid("Give between 0 and 100 years.".to_string()));
     }
+    let market = &state.app.engine.market;
+    rates::refresh(&state.app.db, &market.endpoints, series::today_local()).await;
     describe_rates(&state, years)
 }
 
