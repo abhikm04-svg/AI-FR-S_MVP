@@ -49,7 +49,8 @@ public sealed class ProfileForm
         + "November 2026 (MoSPI, provisional), and education and healthcare costs can differ again. "
         + "Change the rate to suit your goal.";
 
-    public List<string> Instruments { get; } = ["Stocks", "Mutual Funds/ETFs"];
+    // Gold is ticked because most goals' mix holds some; left unticked, none is considered.
+    public List<string> Instruments { get; } = ["Stocks", "Mutual Funds/ETFs", "Gold/Commodities"];
     public bool RiskIsRange { get; set; }
     public string Risk { get; set; } = "Moderate";
     public string RiskFrom { get; set; } = "Conservative";

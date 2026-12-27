@@ -101,6 +101,7 @@ internal sealed partial class ProfilePage : UserControl
                     16,
                     Ui.Muted("Investment types"),
                     instruments,
+                    Ui.Muted("Gold is ticked because most goals hold some. Untick it to leave gold and silver out."),
                     single,
                     useRange,
                     range,
