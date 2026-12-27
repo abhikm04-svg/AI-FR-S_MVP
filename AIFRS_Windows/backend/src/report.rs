@@ -5,7 +5,8 @@ use crate::analysis::scoring::g;
 use crate::backtest::simulation::rupees;
 use crate::model::AfterInflation;
 use crate::model::{
-    AssetMetrics, BacktestSummary, GoalAssessment, PortfolioPosition, Rebalancing, Risk, UserPrefs,
+    AssetMetrics, BacktestSummary, GoalAssessment, GoalOutcome, PortfolioPosition, Rebalancing,
+    Risk, UserPrefs,
 };
 use crate::rates::Rates;
 use jiff::civil::Date;
@@ -134,7 +135,45 @@ pub fn fact_sheet(facts: &Facts) -> Value {
     if let Some(real) = facts.after_inflation {
         sheet["backtest_after_inflation"] = json!(real);
     }
+    format_figures(&mut sheet);
+    if facts
+        .backtest
+        .goal_outcome
+        .as_ref()
+        .is_some_and(GoalOutcome::needs_no_growth)
+    {
+        let outcome = &mut sheet["backtest"]["goal_outcome"];
+        outcome["probability_of_target"] = json!(NEEDS_NO_GROWTH);
+        if let Some(after) = outcome.get_mut("after_tax").and_then(Value::as_object_mut) {
+            after.remove("probability_of_target");
+        }
+    }
     sheet
+}
+
+const NEEDS_NO_GROWTH: &str = "needs no growth: the target is no more than the money put in";
+
+/// Rupee amounts and chances are written out as they are to be quoted, so that the model
+/// does not write them its own way.
+fn format_figures(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            for (name, item) in map.iter_mut() {
+                match item.as_f64() {
+                    // Smaller amounts are prices, where the paise matter.
+                    Some(amount) if name.ends_with("_inr") && amount.abs() >= 1000.0 => {
+                        *item = json!(rupees(amount));
+                    }
+                    Some(share) if name.starts_with("probability_") => {
+                        *item = json!(format!("{:.0}%", share * 100.0));
+                    }
+                    _ => format_figures(item),
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(format_figures),
+        _ => {}
+    }
 }
 
 pub fn prompt(facts: &Facts) -> String {
@@ -174,7 +213,7 @@ Write a structured report following the EXACT format below. The app separately s
 - **Do not write a disclaimer.** The app adds its own.
 - **Tone:** formal, factual and honest about limits.
 - **Currency:** use the ₹ symbol.
-- **Data:** use only numbers that appear in the fact sheet, quoted as given. Never invent, estimate or recompute figures. Describe the backtest as historical and the goal probability as a simulation, not a promise. If the fact sheet has warnings, reflect them.
+- **Data:** use only numbers that appear in the fact sheet, quoted as given: copy each rupee amount and percentage exactly as written, with its ₹ sign and commas. Never invent, estimate or recompute figures. Describe the backtest as historical and the goal probability as a simulation, not a promise. If the fact sheet has warnings, reflect them.
 "#,
         sheet = fact_sheet(facts),
         date = date_line(facts.date),
@@ -236,10 +275,14 @@ pub fn plain(facts: &Facts, notice: &str) -> String {
     if let Some(outcome) = &backtest.goal_outcome
         && let Some(probability) = outcome.probability_of_target
     {
+        let chance = if outcome.needs_no_growth() {
+            NEEDS_NO_GROWTH.to_string()
+        } else {
+            format!("{:.0}%", probability * 100.0)
+        };
         lines.push(format!(
-            "Simulated chance of reaching the goal ({}): {:.0}%.",
+            "Simulated chance of reaching the goal ({}): {chance}.",
             outcome.target_description,
-            probability * 100.0
         ));
     }
     if let Some(outcome) = &backtest.goal_outcome {
@@ -291,7 +334,9 @@ pub fn plain(facts: &Facts, notice: &str) -> String {
                 rupees(after.poor.after_inr),
                 rupees(after.good.after_inr),
             ));
-            if let Some(chance) = after.probability_of_target {
+            if let Some(chance) = after.probability_of_target
+                && !outcome.needs_no_growth()
+            {
                 lines.push(format!(
                     "Simulated chance of reaching the target after tax and costs: {:.0}%.",
                     chance * 100.0
@@ -497,6 +542,24 @@ mod tax_line_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn figures_reach_the_model_already_written_out() {
+        let mut sheet = json!({
+            "goal": {"capital_inr": 1000000.0, "horizon_years": 25.0},
+            "backtest": {"goal_outcome": {"probability_of_target": 1.0, "p50_inr": 5967165.51}},
+            "illustrative_portfolio": [{"last_price_inr": 98.75}],
+        });
+        format_figures(&mut sheet);
+        assert_eq!(sheet["goal"]["capital_inr"], "₹10,00,000");
+        assert_eq!(sheet["goal"]["horizon_years"], 25.0);
+        assert_eq!(sheet["backtest"]["goal_outcome"]["p50_inr"], "₹59,67,166");
+        assert_eq!(
+            sheet["backtest"]["goal_outcome"]["probability_of_target"],
+            "100%"
+        );
+        assert_eq!(sheet["illustrative_portfolio"][0]["last_price_inr"], 98.75);
+    }
 
     #[test]
     fn a_disclaimer_is_appended_and_a_models_own_one_replaced() {

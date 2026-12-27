@@ -89,6 +89,21 @@ public sealed class LookTests
     }
 
     [Fact]
+    public void A_target_below_the_money_put_in_is_not_given_a_chance()
+    {
+        var outcome = new GoalOutcome { ProbabilityOfTarget = 1, TargetInr = 500000, StartValueInr = 1000000, HorizonYears = 10 };
+        var session = new SessionDetail { Status = "completed", Backtest = new() { GoalOutcome = outcome } };
+        var cards = Results.Build(session, null).OfType<Cards>().SelectMany(c => c.Items).ToList();
+        Assert.Equal(
+            ["needs no growth", "needs no growth"],
+            cards.Where(c => c.Title.StartsWith("Chance of reaching", StringComparison.Ordinal)).Select(c => c.Big));
+        Assert.DoesNotContain("100%", Results.Export(session), StringComparison.Ordinal);
+        Assert.Contains("needs no growth", Results.WhatIfSummary(new() { GoalOutcome = outcome }), StringComparison.Ordinal);
+        // Money paid in monthly counts as put in too.
+        Assert.False((outcome with { InvestedInr = 100000 }).NeedsNoGrowth);
+    }
+
+    [Fact]
     public void The_results_open_with_what_a_person_looks_for()
     {
         var session = new SessionDetail

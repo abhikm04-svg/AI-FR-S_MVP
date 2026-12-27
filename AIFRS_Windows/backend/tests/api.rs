@@ -331,6 +331,17 @@ async fn a_failing_or_advising_model_gives_the_plain_report() {
 }
 
 #[tokio::test]
+async fn a_target_below_the_money_put_in_is_not_called_a_chance() {
+    let w = world().await;
+    let mut modest = request();
+    modest["target_amount"] = json!(100_000);
+    let detail = w.analyse(modest).await;
+    let said = report(&detail);
+    assert!(said.contains("needs no growth"), "{said}");
+    assert!(!said.contains(": 100%."), "{said}");
+}
+
+#[tokio::test]
 async fn a_run_that_cannot_work_fails_with_the_reason_and_the_step() {
     let w = world().await;
     let mut impossible = request();

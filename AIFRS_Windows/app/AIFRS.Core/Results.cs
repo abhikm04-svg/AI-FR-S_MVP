@@ -490,7 +490,7 @@ public static class Results
         var cards = new List<(string, string, string)>();
         if (outcome.ProbabilityOfTarget is { } chance)
         {
-            cards.Add(("Chance of reaching", Format.FractionPct(chance), outcome.TargetDescription));
+            cards.Add(("Chance of reaching", outcome.Chance(chance), outcome.TargetDescription));
         }
 
         cards.Add(("Chance of a loss", Format.FractionPct(outcome.ProbabilityOfLoss), "ending below what you put in"));
@@ -523,7 +523,7 @@ public static class Results
             return "No simulation is possible for these values.";
         }
 
-        var chance = outcome.ProbabilityOfTarget is { } p ? $"Chance of reaching the target: {Format.FractionPct(p)}. " : "";
+        var chance = outcome.ProbabilityOfTarget is { } p ? $"Chance of reaching the target: {outcome.Chance(p)}. " : "";
         var typical = outcome.P50Inr is { } amount ? Format.Inr(amount) : Format.Num(outcome.P50Multiple) + "×";
         return $"{chance}Typical case: {typical}.";
     }
@@ -582,7 +582,7 @@ public static class Results
     private static List<(string, string)> Chances(GoalOutcome outcome, AfterTax after)
     {
         var chances = new List<(string, string)>();
-        if (after.ProbabilityOfTarget is { } chance)
+        if (after.ProbabilityOfTarget is { } chance && !outcome.NeedsNoGrowth)
         {
             chances.Add(("Chance of reaching, before → after", $"{Format.FractionPct(outcome.ProbabilityOfTarget)} → {Format.FractionPct(chance)}"));
         }
@@ -730,7 +730,7 @@ public static class Results
             lines.Add($"- Chance of ending below what was put in: {Format.FractionPct(outcome.ProbabilityOfLoss)}");
             if (outcome.ProbabilityOfTarget is { } chance)
             {
-                lines.Add($"- Chance of reaching the target: {Format.FractionPct(chance)}");
+                lines.Add($"- Chance of reaching the target: {outcome.Chance(chance)}");
             }
         }
 
@@ -924,7 +924,10 @@ public static class Results
             var basis = after is null ? "before tax and costs" : "after tax and costs";
             if ((after is null ? outcome.ProbabilityOfTarget : after.ProbabilityOfTarget) is { } chance)
             {
-                cards.Add(("Chance of reaching the goal", Format.FractionPct(chance), "in the simulations, " + basis));
+                cards.Add((
+                    "Chance of reaching the goal",
+                    outcome.Chance(chance),
+                    outcome.NeedsNoGrowth ? "the target is no more than the money put in" : "in the simulations, " + basis));
             }
 
             var typical = after?.Typical.AfterInr ?? outcome.P50Inr;

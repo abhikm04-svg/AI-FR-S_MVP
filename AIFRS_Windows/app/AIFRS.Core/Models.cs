@@ -88,6 +88,16 @@ public sealed record YearReturn(int Year, double PortfolioPct, double? Benchmark
 
 public sealed record GoalOutcome
 {
+    /// <summary>What is said where the target is no more than the money put in.</summary>
+    public const string NoGrowthNeeded = "needs no growth";
+
+    /// <summary>Whether a chance of reaching the target would say nothing.</summary>
+    [JsonIgnore]
+    public bool NeedsNoGrowth => TargetInr is { } target && (InvestedInr ?? StartValueInr) is { } putIn && target <= putIn;
+
+    /// <summary>A chance of reaching the target, as it is shown.</summary>
+    public string Chance(double? chance) => NeedsNoGrowth ? NoGrowthNeeded : Format.FractionPct(chance);
+
     public double HorizonYears { get; init; }
     public string TargetDescription { get; init; } = "";
     public double? ProbabilityOfTarget { get; init; }
