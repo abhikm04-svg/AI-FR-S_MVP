@@ -297,7 +297,7 @@ public static class Results
         + $"{(Math.Abs(s.ChangePoints) == 1 ? "point" : "points")} {(s.ChangePoints > 0 ? "higher" : "lower")}";
 
     private static string Chance(Scenario s) =>
-        s.ProbabilityOfTarget is { } chance ? Format.Pct(chance, 0) : "-";
+        s.ProbabilityOfTarget is { } chance ? Format.FractionPct(chance) : "-";
 
     private static string Money(double? value) => value is { } amount ? Format.Inr(amount) : "-";
 

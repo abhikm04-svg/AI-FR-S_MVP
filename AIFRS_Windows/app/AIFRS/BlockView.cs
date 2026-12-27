@@ -15,7 +15,7 @@ internal static class BlockView
 {
     private const double CardWidth = 240;
 
-    private static IReadOnlyList<SolidColorBrush> Palette => Theme.Series;
+    private static SolidColorBrush[] Palette => Theme.Series;
 
     public static UIElement Draw(AIFRS.Core.Block block) => block switch
     {
@@ -222,10 +222,10 @@ internal static class BlockView
         {
             var (name, percent) = allocation.Parts[i];
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(percent, GridUnitType.Star) });
-            var part = new Rectangle { Fill = Palette[i % Palette.Count] };
+            var part = new Rectangle { Fill = Palette[i % Palette.Length] };
             Grid.SetColumn(part, i);
             bar.Children.Add(part);
-            legend.Children.Add(Legend(Palette[i % Palette.Count], $"{name} {Format.Pct(percent, 0)}"));
+            legend.Children.Add(Legend(Palette[i % Palette.Length], $"{name} {Format.Pct(percent, 0)}"));
         }
 
         return Ui.Column(8, bar, legend);
@@ -240,10 +240,10 @@ internal static class BlockView
         var named = chart.Series.Where(s => s.Points.Count > 0).ToList();
         for (var i = 0; i < named.Count; i++)
         {
-            legend.Children.Add(Legend(Palette[i % Palette.Count], named[i].Name));
+            legend.Children.Add(Legend(Palette[i % Palette.Length], named[i].Name));
         }
 
-        return Ui.Column(8, new LineChartView(chart, [.. Palette]), legend);
+        return Ui.Column(8, new LineChartView(chart, Palette), legend);
     }
 
     private static UIElement Scatter(ScatterChart chart)

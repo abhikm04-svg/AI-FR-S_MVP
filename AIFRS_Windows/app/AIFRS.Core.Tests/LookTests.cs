@@ -49,6 +49,10 @@ public sealed class LookTests
     {
         Assert.StartsWith("Check your internet", Failures.NextStep("NSE equity list failed: could not connect"), StringComparison.Ordinal);
         Assert.StartsWith("Change your goal", Failures.NextStep("Nothing passed the screen."), StringComparison.Ordinal);
+        foreach (var engine in new[] { "The analysis took too long and was stopped. Please try again.", "The analysis failed unexpectedly. Please try again." })
+        {
+            Assert.StartsWith("Start it again", Failures.NextStep(engine), StringComparison.Ordinal);
+        }
     }
 
     [Fact]

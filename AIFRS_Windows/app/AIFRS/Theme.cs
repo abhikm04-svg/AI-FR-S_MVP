@@ -19,8 +19,8 @@ internal static class Theme
 
     public static SolidColorBrush Loss { get; } = new();
 
-    public static IReadOnlyList<SolidColorBrush> Series { get; } =
-        [.. Enumerable.Range(0, 8).Select(_ => new SolidColorBrush())];
+    public static SolidColorBrush[] Series { get; } =
+        Enumerable.Range(0, 8).Select(_ => new SolidColorBrush()).ToArray();
 
     public static void Use(bool dark)
     {
@@ -33,7 +33,7 @@ internal static class Theme
         Muted.Color = Of(colours.Muted);
         Gain.Color = Of(colours.Gain);
         Loss.Color = Of(colours.Loss);
-        for (var i = 0; i < Series.Count; i++)
+        for (var i = 0; i < Series.Length; i++)
         {
             Series[i].Color = Of(colours.Series[i]);
         }
