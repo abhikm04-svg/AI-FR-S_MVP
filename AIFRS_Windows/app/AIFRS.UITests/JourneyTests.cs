@@ -471,6 +471,10 @@ public class JourneyTests
         Assert.Equal("https://www.amfiindia.com/", app.Find("OverlapLink_0").Name);
         app.Find("HoldingsPath").AsTextBox().Text = file;
         app.Press("OpenHoldings");
+        // What the file holds is shown, and nothing is used yet.
+        app.WaitForText("HoldingsFound", "Beta Flexi Cap Fund");
+        Assert.True(app.Has("OverlapLink_0"));
+        app.Press("UseHoldings");
         Assert.True(
             Retry.WhileFalse(() => app.ScreenText().Contains("from a file you opened", StringComparison.Ordinal), TimeSpan.FromMinutes(1)).Success,
             app.ScreenText());
@@ -484,6 +488,20 @@ public class JourneyTests
         var pages = Check(app, "fund-files");
         Assert.Contains("https://www.axismf.com/statutory-disclosures", pages, StringComparison.Ordinal);
         Assert.Contains("Beta Flexi Cap Fund, as on", pages, StringComparison.Ordinal);
+
+        // Kept across a restart, then removed.
+        app.Window.Close();
+        Assert.True(Retry.WhileFalse(() => app.Application.HasExited, TimeSpan.FromSeconds(30)).Success);
+        using var again = InstalledApp.Launch();
+        again.WaitForText("BackendStatus", "is running");
+        again.Press("Nav-fundfiles");
+        again.Find("FundFiles");
+        Assert.Contains("Beta Flexi Cap Fund, as on", again.ScreenText(), StringComparison.Ordinal);
+        again.Press("RemoveHoldings_0");
+        Assert.True(
+            Retry.WhileTrue(() => again.Has("RemoveHoldings_0"), TimeSpan.FromMinutes(1)).Success,
+            again.ScreenText());
+        Assert.DoesNotContain("Beta Flexi Cap Fund, as on", again.ScreenText(), StringComparison.Ordinal);
         Directory.Delete(folder, recursive: true);
     }
 

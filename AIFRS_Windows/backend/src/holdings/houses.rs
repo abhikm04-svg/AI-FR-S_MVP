@@ -58,7 +58,21 @@ const fn downloaded(
     }
 }
 
-pub const HOUSES: [House; 54] = [
+const fn noted(
+    name: &'static str,
+    starts: &'static [&'static str],
+    url: &'static str,
+    note: &'static str,
+) -> House {
+    House {
+        name,
+        starts,
+        url,
+        note: Some(note),
+    }
+}
+
+pub const HOUSES: [House; 56] = [
     home("360 ONE Mutual Fund", &["360 one "], "https://360.one/"),
     page(
         "Abakkus Mutual Fund",
@@ -67,7 +81,7 @@ pub const HOUSES: [House; 54] = [
     ),
     page(
         "Aditya Birla Sun Life Mutual Fund",
-        &["aditya birla sun life ", "ask "],
+        &["aditya birla sun life "],
         "https://mutualfund.adityabirlacapital.com/forms-and-downloads/portfolio",
     ),
     unlisted("AlphaGrep Mutual Fund", &["alphagrep "]),
@@ -77,6 +91,7 @@ pub const HOUSES: [House; 54] = [
         &["axis "],
         "https://www.axismf.com/statutory-disclosures",
     ),
+    unlisted("ASK Mutual Fund", &["ask "]),
     unlisted("Bajaj Finserv Mutual Fund", &["bajaj finserv "]),
     home(
         "Bandhan Mutual Fund",
@@ -134,16 +149,18 @@ pub const HOUSES: [House; 54] = [
         "https://www.hdfcfund.com/statutory-disclosure/portfolio/monthly-portfolio",
     ),
     home("Helios Mutual Fund", &["helios "], "https://heliosmf.in/"),
-    page(
+    home(
         "HSBC Mutual Fund",
         &["hsbc "],
-        "https://www.assetmanagement.hsbc.co.in/en/mutual-funds/investor-resources/information-library",
+        "https://www.assetmanagement.hsbc.co.in/",
     ),
-    page(
+    noted(
         "ICICI Prudential Mutual Fund",
-        &["icici prudential ", "bharat 22 ", "il&fs "],
-        "https://www.icicipruamc.com/news-and-media/downloads?currentTabFilter=Disclosures&subCatTabFilter=MonthlyPortfolioDisclosures",
+        &["icici prudential ", "bharat 22 "],
+        "https://www.icicipruamc.com/",
+        "This is the house's home page: look for Downloads, then Disclosures, then Monthly portfolio.",
     ),
+    unlisted("IL&FS Mutual Fund", &["il&fs "]),
     home(
         "Invesco Mutual Fund",
         &["invesco "],
@@ -230,10 +247,10 @@ pub const HOUSES: [House; 54] = [
         "https://www.sbimf.com/portfolios",
     ),
     unlisted("Shriram Mutual Fund", &["shriram "]),
-    page(
+    home(
         "Sundaram Mutual Fund",
         &["sundaram "],
-        "https://www.sundarammutual.com/Statutory-Disclosures",
+        "https://www.sundarammutual.com/",
     ),
     downloaded(
         "Tata Mutual Fund",
@@ -263,10 +280,11 @@ pub const HOUSES: [House; 54] = [
         "https://www.utimf.com/downloads/consolidate-all-portfolio-disclosure",
     ),
     unlisted("WhiteOak Capital Mutual Fund", &["whiteoak capital "]),
-    page(
+    noted(
         "Zerodha Mutual Fund",
         &["zerodha "],
         "https://www.zerodhafundhouse.com/resources/disclosures",
+        "Look for the monthly portfolio on this page.",
     ),
 ];
 
@@ -393,6 +411,11 @@ mod tests {
             (
                 "Zerodha CASE Nifty 1D Rate Liquid ETF",
                 "Zerodha Mutual Fund",
+            ),
+            ("ASK Liquid Fund", "ASK Mutual Fund"),
+            (
+                "IL&FS Infrastructure Debt Fund Series 1",
+                "IL&FS Mutual Fund",
             ),
         ];
         assert_eq!(listed.len(), HOUSES.len());

@@ -1,7 +1,7 @@
 //! The fund houses' pages, and the holdings files the person opens.
 
 use super::{Reply, body, find, invalid, user};
-use crate::holdings::{houses, opened};
+use crate::holdings::{Holdings, houses, opened};
 use crate::series::today_local;
 use crate::server::AppState;
 use axum::Json;
@@ -37,9 +37,12 @@ pub struct Open {
     /// The analysis whose overlap is worked out again with the file.
     #[serde(default)]
     session_id: Option<String>,
+    /// The person has seen what the file holds and wants it used.
+    #[serde(default, rename = "use")]
+    confirmed: bool,
 }
 
-/// Reads a holdings file and keeps its schemes.
+/// Reads a holdings file and says what it holds; keeps it only when asked to.
 pub async fn open(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -77,24 +80,73 @@ pub async fn open(
     }
     let read: Vec<_> = schemes
         .iter()
-        .map(|s| json!({"name": s.name, "as_of": s.as_of}))
+        .map(|s| json!({"name": s.name, "as_of": s.as_of, "securities": s.securities.len()}))
         .collect();
     let holdings = &state.app.engine.holdings;
-    let kept_newer = holdings.keep_opened(schemes)?;
+    // Which of the analysis's unknown funds this file does and does not have.
+    let (filled, missing): (Vec<_>, Vec<_>) = session
+        .as_ref()
+        .and_then(|s| s.state.as_ref()?.overlap.as_ref())
+        .into_iter()
+        .flat_map(|o| &o.funds)
+        .filter(|f| f.unknown_because.is_some() && !f.no_file)
+        .map(|f| f.name.clone())
+        .partition(|name| Holdings::names(&schemes, name));
+    let mut kept_newer = holdings.older_than_held(&schemes);
     let mut overlap = None;
-    if let Some(mut session) = session
-        && let Some(mut run) = session.state.take()
-        && run.overlap.is_some()
-    {
-        run.overlap = holdings.overlap(&run.portfolio, today).await;
-        state.app.db.save_state(&session.id, &run)?;
-        overlap = run.overlap;
+    if request.confirmed {
+        kept_newer = holdings.keep_opened(schemes)?;
+        if let Some(mut session) = session
+            && let Some(mut run) = session.state.take()
+            && run.overlap.is_some()
+        {
+            run.overlap = holdings.overlap(&run.portfolio, today).await;
+            state.app.db.save_state(&session.id, &run)?;
+            overlap = run.overlap;
+        }
     }
     Ok(Json(json!({
         "read": read,
         "refused": refused,
         "kept_newer": kept_newer,
+        "filled": filled,
+        "missing": missing,
+        "used": request.confirmed,
         "overlap": overlap,
     }))
     .into_response())
+}
+
+#[derive(Deserialize)]
+pub struct Remove {
+    name: String,
+}
+
+/// Forgets an opened scheme, and takes it out of the analyses that used it.
+pub async fn remove(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    payload: Result<Json<Remove>, JsonRejection>,
+) -> Reply {
+    let user = user(&headers)?;
+    let request: Remove = body(payload)?;
+    let holdings = &state.app.engine.holdings;
+    if !holdings.remove_opened(&request.name)? {
+        return Err(invalid(
+            "No opened file is held for that scheme.".to_string(),
+        ));
+    }
+    let today = today_local();
+    for mut session in state.app.db.sessions(&user)? {
+        if let Some(mut run) = session.state.take()
+            && run
+                .overlap
+                .as_ref()
+                .is_some_and(|o| o.funds.iter().any(|f| f.opened))
+        {
+            run.overlap = holdings.overlap(&run.portfolio, today).await;
+            state.app.db.save_state(&session.id, &run)?;
+        }
+    }
+    Ok(Json(json!({})).into_response())
 }

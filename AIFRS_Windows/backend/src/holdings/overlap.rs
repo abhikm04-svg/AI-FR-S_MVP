@@ -20,6 +20,8 @@ pub struct Fund<'a> {
     pub scheme: Result<&'a Scheme, String>,
     pub old: bool,
     pub opened: bool,
+    /// Opening a file cannot fill this fund in.
+    pub no_file: bool,
 }
 
 /// A share held by itself.
@@ -70,10 +72,13 @@ pub fn overlap(funds: &[Fund], direct: &[Direct], notes: Vec<String>) -> Option<
         .iter()
         .zip(&held)
         .map(|(f, h)| {
-            let house = h.is_err().then(|| houses::of(f.name)).flatten();
+            let house = (h.is_err() && !f.no_file)
+                .then(|| houses::of(f.name))
+                .flatten();
             OverlapFund {
                 name: f.name.to_string(),
                 opened: h.is_ok() && f.opened,
+                no_file: f.no_file,
                 house: house.map(|x| x.name.into()),
                 as_of: h
                     .as_ref()

@@ -64,8 +64,12 @@ public sealed class ApiClient
 
     public Task<FundHouses> FundHouses() => Send<FundHouses>(HttpMethod.Get, "api/holdings");
 
-    public Task<OpenedFile> OpenHoldings(string path, string? session) =>
-        Send<OpenedFile>(HttpMethod.Post, "api/holdings/file", new { path, session_id = session });
+    /// <summary>Says what a holdings file holds; keeps it only when <paramref name="use"/> is set.</summary>
+    public Task<OpenedFile> OpenHoldings(string path, string? session, bool use) =>
+        Send<OpenedFile>(HttpMethod.Post, "api/holdings/file", new { path, session_id = session, use });
+
+    public Task RemoveHoldings(string name) =>
+        Send<JsonElement>(HttpMethod.Post, "api/holdings/remove", new { name });
 
     public Task<Held> Portfolio() => Send<Held>(HttpMethod.Get, "api/portfolio");
 

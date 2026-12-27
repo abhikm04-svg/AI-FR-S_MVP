@@ -228,7 +228,7 @@ public static class Results
         }
 
         // By the funds, not the rounded percentage: a very small holding can be unknown too.
-        if (overlap.Funds.Exists(f => f.UnknownBecause is not null))
+        if (overlap.Funds.Exists(f => f.UnknownBecause is not null && !f.NoFile))
         {
             blocks.Add(new HoldingsFiles(overlap));
         }

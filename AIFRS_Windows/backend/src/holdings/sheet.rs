@@ -169,7 +169,13 @@ fn scale_of(rows: &Rows, at: usize, share: usize) -> Option<f64> {
 }
 
 /// What a house's heading says and a scheme's name does not.
-const BANNERS: [&str; 3] = ["mutual fund", "asset management", "disclosure"];
+const BANNERS: [&str; 5] = [
+    "mutual fund",
+    "asset management",
+    "disclosure",
+    "managers",
+    "funds management",
+];
 
 /// The scheme's name: the first cell above the table that reads as a scheme of a
 /// known house, else the first cell of all.
@@ -179,18 +185,62 @@ fn title(rows: &Rows, at: usize) -> Option<&str> {
         let c = c.trim();
         !c.is_empty() && !c.eq_ignore_ascii_case("index")
     };
-    let named = rows[..at].iter().flatten().filter(real).find(|c| {
-        let lower = c.to_lowercase();
-        super::houses::of(c.trim()).is_some() && !BANNERS.iter().any(|b| lower.contains(b))
-    });
-    let first = named.or_else(|| rows.first()?.iter().find(real))?;
-    Some(first.split('(').next().unwrap_or_default().trim())
+    let named = rows[..at]
+        .iter()
+        .flatten()
+        .filter(real)
+        .map(|c| after_label(c))
+        .find(|c| super::houses::of(c).is_some() && !is_banner(c));
+    let first = named.or_else(|| Some(after_label(rows.first()?.iter().find(real)?)))?;
+    // Only a house's own name is left: which scheme this is, is not said.
+    (!is_banner(first)).then(|| first.split('(').next().unwrap_or_default().trim())
+}
+
+/// A cell without a label such as "Scheme:" before the name.
+fn after_label(cell: &str) -> &str {
+    let cell = cell.trim();
+    match cell.split_once(':') {
+        Some((label, name))
+            if ["scheme", "scheme name", "name of the scheme"]
+                .contains(&label.trim().to_lowercase().as_str()) =>
+        {
+            name.trim()
+        }
+        _ => cell,
+    }
+}
+
+fn is_banner(cell: &str) -> bool {
+    let cell = cell
+        .split('(')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_lowercase();
+    let end = cell.trim_end_matches('.');
+    BANNERS.iter().any(|b| cell.contains(b)) || end.ends_with(" limited") || end.ends_with(" ltd")
+}
+
+/// Whether a cell above the table gives the statement's own date.
+fn says_its_date(cell: &str) -> bool {
+    let words = cell.to_lowercase();
+    let words = format!(
+        " {} ",
+        words.split_whitespace().collect::<Vec<_>>().join(" ")
+    );
+    [" as on ", " as of ", " month ended ", " month ending "]
+        .iter()
+        .any(|phrase| words.contains(phrase))
 }
 
 /// `None` for a sheet with no table; `scale` of `None` is told from the total.
 fn scheme(rows: &Rows, scale: Option<f64>) -> Option<Result<Scheme, String>> {
     let (at, isin, name, share) = header(rows)?;
-    let title = title(rows, at)?;
+    let Some(title) = title(rows, at) else {
+        return Some(Err(
+            "A sheet names only the fund house, not the scheme".into()
+        ));
+    };
     let Some(scale) = scale.or_else(|| scale_of(rows, at, share)) else {
         return Some(Err(format!("{title} {NO_TOTAL}")));
     };
@@ -207,10 +257,7 @@ fn scheme(rows: &Rows, scale: Option<f64>) -> Option<Result<Scheme, String>> {
     let as_of = rows[..at]
         .iter()
         .flatten()
-        .filter(|c| {
-            let c = c.to_lowercase();
-            c.contains(" as on ") || c.contains(" as of ")
-        })
+        .filter(|c| says_its_date(c))
         .find_map(|c| date_in(c));
     let mut securities: Vec<Security> = Vec::new();
     for row in &rows[at + 1..] {
@@ -240,13 +287,19 @@ fn scheme(rows: &Rows, scale: Option<f64>) -> Option<Result<Scheme, String>> {
         }
     }
     let total: f64 = securities.iter().map(|s| s.weight).sum();
-    (!title.is_empty() && total <= MOST).then(|| {
-        Ok(Scheme {
-            name: title.to_string(),
-            as_of,
-            securities,
-        })
-    })
+    if title.is_empty() {
+        return None;
+    }
+    if total > MOST {
+        return Some(Err(format!(
+            "{title} lists shares adding to more than the whole fund"
+        )));
+    }
+    Some(Ok(Scheme {
+        name: title.to_string(),
+        as_of,
+        securities,
+    }))
 }
 
 /// Every scheme table in a workbook whose share column is multiplied by `scale`

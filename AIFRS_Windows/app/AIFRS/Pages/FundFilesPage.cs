@@ -21,15 +21,22 @@ internal sealed partial class FundFilesPage : UserControl
         var list = await _shell.Api.FundHouses();
         var column = Ui.Column(
             10,
-            Ui.Heading("Fund files", 22),
+            Ui.Heading("Fund files", 22).Id("FundFiles"),
             Ui.Text(FundFiles.Explanation),
             Chooser(_shell, null, () => _shell.Go(new FundFilesPage(_shell))));
         if (list.Opened.Count > 0)
         {
             column.Children.Add(Ui.Heading("Files you have opened", 18));
-            foreach (var scheme in list.Opened)
+            for (var i = 0; i < list.Opened.Count; i++)
             {
-                column.Children.Add(Ui.Text($"{scheme.Name}, as on {scheme.AsOf}"));
+                var scheme = list.Opened[i];
+                var remove = Ui.Button("Remove", $"RemoveHoldings_{i}", () => _shell.Do(async () =>
+                {
+                    await _shell.Api.RemoveHoldings(scheme.Name);
+                    _shell.Say($"Removed {scheme.Name}. Analyses that used it show the fund as unknown again.", InfoBarSeverity.Success);
+                    _shell.Go(new FundFilesPage(_shell));
+                }));
+                column.Children.Add(Ui.Row(8, Ui.Text($"{scheme.Name}, as on {scheme.AsOf}"), remove));
             }
         }
 
@@ -41,7 +48,7 @@ internal sealed partial class FundFilesPage : UserControl
             column.Children.Add(House(house.Name, house, FundFiles.Link(house.Url), $"HouseLink_{i}"));
         }
 
-        Content = Ui.Page(column.Id("FundFiles"));
+        Content = Ui.Page(column);
     }
 
     /// <summary>A heading, the page's full address to click, and what to do there.</summary>
@@ -61,10 +68,13 @@ internal sealed partial class FundFilesPage : UserControl
         return column;
     }
 
-    /// <summary>A box for the file's place, a button to choose it and one to read it.</summary>
+    /// <summary>A box for the file's place; what the file holds is shown before it is used.</summary>
     internal static StackPanel Chooser(IShell shell, string? session, Action opened)
     {
         var path = new TextBox { Header = "Portfolio file (.xlsx)", Width = 460 }.Id("HoldingsPath");
+        var found = Ui.Column(6);
+        string Typed() => path.Text.Trim().Trim('"');
+        path.TextChanged += (_, _) => found.Children.Clear();
         var choose = Ui.Button("Choose a file…", "ChooseHoldings", () => shell.Do(async () =>
         {
             var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.Downloads };
@@ -77,11 +87,21 @@ internal sealed partial class FundFilesPage : UserControl
         }));
         var open = Ui.Button("Open the downloaded file", "OpenHoldings", () => shell.Do(async () =>
         {
-            var result = await shell.Api.OpenHoldings(path.Text.Trim().Trim('"'), session);
-            shell.Say(FundFiles.Summary(result), InfoBarSeverity.Success);
-            opened();
+            found.Children.Clear();
+            var file = Typed();
+            var seen = await shell.Api.OpenHoldings(file, session, use: false);
+            found.Children.Add(Ui.Text(FundFiles.Summary(seen)).Id("HoldingsFound"));
+            if (FundFiles.Usable(seen))
+            {
+                found.Children.Add(Ui.Button("Use these holdings", "UseHoldings", () => shell.Do(async () =>
+                {
+                    var used = await shell.Api.OpenHoldings(file, session, use: true);
+                    shell.Say(FundFiles.Summary(used), FundFiles.FilledNothing(used) ? InfoBarSeverity.Warning : InfoBarSeverity.Success);
+                    opened();
+                }), accent: true));
+            }
         }), accent: true);
         choose.VerticalAlignment = open.VerticalAlignment = VerticalAlignment.Bottom;
-        return Ui.Row(8, path, choose, open);
+        return Ui.Column(8, Ui.Row(8, path, choose, open), found);
     }
 }

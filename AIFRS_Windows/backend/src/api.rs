@@ -116,6 +116,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/plan-reminders", axum::routing::put(plan_reminders))
         .route("/api/holdings", get(holdings::list))
         .route("/api/holdings/file", post(holdings::open))
+        .route("/api/holdings/remove", post(holdings::remove))
         .route("/api/portfolio/read", post(portfolio::read))
         .route(
             "/api/portfolio",

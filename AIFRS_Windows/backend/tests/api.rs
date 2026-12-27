@@ -1554,6 +1554,13 @@ async fn a_finished_analysis_shows_what_its_funds_hold_in_common() {
     assert_eq!(w.fake.hits("/ppfas"), 0, "no fund of this house is held");
 }
 
+/// Today as a fund house writes it.
+fn day_text() -> String {
+    let day = aifrs_backend::series::today_utc().to_string();
+    let day: Vec<&str> = day.split('-').collect();
+    format!("{}-{}-{}", day[2], day[1], day[0])
+}
+
 #[tokio::test]
 async fn a_file_the_person_opens_fills_in_an_unknown_fund() {
     let w = world().await;
@@ -1577,7 +1584,7 @@ async fn a_file_the_person_opens_fills_in_an_unknown_fund() {
     let open = |file: Vec<u8>, id: &str| {
         let path = w.folder.join("chosen.xlsx");
         std::fs::write(&path, file).unwrap();
-        json!({"path": path, "session_id": id})
+        json!({"path": path, "session_id": id, "use": true})
     };
     let holdings = [
         ("INFOSYS", "INE009A01021", "0.3"),
@@ -1598,10 +1605,7 @@ async fn a_file_the_person_opens_fills_in_an_unknown_fund() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(reply.to_string().contains("in the future"), "{reply}");
 
-    let day = aifrs_backend::series::today_utc().to_string();
-    let day: Vec<&str> = day.split('-').collect();
-    let day = format!("{}-{}-{}", day[2], day[1], day[0]);
-    let file = common::fakes::workbook::ppfas(&name, &day, &holdings);
+    let file = common::fakes::workbook::ppfas(&name, &day_text(), &holdings);
     let (status, _) = w
         .call_as(
             "another-person",
@@ -1611,6 +1615,30 @@ async fn a_file_the_person_opens_fills_in_an_unknown_fund() {
         )
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+    // Looked at first: what it holds is said, and nothing changes.
+    let mut look = open(file.clone(), &id);
+    look["use"] = json!(false);
+    let seen = w.post("/api/holdings/file", look).await;
+    assert_eq!(seen["used"], json!(false));
+    assert_eq!(seen["read"][0]["securities"], json!(2), "{seen}");
+    assert_eq!(seen["filled"], json!([name]));
+    assert_eq!(seen["overlap"], Value::Null);
+    assert_eq!(w.get("/api/holdings").await["opened"], json!([]));
+    assert_eq!(
+        w.get(&format!("/api/sessions/{id}")).await["overlap"]["funds"][0],
+        unknown
+    );
+
+    // A file of another scheme says which funds are still not found.
+    let mut wrong = open(
+        common::fakes::workbook::ppfas("Invented Other Fund", &day_text(), &holdings),
+        &id,
+    );
+    wrong["use"] = json!(false);
+    let seen = w.post("/api/holdings/file", wrong).await;
+    assert_eq!(seen["filled"], json!([]));
+    assert_eq!(seen["missing"], json!([name]));
+
     let reply = w.post("/api/holdings/file", open(file, &id)).await;
     assert_eq!(reply["read"].as_array().unwrap().len(), 1, "{reply}");
     let funds = &reply["overlap"]["funds"];
@@ -1623,4 +1651,18 @@ async fn a_file_the_person_opens_fills_in_an_unknown_fund() {
     assert_eq!(after["overlap"], reply["overlap"]);
     let opened = w.get("/api/holdings").await;
     assert_eq!(opened["opened"][0]["name"], json!(name));
+
+    // Removing it makes the fund unknown again in the analysis that used it.
+    let (status, reply) = w
+        .call(
+            Method::POST,
+            "/api/holdings/remove",
+            Some(json!({"name": "Invented Other Fund"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{reply}");
+    w.post("/api/holdings/remove", json!({"name": name})).await;
+    assert_eq!(w.get("/api/holdings").await["opened"], json!([]));
+    let after = w.get(&format!("/api/sessions/{id}")).await;
+    assert_eq!(after["overlap"]["funds"][0], unknown);
 }

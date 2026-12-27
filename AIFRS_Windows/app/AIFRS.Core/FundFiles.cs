@@ -26,21 +26,28 @@ public static class FundFiles
     /// <summary>The funds of an overlap that a downloaded file could fill in.</summary>
     public static IReadOnlyList<UnknownFund> Unknown(Overlap overlap, FundHouses list) =>
         [.. overlap.Funds
-            .Where(f => f.UnknownBecause is not null)
+            .Where(f => f.UnknownBecause is not null && !f.NoFile)
             .Select(f =>
             {
                 var house = list.Houses.FirstOrDefault(h => h.Name == f.House) ?? Unlisted;
                 return new UnknownFund(f.Name, house, Link(house.Url));
             })];
 
-    /// <summary>What came of opening a file.</summary>
+    /// <summary>Whether the file has anything to take.</summary>
+    public static bool Usable(OpenedFile file) => file.Read.Exists(s => !file.KeptNewer.Contains(s.Name));
+
+    /// <summary>A file that filled in none of the funds asked for is not a success.</summary>
+    public static bool FilledNothing(OpenedFile file) => file.Filled.Count == 0 && file.Missing.Count > 0;
+
+    /// <summary>What a file holds, or what came of using it.</summary>
     public static string Summary(OpenedFile file)
     {
         var parts = new List<string>();
-        var taken = file.Read.Where(s => !file.KeptNewer.Contains(s.Name)).Select(s => $"{s.Name} (as on {s.AsOf})").ToList();
+        var verb = file.Used ? "Read from your file" : "Found in your file";
+        var taken = file.Read.Where(s => !file.KeptNewer.Contains(s.Name)).Select(s => $"{s.Name} (as on {s.AsOf}, {s.Securities} holdings)").ToList();
         if (taken.Count > 0)
         {
-            parts.Add($"Read from your file: {string.Join(", ", taken)}.");
+            parts.Add($"{verb}: {string.Join(", ", taken)}.");
         }
 
         if (file.KeptNewer.Count > 0)
@@ -51,6 +58,16 @@ public static class FundFiles
         if (file.Refused.Count > 0)
         {
             parts.Add($"Left out: {string.Join("; ", file.Refused)}.");
+        }
+
+        if (file.Filled.Count > 0)
+        {
+            parts.Add($"{(file.Used ? "Filled in" : "It would fill in")}: {string.Join(", ", file.Filled)}.");
+        }
+
+        if (file.Missing.Count > 0)
+        {
+            parts.Add($"Not in this file, or named differently in it: {string.Join(", ", file.Missing)}.");
         }
 
         return string.Join(" ", parts);
