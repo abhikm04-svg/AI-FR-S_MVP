@@ -88,11 +88,15 @@ internal sealed partial class RunPage : UserControl
                 {
                     var why = progress.ErrorMessage ?? "The analysis could not be completed.";
                     _title.Text = "Analysis stopped";
-                    var again = _request is { } request && Failures.Retryable(why)
-                        ? Ui.Button("Try again", "TryAgain", () => _shell.Do(() => Again(request)), accent: true)
-                        : null;
+                    var retry = _request is not null && Failures.Retryable(why);
                     var adjust = Ui.Button(
-                        "Adjust your profile", "Adjust", () => _shell.Go(new ProfilePage(_shell)), accent: again is null);
+                        "Adjust your profile", "Adjust", () => _shell.Go(new ProfilePage(_shell)), accent: !retry);
+                    Button? again = null;
+                    if (retry)
+                    {
+                        again = Ui.Button("Try again", "TryAgain", () => _shell.Do(() => Again(_request!, again!, adjust)), accent: true);
+                    }
+
                     Stopped(
                         "The analysis stopped", why, Failures.NextStep(why),
                         again is null ? adjust : Ui.Row(8, again, adjust));
@@ -111,11 +115,27 @@ internal sealed partial class RunPage : UserControl
         }
     }
 
-    private async Task Again(NewSession request)
+    private async Task Again(NewSession request, params Button[] buttons)
     {
-        var id = await _shell.Api.CreateSession(request);
-        await _shell.Api.Run(id);
-        _shell.Go(new RunPage(_shell, id, request));
+        // Until it is sent, a second press must not start a second analysis, nor leave this screen.
+        foreach (var button in buttons)
+        {
+            button.IsEnabled = false;
+        }
+
+        try
+        {
+            var id = await _shell.Api.CreateSession(request);
+            await _shell.Api.Run(id);
+            _shell.Go(new RunPage(_shell, id, request));
+        }
+        finally
+        {
+            foreach (var button in buttons)
+            {
+                button.IsEnabled = true;
+            }
+        }
     }
 
     /// <summary>Why the run stopped and what to do, where it cannot be missed.</summary>

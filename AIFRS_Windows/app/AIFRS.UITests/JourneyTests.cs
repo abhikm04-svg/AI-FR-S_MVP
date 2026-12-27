@@ -637,12 +637,21 @@ public partial class JourneyTests
         Check(app, "run-failed");
         app.WaitForText("RunTitle", "Analysis stopped");
         // The same choices again, without going back to the form.
+        var pressed = app.Find("TryAgain");
         app.Press("TryAgain");
+        // The failed screen goes, and the second run's takes its place.
+        Assert.True(Retry.WhileTrue(() => pressed.IsAvailable, TimeSpan.FromMinutes(1)).Success, app.ScreenText());
         Assert.True(Retry.WhileFalse(() => app.Has("RunError"), TimeSpan.FromMinutes(3)).Success, app.ScreenText());
         app.Press("Adjust");
         app.Find("Submit");
 
         app.Press("Nav-history");
+        app.Find("Nav-history");
+        Assert.True(
+            Retry.WhileFalse(
+                () => app.Window.FindAllDescendants(by => by.ByName("View").And(by.ByControlType(ControlType.Button))).Length == 2,
+                TimeSpan.FromSeconds(20)).Success,
+            "both runs are listed: " + app.ScreenText());
         app.Press(app.Named("View"));
         app.Find("RunError");
         Check(app, "failed-run-from-history");
