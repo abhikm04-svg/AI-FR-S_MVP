@@ -120,6 +120,18 @@ public sealed class LookTests
     }
 
     [Fact]
+    public void The_rebalancing_line_cannot_be_read_as_the_return_after_tax()
+    {
+        var rebalancing = new Rebalancing { BeforeCagrPct = 20.83, AfterCostsCagrPct = 20.83, AfterTaxCagrPct = 20.83, RulesValidTo = "2027-03-31" };
+        var session = new SessionDetail { Status = "completed", Backtest = new() { Rebalancing = rebalancing } };
+        var text = Results.Export(session);
+        Assert.Contains("After rebalancing costs and the tax on rebalancing: 20.8%", text, StringComparison.Ordinal);
+        Assert.Contains("less than 0.01 points", text, StringComparison.Ordinal);
+        Assert.Contains("This is not the return after tax", text, StringComparison.Ordinal);
+        Assert.Contains(Results.Build(session, null).OfType<Note>(), n => n.Text.Contains("This is not the return after tax", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void The_results_open_with_what_a_person_looks_for()
     {
         var session = new SessionDetail

@@ -600,9 +600,14 @@ public static class Results
     private static (string, string)[] Rates(Rebalancing rebalancing) =>
     [
         ("Before tax and costs", $"{Format.Pct(rebalancing.BeforeCagrPct)} a year"),
-        ("After costs of rebalancing", $"{Format.Pct(rebalancing.AfterCostsCagrPct)} a year"),
-        ("After its costs and tax", $"{Format.Pct(rebalancing.AfterTaxCagrPct)} a year"),
+        ("After the costs of rebalancing", $"{Format.Pct(rebalancing.AfterCostsCagrPct)} a year"),
+        ("After rebalancing costs and the tax on rebalancing", $"{Format.Pct(rebalancing.AfterTaxCagrPct)} a year"),
     ];
+
+    /// <summary>So that the last figure is not read as the return after all tax.</summary>
+    private static string RebalancingMeans(Rebalancing rebalancing) =>
+        (rebalancing.BeforeCagrPct == rebalancing.AfterTaxCagrPct ? "The difference is less than 0.01 points a year. " : "")
+        + "Only the trades that rebalance each year are counted here. This is not the return after tax: tax on selling at the end is not in it.";
 
     private static void RebalancingCost(List<Block> blocks, Rebalancing rebalancing, DateOnly today)
     {
@@ -613,6 +618,7 @@ public static class Results
         }
 
         blocks.Add(new Facts(Rates(rebalancing)));
+        blocks.Add(new Note(RebalancingMeans(rebalancing)));
         blocks.Add(new Subheading("Tax and cost assumptions"));
         blocks.Add(new Bullets(rebalancing.Assumptions));
     }
@@ -639,6 +645,7 @@ public static class Results
         }
 
         lines.AddRange(Rates(rebalancing).Select(r => $"- {r.Item1}: {r.Item2}"));
+        lines.Add("- " + RebalancingMeans(rebalancing));
         lines.AddRange(rebalancing.Assumptions.Select(a => "- " + a));
         return "\n\n# **Tax and costs (assumed)**\n" + string.Join("\n", lines);
     }

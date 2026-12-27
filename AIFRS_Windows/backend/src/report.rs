@@ -519,8 +519,13 @@ pub fn with_disclaimer(text: &str) -> String {
 /// What rebalancing cost, the assumptions behind every after-tax figure, and a
 /// notice once `today` is past the tax year they are from.
 fn tax_lines(rebalancing: &Rebalancing, today: jiff::civil::Date) -> Vec<String> {
+    let small = if rebalancing.before_cagr_pct == rebalancing.after_tax_cagr_pct {
+        " The difference is less than 0.01 points a year."
+    } else {
+        ""
+    };
     let mut lines = vec![format!(
-        "Yearly rebalancing: {}% a year before tax and costs, {}% after its costs, {}% after its costs and tax.",
+        "Yearly rebalancing: {}% a year before tax and costs, {}% after the costs of rebalancing, {}% after those and the tax on rebalancing.{small} This is not the return after tax: tax on selling at the end is not in it.",
         g(rebalancing.before_cagr_pct),
         g(rebalancing.after_costs_cagr_pct),
         g(rebalancing.after_tax_cagr_pct),
