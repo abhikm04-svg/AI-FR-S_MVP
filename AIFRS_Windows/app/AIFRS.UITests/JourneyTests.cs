@@ -457,7 +457,7 @@ public partial class JourneyTests
             Retry.WhileFalse(() => app.ScreenText().Contains("from a file you opened", StringComparison.Ordinal), TimeSpan.FromMinutes(1)).Success,
             app.ScreenText());
         var report = Check(app, "results-with-opened-file");
-        Assert.Contains(Flat(Legal.Disclaimer), report, StringComparison.Ordinal);
+        Assert.Contains(Flat(Legal.DisclaimerWithoutAi), report, StringComparison.Ordinal);
         Assert.False(app.Has("OverlapLink_0"), "no fund is left unknown");
 
         // Every house's page, without an analysis.
