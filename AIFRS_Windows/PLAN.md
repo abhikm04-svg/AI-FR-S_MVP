@@ -259,7 +259,7 @@ confirmed. A fund house whose terms bar automated download is left out and its f
 - [x] 6.g Overlap is the sum of the smaller weight of each shared stock
 - [x] 6.h Overlap table and largest-stocks list in the results and the copied or saved report
 - [x] 6.i Tests: identical (100%), nothing shared (0%), hand-worked partial, missing and old data
-- [ ] 6.j Overlap shown in the installed app (ticked once Windows CI passes it)
+- [x] 6.j Overlap shown in the installed app (passed Windows CI on PR #15)
 
 **Who may be contacted.** Terms read on 27 December 2026 on the sites by the coordinating session; this
 session could not reach them and did not read them itself.
