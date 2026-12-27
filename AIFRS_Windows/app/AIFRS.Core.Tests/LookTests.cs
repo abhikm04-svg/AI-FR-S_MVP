@@ -1,0 +1,114 @@
+namespace AIFRS.Core.Tests;
+
+public sealed class LookTests
+{
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Every_colour_can_be_read_on_what_it_is_drawn_on(bool dark)
+    {
+        var colours = dark ? Look.Dark : Look.Light;
+        foreach (var behind in new[] { colours.Page, colours.Card })
+        {
+            // Text needs 4.5 to 1; the marks of a chart, 3 to 1.
+            Assert.All(new[] { colours.Muted, colours.Gain, colours.Loss }, c => Assert.True(Look.Contrast(c, behind) >= 4.5, $"{c:X6} on {behind:X6}"));
+            Assert.All(colours.Series, c => Assert.True(Look.Contrast(c, behind) >= 3, $"{c:X6} on {behind:X6}"));
+        }
+
+        Assert.Equal(8, colours.Series.Distinct().Count());
+    }
+
+    [Fact]
+    public void Contrast_is_measured_as_the_standard_does()
+    {
+        Assert.Equal(21, Look.Contrast(0, 0xFFFFFF), 6);
+        Assert.Equal(1, Look.Contrast(0x808080, 0x808080), 6);
+    }
+
+    [Theory]
+    [InlineData("+12.5%", Tone.Gain)]
+    [InlineData("-3.0%", Tone.Loss)]
+    [InlineData("-₹500", Tone.Loss)]
+    [InlineData("₹-1,25,000", Tone.Loss)]
+    [InlineData("12.5%", Tone.Plain)]
+    [InlineData("+0.0%", Tone.Plain)]
+    [InlineData("-", Tone.Plain)]
+    [InlineData("-5 years of history", Tone.Plain)]
+    public void Only_a_signed_figure_is_a_gain_or_a_loss(string text, Tone tone) => Assert.Equal(tone, Look.ToneOf(text));
+
+    [Fact]
+    public void A_column_of_figures_is_known_from_its_cells()
+    {
+        IReadOnlyList<IReadOnlyList<string>> rows =
+            [["Infy", "10.0%", "₹1,00,000", "N/A", ""], ["M&M", "-", "₹5", Format.Missing, "x"]];
+        Assert.Equal([false, true, true, false, false], Enumerable.Range(0, 5).Select(c => Look.Figures(rows, c)));
+    }
+
+    /// <summary>Every message the engine sends for a stopped run (engine.rs, backtester.rs, scoring.rs
+    /// and the data sources).</summary>
+    [Theory]
+    [InlineData("The analysis failed unexpectedly. Please try again.", "This is a fault in the app")]
+    [InlineData("The analysis took too long and was stopped. Please try again.", "Start it again. Choosing fewer investment types")]
+    [InlineData("NSE equity list failed: could not connect", "Check your internet")]
+    [InlineData("Yahoo Finance sign-on timed out", "Check your internet")]
+    [InlineData("No candidate assets were found for the selected instruments.", "Check your internet")]
+    [InlineData("No price history could be loaded for the selected instruments.", "Check your internet")]
+    [InlineData("No assets met the limits for a 5-year wealth goal (volatility up to 20%, drawdown no worse than -30%, at least 3 year(s) of history). Try adding Mutual Funds/ETFs to the instruments, loosening the risk band, or lengthening the horizon.", "Change your goal")]
+    [InlineData("None of the shortlisted assets have enough price history to build a portfolio from.", "Change your goal")]
+    [InlineData("The illustrative portfolio's holdings do not share enough overlapping price history to backtest.", "Change your goal")]
+    public void A_stopped_run_is_told_what_to_do(string message, string advice) =>
+        Assert.StartsWith(advice, Failures.NextStep(message), StringComparison.Ordinal);
+
+    [Fact]
+    public void The_numbers_of_dots_that_crowd_each_other_stay_apart()
+    {
+        var dots = Enumerable.Range(0, 6).Select(i => new Dot(500 + (i % 2), 100 + (i * 3), 6, "", true)).ToList();
+        var places = Charts.Numbers(dots, 520, 300);
+        Assert.Equal(6, places.Count);
+        for (var i = 0; i < places.Count; i++)
+        {
+            Assert.InRange(places[i].X, 0, 504);
+            Assert.InRange(places[i].Y, 0, 284);
+            for (var j = i + 1; j < places.Count; j++)
+            {
+                Assert.True(Math.Abs(places[i].X - places[j].X) >= 16 || Math.Abs(places[i].Y - places[j].Y) >= 16, $"{i} and {j}");
+            }
+        }
+
+        // With no room at all, the number sits beside its dot.
+        Assert.Single(Charts.Numbers([new Dot(1, 1, 6, "", false)], 2, 2));
+    }
+
+    [Fact]
+    public void Only_a_few_sections_are_linked_and_only_some_stops_are_retried()
+    {
+        Assert.Equal("Portfolio", Look.Jump("Illustrative portfolio"));
+        Assert.Null(Look.Jump("Stocks · Equity"));
+        Assert.True(Failures.Retryable("NSE equity list failed: could not connect"));
+        Assert.False(Failures.Retryable("No assets met the limits for a 5-year wealth goal."));
+    }
+
+    [Fact]
+    public void The_results_open_with_what_a_person_looks_for()
+    {
+        var session = new SessionDetail
+        {
+            Portfolio = [new() { AssetClass = "equity", WeightPct = 75 }, new() { AssetClass = "debt", WeightPct = 25 }],
+            Backtest = new() { GoalOutcome = new() { ProbabilityOfTarget = 0.8, P50Inr = 900000, HorizonYears = 10 } },
+        };
+        var glance = Results.Build(session, null).OfType<Cards>().First();
+        Assert.Equal(["Chance of reaching the goal", "Typical outcome", "Mix"], glance.Items.Select(i => i.Title));
+        Assert.Equal("75 / 25", glance.Items[2].Big);
+        Assert.Contains(Results.Build(session, null).OfType<Section>(), s => Look.Jump(s.Text) == "Portfolio");
+        Assert.All(glance.Items.Take(2), i => Assert.EndsWith("before tax and costs", i.Small, StringComparison.Ordinal));
+        var outcome = session.Backtest.GoalOutcome! with
+        {
+            AfterTax = new() { ProbabilityOfTarget = 0.6, Typical = new(900000, 20000, 80000, 800000) },
+        };
+        var taxed = Results.Build(session with { Backtest = new() { GoalOutcome = outcome } }, null).OfType<Cards>().First();
+        Assert.Equal(("60%", "₹8,00,000"), (taxed.Items[0].Big, taxed.Items[1].Big));
+        Assert.All(taxed.Items.Take(2), i => Assert.EndsWith("after tax and costs", i.Small, StringComparison.Ordinal));
+        var multiple = Results.Build(session with { Backtest = new() { GoalOutcome = new() { P50Multiple = 2 } } }, null);
+        Assert.Equal("2.00×", multiple.OfType<Cards>().First().Items[0].Big);
+    }
+}

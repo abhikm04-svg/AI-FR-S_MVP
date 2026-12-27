@@ -749,10 +749,12 @@ The live probe of the data sources now gates like every other job.
   with `RELEASE_NOTES.md` after downloading it back and comparing, and otherwise leaves at most a draft. A download
   from the release page is still to be checked by hand. The tested file is the `aifrs-setup` artifact of the
   "AIFRS Windows" run on that commit; it expires after 7 days, and a re-run builds a different file. The installed
-  tests fetch 0.1.0 from its release to test updating over it, so that release must stay.
+  tests fetch 0.1.0 and 0.1.1 from their releases to test updating over them, so those releases must stay.
 - **Release 0.1.1.** You asked for it once the faults you saw in 0.1.0 were fixed. It fixes them (values at the
   pointer, screens that follow the window, menu icons, Indian rupee grouping and smaller ones) without a restyle,
   which follows separately.
+  Published on 27 December 2026 from `b2b93e3`.
+- **0.2.0, the redesign.** Built from your notes on the screens. It is not tagged or published until you say so.
 - Optional: open the gazette notification of 25 March 2026 and confirm the 4% inflation target; it was read
   only through search results (see phase 2).
 

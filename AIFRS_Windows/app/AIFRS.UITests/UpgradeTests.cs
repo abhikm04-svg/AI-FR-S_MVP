@@ -37,12 +37,14 @@ public partial class JourneyTests
         Assert.True(Retry.WhileFalse(() => app.Application.HasExited, TimeSpan.FromSeconds(30)).Success);
     }
 
-    /// <summary>A person with the last release, who has used it, runs the new setup.exe over it. The
+    /// <summary>A person with an earlier release, who has used it, runs the new setup.exe over it. The
     /// data is where the app keeps it on a real PC.</summary>
-    [Fact]
-    public void InstallingOverTheLastReleaseKeepsWhatThePersonSaved()
+    [Theory]
+    [InlineData("AIFRS_SETUP_0_1_0")]
+    [InlineData("AIFRS_SETUP_0_1_1")]
+    public void InstallingOverAnEarlierReleaseKeepsWhatThePersonSaved(string release)
     {
-        var earlier = Setting("AIFRS_OLD_SETUP");
+        var earlier = Setting(release);
         var setup = Setting("AIFRS_SETUP");
         var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AIFRS");
         // This writes where real data would be, so it runs only where there is none.

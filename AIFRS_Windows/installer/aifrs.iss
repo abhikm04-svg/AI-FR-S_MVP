@@ -1,5 +1,5 @@
 ; setup.exe for AIFRS: installs for the current user, without administrator rights.
-#define AppVersion "0.1.1"
+#define AppVersion "0.2.0"
 
 [Setup]
 AppId={{5B7C2E4A-9D13-4F0B-8A6E-2C1F7B9D4E33}
@@ -20,6 +20,7 @@ WizardStyle=modern
 LicenseFile=..\..\LICENSE
 InfoBeforeFile=..\legal\DISCLAIMER.txt
 UninstallDisplayIcon={app}\AIFRS.exe
+SetupIconFile=..\app\AIFRS\aifrs.ico
 CloseApplications=yes
 ; Setup and uninstall wait for AIFRS to be closed.
 AppMutex=AIFRS-running

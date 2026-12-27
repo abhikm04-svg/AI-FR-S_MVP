@@ -33,8 +33,9 @@ public static class Results
             new Note(session.ReportSource.Length > 0
                 ? $"Commentary written by {session.ReportSource}. Figures computed on this PC."
                 : "Written without AI. Figures computed on this PC."),
-            new Report(Markdown.Parse(Legal.WithDisclaimer(session.FinalThesis))),
         };
+        AtAGlance(blocks, session);
+        blocks.Add(new Report(Markdown.Parse(Legal.WithDisclaimer(session.FinalThesis))));
         if (session.GoalAssessment is { } goal)
         {
             GoalFit(blocks, goal);
@@ -296,7 +297,7 @@ public static class Results
         + $"{(Math.Abs(s.ChangePoints) == 1 ? "point" : "points")} {(s.ChangePoints > 0 ? "higher" : "lower")}";
 
     private static string Chance(Scenario s) =>
-        s.ProbabilityOfTarget is { } chance ? Format.Pct(chance, 0) : "-";
+        s.ProbabilityOfTarget is { } chance ? Format.FractionPct(chance) : "-";
 
     private static string Money(double? value) => value is { } amount ? Format.Inr(amount) : "-";
 
@@ -909,6 +910,44 @@ public static class Results
                     ["Alpha"] = "Annualised excess return over the benchmark",
                     ["Goal Fit"] = GoalFitHelp,
                 }));
+        }
+    }
+
+    /// <summary>What a person looks for first, before the long report.</summary>
+    private static void AtAGlance(List<Block> blocks, SessionDetail session)
+    {
+        var cards = new List<(string, string, string)>();
+        if (session.Backtest?.GoalOutcome is { } outcome)
+        {
+            // Where tax and costs were worked out, the first figures met are the ones after them.
+            var after = outcome.AfterTax;
+            var basis = after is null ? "before tax and costs" : "after tax and costs";
+            if ((after is null ? outcome.ProbabilityOfTarget : after.ProbabilityOfTarget) is { } chance)
+            {
+                cards.Add(("Chance of reaching the goal", Format.FractionPct(chance), "in the simulations, " + basis));
+            }
+
+            var typical = after?.Typical.AfterInr ?? outcome.P50Inr;
+            cards.Add((
+                "Typical outcome",
+                typical is { } rupees ? Format.Inr(rupees) : Format.Num(outcome.P50Multiple) + "×",
+                $"the median after {Format.Years(outcome.HorizonYears)}, {basis}"));
+        }
+
+        var mix = session.Portfolio
+            .GroupBy(p => p.AssetClass)
+            .Select(g => (Name: Format.AssetClass(g.Key), Percent: g.Sum(p => p.WeightPct)))
+            .OrderByDescending(g => g.Percent)
+            .ToList();
+        if (mix.Count > 0)
+        {
+            cards.Add(("Mix", string.Join(" / ", mix.Select(m => Format.Num(m.Percent, 0))),
+                string.Join(" / ", mix.Select(m => m.Name))));
+        }
+
+        if (cards.Count > 0)
+        {
+            blocks.Add(new Cards(cards));
         }
     }
 

@@ -8,6 +8,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>AIFRS</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>aifrs.ico</ApplicationIcon>
     <UseWinUI>true</UseWinUI>
     <!-- The WinRT generator writes unsafe code to pass .NET collections to Windows. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -20,6 +21,9 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="aifrs.ico" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../AIFRS.Core/AIFRS.Core.csproj" />
