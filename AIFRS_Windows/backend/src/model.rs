@@ -344,6 +344,14 @@ pub struct GoalOutcome {
 }
 
 impl GoalOutcome {
+    /// The target is no more than the money put in, so a chance of reaching it says nothing.
+    pub fn needs_no_growth(&self) -> bool {
+        matches!(
+            (self.target_inr, self.invested_inr.or(self.start_value_inr)),
+            (Some(target), Some(put_in)) if target <= put_in
+        )
+    }
+
     /// Whether any amount has been restated in today's rupees.
     pub fn has_todays_figures(&self) -> bool {
         self.target_today_inr.or(self.p50_today_inr).is_some()

@@ -24,6 +24,7 @@ public sealed record Plan
     public string GoalDate { get; init; } = "";
     public double TargetInr { get; init; }
     public double StartChance { get; init; }
+    public bool NeedsNoGrowth { get; init; }
     public double MonthlySip { get; init; }
     public double StepUpPct { get; init; }
     public List<PlanPoint> Range { get; init; } = [];
@@ -67,7 +68,7 @@ public static class Plans
             new Facts(
             [
                 ("Target", Format.Inr(plan.TargetInr)), ("Goal date", plan.GoalDate), ("Plan started", plan.Start),
-                ("Monthly investment in the plan", sip), ("Chance when the plan started", Format.FractionPct(plan.StartChance)),
+                ("Monthly investment in the plan", sip), ("Chance when the plan started", GoalOutcome.Chance(plan.StartChance, plan.NeedsNoGrowth)),
             ]),
             new Note(plan.Rule),
             new Section("Progress", "Your values against the plan's simulated poor, typical and good outcomes"),

@@ -153,9 +153,9 @@ public static class Charts
         double X(double v) => (v - xLow) / (xHigh - xLow) * width;
         double Y(double v) => height - (v - yLow) / (yHigh - yLow) * height;
         var dots = assets.Select(a => new Dot(
-            X(a.VolatilityPct), Y(a.Return1yPct), 4 + Math.Clamp(a.SharpeRatio, 0, 3) * 2,
+            X(a.VolatilityPct), Y(a.Return1yPct), 4 + (a.Sharpe1Y == "n/a" ? 0 : Math.Clamp(a.SharpeRatio, 0, 3) * 2),
             $"{a.Name}: {Format.SignedPct(a.Return1yPct)} with {Format.Pct(a.VolatilityPct)} volatility\n"
-            + $"Sharpe {Format.Num(a.SharpeRatio)} · P/E {a.PeRatio} · ROE {a.Roe}",
+            + $"Sharpe {a.Sharpe1Y} (1Y) · P/E {a.PeRatio} · ROE {a.Roe}",
             a.Trend == "Bullish")).ToList();
         static string Label(double v) => v.ToString("0", CultureInfo.InvariantCulture) + "%";
         return new(dots, Ticks(yLow, yHigh, Y, Label), Ticks(xLow, xHigh, X, Label));

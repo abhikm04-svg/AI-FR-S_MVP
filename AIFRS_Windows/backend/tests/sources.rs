@@ -197,6 +197,17 @@ async fn the_universe_follows_the_chosen_instruments() {
 }
 
 #[tokio::test]
+async fn gold_that_is_not_ticked_is_not_considered() {
+    let w = world().await;
+    w.ingestion().run(now()).await.unwrap();
+    let without = [STOCKS, FUNDS].map(String::from);
+    let universe = w.market().universe(&without, last_day()).await.unwrap();
+    let has = |ticker: &str| universe.assets.iter().any(|a| a.ticker == ticker);
+    assert!(has("NIFTYBEES.NS"));
+    assert!(!has("GOLDBEES.NS"), "gold came in through the funds");
+}
+
+#[tokio::test]
 async fn a_missing_list_is_said_and_nothing_is_guessed() {
     let w = world().await;
     w.fake

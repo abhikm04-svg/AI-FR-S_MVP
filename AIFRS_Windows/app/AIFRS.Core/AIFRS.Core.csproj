@@ -5,6 +5,7 @@
   <ItemGroup>
     <!-- One text for the app, the backend, the installer and the README. -->
     <EmbeddedResource Include="..\..\legal\DISCLAIMER.txt" LogicalName="DISCLAIMER.txt" />
+    <EmbeddedResource Include="..\..\legal\DISCLAIMER_NO_AI.txt" LogicalName="DISCLAIMER_NO_AI.txt" />
     <EmbeddedResource Include="..\..\legal\SHORT_NOTICE.txt" LogicalName="SHORT_NOTICE.txt" />
   </ItemGroup>
 </Project>

@@ -789,3 +789,27 @@ The live probe of the data sources now gates like every other job.
   the plain report used instead.
 - Where the Python code's order of equal-ranked items was arbitrary (sets, unstable sorts), the Rust
   order is deterministic.
+
+## Decided overnight
+
+27 December 2026. Where something was open, the choice that is safest for the person's money and
+easiest to undo was taken.
+
+### Correctness fixes from a live test of 0.1.1
+
+| Fault | Cause | Change | Checked by |
+|---|---|---|---|
+| Rate and inflation rows showed 0% or 1% | A fraction printed as a percentage | Fixed in the redesign; now a test that a return target keeps one chance at any inflation | Rust and app tests |
+| Gold tick box did nothing | Gold funds came in with the other funds | Left out unless gold is chosen; ticked to begin with; a report with no gold says whether by choice or by which limit, naming the nearest | Tests that failed first |
+| "100% chance" for a target below the money put in | No rule for it | "needs no growth" where the chance is 100%, the number with those words where money can still be lost; cards, text, rate rows, plans, export and the AI's figures | End-to-end and app tests |
+| One fund with two Sharpe ratios | Lists used the full history, tables the last year | Both use the history; every figure says its period | App test |
+| Sharpe 3487 for a liquid fund | Divided by almost no movement | "n/a" below 1% a year of swings, for funds and whole portfolios, on screen and to the AI | App and Rust tests |
+| "After costs and tax" read as the return after tax | The line counts rebalancing only | Renamed, with a sentence saying what is not in it; "less than 0.01 points" when nothing shows | Hand-worked example in `tax.rs`; app test |
+| "AI-generated" on a report written without AI | One disclaimer for both | A report no AI wrote ends with the same statements under "written without AI" (`legal/DISCLAIMER_NO_AI.txt`); AI reports and the app's own screens keep "AI-generated overview" | Disclaimer tests |
+| The AI wrote amounts its own way | It was given bare numbers | Amounts and chances are sent written out, to be copied | Rust test |
+
+Left for the fund selection change: the score still ranks funds that barely move by their ratios.
+Changing that changes which funds are picked. Ranking is by order, so a huge ratio counts no more
+than a slightly larger one.
+
+Differences from the Python app, on purpose: the sentence for gold that was not ticked.

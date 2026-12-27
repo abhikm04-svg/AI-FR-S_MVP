@@ -89,6 +89,96 @@ public sealed class LookTests
     }
 
     [Fact]
+    public void A_target_below_the_money_put_in_is_not_given_a_chance()
+    {
+        var outcome = new GoalOutcome { ProbabilityOfTarget = 1, TargetInr = 500000, StartValueInr = 1000000, HorizonYears = 10 };
+        var session = new SessionDetail { Status = "completed", Backtest = new() { GoalOutcome = outcome } };
+        var cards = Results.Build(session, null).OfType<Cards>().SelectMany(c => c.Items).ToList();
+        Assert.Equal(
+            ["needs no growth", "needs no growth"],
+            cards.Where(c => c.Title.StartsWith("Chance of reaching", StringComparison.Ordinal)).Select(c => c.Big));
+        Assert.DoesNotContain("100%", Results.Export(session), StringComparison.Ordinal);
+        Assert.Contains("needs no growth", Results.WhatIfSummary(new() { GoalOutcome = outcome }), StringComparison.Ordinal);
+        // Money paid in monthly counts as put in too.
+        Assert.False((outcome with { InvestedInr = 100000 }).NeedsNoGrowth);
+    }
+
+    [Fact]
+    public void A_fund_that_barely_moves_is_given_no_ratio_and_every_figure_says_its_period()
+    {
+        var liquid = new AssetMetrics { Name = "Liquid", VolatilityPct = 0, VolHistPct = 0.2, SharpeRatio = 3487.2, SharpeHist = 900, SortinoRatio = 5000, GoalScore = 90, InstrumentType = "Stocks", AssetClass = "equity" };
+        Assert.Equal(("n/a", "n/a", "n/a"), (liquid.Sharpe1Y, liquid.Sharpe, liquid.Sortino));
+        var share = new AssetMetrics { Name = "Share", VolatilityPct = 20, VolHistPct = 22, SharpeRatio = 1.36, SharpeHist = 0.21, GoalScore = 50, InstrumentType = "Stocks", AssetClass = "equity", CagrPct = 9 };
+        var blocks = Results.Build(new SessionDetail { Status = "completed", AnalyzedMetrics = [liquid, share] }, null);
+        var table = blocks.OfType<Table>().Single(t => t.Headers.Contains("Sharpe (history)"));
+        var row = table.Rows.Single(r => r[0] == "Share");
+        // The list and the table give the same ratio.
+        Assert.Equal("0.21", row[table.Headers.ToList().IndexOf("Sharpe (history)")]);
+        Assert.Contains(blocks.OfType<Note>(), n => n.Text == AssetMetrics.FloorNote);
+        var lists = string.Join("\n", blocks.OfType<Bullets>().SelectMany(b => b.Items));
+        Assert.Contains("Sharpe 0.21 (history)", lists, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_rebalancing_line_cannot_be_read_as_the_return_after_tax()
+    {
+        var rebalancing = new Rebalancing { BeforeCagrPct = 20.83, AfterCostsCagrPct = 20.83, AfterTaxCagrPct = 20.83, RulesValidTo = "2027-03-31" };
+        var session = new SessionDetail { Status = "completed", Backtest = new() { Rebalancing = rebalancing } };
+        var text = Results.Export(session);
+        Assert.Contains("After rebalancing costs and the tax on rebalancing: 20.8%", text, StringComparison.Ordinal);
+        Assert.Contains("less than 0.01 points", text, StringComparison.Ordinal);
+        Assert.Contains("This is not the return after tax", text, StringComparison.Ordinal);
+        Assert.Contains(Results.Build(session, null).OfType<Note>(), n => n.Text.Contains("This is not the return after tax", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_target_put_in_but_not_certain_keeps_its_chance_everywhere()
+    {
+        var outcome = new GoalOutcome { TargetInr = 1000000, StartValueInr = 1000000, ProbabilityOfTarget = 0.75 };
+        Assert.Equal("75%, needs no growth", outcome.Chance(0.75));
+        Assert.Equal("needs no growth", outcome.Chance(1));
+        var session = new SessionDetail
+        {
+            Status = "completed",
+            Backtest = new() { GoalOutcome = outcome },
+            Rates = new([]),
+            Scenarios = new([new("rates", 1, 1, null, null)], []),
+        };
+        var table = Results.Build(session, null).OfType<Table>().Single(t => t.Headers.Contains("Chance of the target"));
+        Assert.Equal("needs no growth", table.Rows[0][1]);
+        Assert.Contains("chance of the target needs no growth", Results.Export(session), StringComparison.Ordinal);
+        var plan = new Plan { NeedsNoGrowth = true, StartChance = 1, Standing = new("on_track", 0.75, 2, "2026-01-01") };
+        // From a value that has since fallen, the target may well need growth.
+        Assert.DoesNotContain("needs no growth", Plans.Summary(plan), StringComparison.Ordinal);
+        Assert.Contains("75%", Plans.Summary(plan), StringComparison.Ordinal);
+        var card = Results.Build(
+            new SessionDetail { Status = "completed", Backtest = new() { GoalOutcome = outcome with { AfterTax = new() { ProbabilityOfTarget = 0.75 } } } }, null)
+            .OfType<Cards>().First().Items.Single(c => c.Title == "Chance of reaching the goal");
+        Assert.Equal("75%, needs no growth", card.Big);
+        Assert.Equal("in the simulations, after tax and costs", card.Small);
+        Assert.Contains(Plans.Build(plan).OfType<Facts>().First().Items, i => i.Value == "needs no growth");
+    }
+
+    [Fact]
+    public void A_portfolio_that_barely_moves_is_given_no_ratio()
+    {
+        var still = new PortfolioStats { VolatilityPct = 0.2, SharpeRatio = 30, SortinoRatio = 40 };
+        var blocks = Results.Build(new SessionDetail { Status = "completed", Backtest = new() { Portfolio = still } }, null);
+        var table = blocks.OfType<Table>().First(t => t.Rows.Any(r => r[0] == "Sharpe ratio"));
+        Assert.All(table.Rows.Where(r => r[0] is "Sharpe ratio" or "Sortino ratio"), r => Assert.Equal("n/a", r[1]));
+        Assert.Contains(blocks.OfType<Note>(), n => n.Text == AssetMetrics.FloorNote);
+    }
+
+    [Fact]
+    public void A_report_written_without_AI_does_not_say_AI_wrote_it()
+    {
+        Assert.Contains("AI-generated", Legal.For("Gemini"), StringComparison.Ordinal);
+        var session = new SessionDetail { Status = "completed" };
+        Assert.EndsWith(Legal.DisclaimerWithoutAi, Results.Export(session).TrimEnd(), StringComparison.Ordinal);
+        Assert.DoesNotContain("AI-generated", Results.Export(session), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_results_open_with_what_a_person_looks_for()
     {
         var session = new SessionDetail

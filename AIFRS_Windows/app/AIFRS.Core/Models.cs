@@ -26,6 +26,25 @@ public sealed record AssetMetrics
     public double? MaxDrawdownPct { get; init; }
     public double? AlphaPct { get; init; }
     public double? GoalScore { get; init; }
+    public double? VolHistPct { get; init; }
+
+    /// <summary>Below this many per cent of swings a year, a ratio of return to swings means nothing.</summary>
+    public const double RatioFloorPct = 1;
+
+    public const string FloorNote =
+        "n/a: no ratio is shown where a price moves less than 1% a year, as dividing by almost nothing gives a meaningless number.";
+
+    [JsonIgnore] private bool StillLately => VolatilityPct < RatioFloorPct;
+
+    [JsonIgnore] private bool StillOverHistory => (VolHistPct ?? VolatilityPct) < RatioFloorPct;
+
+    /// <summary>Over the last year.</summary>
+    [JsonIgnore] public string Sharpe1Y => StillLately ? "n/a" : Format.Num(SharpeRatio);
+
+    /// <summary>Over the whole price history, the one the lists and tables give.</summary>
+    [JsonIgnore] public string Sharpe => StillOverHistory ? "n/a" : Format.Num(SharpeHist ?? SharpeRatio);
+
+    [JsonIgnore] public string Sortino => StillOverHistory ? "n/a" : Format.Num(SortinoRatio);
 }
 
 public sealed record GoalAssessment
@@ -88,6 +107,25 @@ public sealed record YearReturn(int Year, double PortfolioPct, double? Benchmark
 
 public sealed record GoalOutcome
 {
+    /// <summary>What is said where the target is no more than the money put in.</summary>
+    public const string NoGrowthNeeded = "needs no growth";
+
+    /// <summary>Whether a chance of reaching the target would say nothing.</summary>
+    [JsonIgnore]
+    public bool NeedsNoGrowth => TargetInr is { } target && (InvestedInr ?? StartValueInr) is { } putIn && target <= putIn;
+
+    /// <summary>A chance of reaching the target, as it is shown.</summary>
+    public string Chance(double? chance) => Chance(chance, NeedsNoGrowth);
+
+    /// <summary>A certain one needs no growth; any other keeps its number, as money can be lost.</summary>
+    public static string Chance(double? chance, bool needsNoGrowth)
+    {
+        var written = Format.FractionPct(chance);
+        return !needsNoGrowth || chance is null ? written
+            : written == "100%" ? NoGrowthNeeded
+            : $"{written}, {NoGrowthNeeded}";
+    }
+
     public double HorizonYears { get; init; }
     public string TargetDescription { get; init; } = "";
     public double? ProbabilityOfTarget { get; init; }

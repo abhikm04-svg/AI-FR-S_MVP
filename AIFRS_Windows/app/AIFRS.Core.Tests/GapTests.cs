@@ -162,8 +162,8 @@ public sealed class GapTests
         Assert.Equal((26, 15), Charts.TipPlace(10, 25, 40, 20, 100, 100));
         Assert.Equal((34, 80), Charts.TipPlace(90, 99, 40, 20, 100, 100));
         Assert.Equal((0, 0), Charts.TipPlace(10, 0, 400, 20, 100, 100));
-        var dot = Charts.Scatter([new() { Name = "A", SharpeRatio = 1.5, PeRatio = "25.00", Roe = "20.00%" }], 10, 10).Dots[0];
-        Assert.EndsWith("Sharpe 1.50 · P/E 25.00 · ROE 20.00%", dot.Label, StringComparison.Ordinal);
+        var dot = Charts.Scatter([new() { Name = "A", VolatilityPct = 10, SharpeRatio = 1.5, PeRatio = "25.00", Roe = "20.00%" }], 10, 10).Dots[0];
+        Assert.EndsWith("Sharpe 1.50 (1Y) · P/E 25.00 · ROE 20.00%", dot.Label, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -28,10 +28,13 @@ public class LogicTests
         Assert.NotEmpty(form.GoalHint);
         var request = form.Request();
         Assert.Equal("Moderate", request.Risk);
+        // Gold is chosen unless it is unticked.
+        Assert.Contains("Gold/Commodities", request.Instruments);
         Assert.Null(request.Capital);
 
         form.Toggle("Stocks", false);
         form.Toggle("Mutual Funds/ETFs", false);
+        form.Toggle("Gold/Commodities", false);
         form.RiskIsRange = true;
         form.RiskFrom = "Aggressive";
         form.Horizon = "51";

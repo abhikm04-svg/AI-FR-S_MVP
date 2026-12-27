@@ -73,7 +73,7 @@ public sealed class InflationTests
         Assert.Contains("₹14,80,244", text, StringComparison.Ordinal);
         Assert.Contains("₹11,00,000 / ₹15,00,000 / ₹20,00,000", text, StringComparison.Ordinal);
         Assert.Contains("₹7,43,121 / ₹10,13,346 / ₹13,51,128", text, StringComparison.Ordinal);
-        Assert.EndsWith(Legal.Disclaimer, text.TrimEnd(), StringComparison.Ordinal);
+        Assert.EndsWith(Legal.DisclaimerWithoutAi, text.TrimEnd(), StringComparison.Ordinal);
     }
 
     [Fact]

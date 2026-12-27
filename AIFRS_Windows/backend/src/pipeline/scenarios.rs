@@ -190,6 +190,25 @@ mod tests {
         assert!(found.notes[1].contains("3.5%"), "{:?}", found.notes);
     }
 
+    #[test]
+    fn a_return_target_keeps_its_chance_whatever_inflation_is() {
+        use crate::backtest::simulation::goal_outcome;
+        let curve = curve();
+        let positions = [position("Index", "equity", 100.0)];
+        let mut base = base(&curve, &positions);
+        base.inputs.target_amount = None;
+        base.inputs.target_return_pct = Some(7.0);
+        base.inputs.target_in_todays_money = false;
+        let own = goal_outcome(base.curve, &base.plain())
+            .unwrap()
+            .probability_of_target
+            .unwrap();
+        assert!(own > 0.0, "a chance of nothing would prove nothing");
+        for chance in chances(&base.scenarios(), "inflation") {
+            assert_eq!(chance, own);
+        }
+    }
+
     fn chances(found: &Scenarios, about: &str) -> Vec<f64> {
         let of = found.list.iter().filter(|s| s.about == about);
         of.map(|s| s.probability_of_target.unwrap()).collect()

@@ -1,7 +1,7 @@
 //! Goal check-ins: a finished analysis saved as a plan, compared with what the
 //! investments are worth later. It says where the plan stands, never what to do.
 
-use crate::backtest::simulation::{PlanPaths, months_of};
+use crate::backtest::simulation::{PlanPaths, instalment, months_of};
 use crate::db::{Db, Result};
 use crate::pipeline::whatif::Analysis;
 use crate::series::{day_number, from_day_number};
@@ -55,6 +55,14 @@ impl PlanData {
 
     fn after(&self, months: usize) -> Date {
         later(self.start(), i32::try_from(months).unwrap_or(i32::MAX))
+    }
+
+    /// The target is no larger than all the plan puts in.
+    fn needs_no_growth(&self) -> bool {
+        let instalments: f64 = (0..self.months)
+            .map(|month| self.monthly_sip * instalment(month, self.step_up_pct))
+            .sum();
+        self.target_inr <= self.capital + instalments
     }
 
     fn goal_date(&self) -> Date {
@@ -143,6 +151,7 @@ pub struct Plan {
     pub goal_date: Date,
     pub target_inr: f64,
     pub start_chance: f64,
+    pub needs_no_growth: bool,
     pub monthly_sip: f64,
     pub step_up_pct: f64,
     pub range: Vec<Point>,
@@ -347,6 +356,7 @@ impl Db {
             goal_date: data.goal_date(),
             target_inr: data.target_inr,
             start_chance: data.start_chance,
+            needs_no_growth: data.needs_no_growth(),
             monthly_sip: data.monthly_sip,
             step_up_pct: data.step_up_pct,
             range,

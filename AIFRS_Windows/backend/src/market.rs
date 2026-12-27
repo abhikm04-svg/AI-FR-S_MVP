@@ -3,6 +3,7 @@
 
 use crate::analysis::goals::DEBT;
 use crate::analysis::scoring::classify_asset;
+use crate::analysis::{goals, scoring};
 use crate::backtest::benchmark::{EQUITY_BENCHMARK, EQUITY_TR_PROXY, GOLD_BENCHMARK};
 use crate::backtest::metrics::adjust_unit_changes;
 use crate::db::Db;
@@ -45,6 +46,16 @@ fn asset(ticker: String, name: String, instrument_type: &str) -> AssetRef {
         instrument_type: instrument_type.into(),
         category: None,
     }
+}
+
+/// Gold and silver funds come with the other funds, but are held only when gold is chosen.
+fn is_gold(asset: &AssetRef) -> bool {
+    scoring::classify_asset(
+        &asset.ticker,
+        &asset.name,
+        &asset.instrument_type,
+        asset.category.as_deref(),
+    ) == goals::GOLD
 }
 
 impl Market {
@@ -108,6 +119,9 @@ impl Market {
         if wants(FUNDS) {
             for symbol in &etfs {
                 let fund = etf(symbol, FUNDS);
+                if !wants(GOLD) && is_gold(&fund) {
+                    continue;
+                }
                 assets.insert(fund.ticker.clone(), fund);
             }
             let database = |e: crate::db::DbError| SourceError(e.to_string());
@@ -115,6 +129,9 @@ impl Market {
             for (code, name) in self.db.active_schemes().map_err(database)? {
                 let mut fund = asset(code.clone(), name, FUNDS);
                 fund.category = categories.get(&code).cloned();
+                if !wants(GOLD) && is_gold(&fund) {
+                    continue;
+                }
                 assets.insert(code, fund);
             }
         }

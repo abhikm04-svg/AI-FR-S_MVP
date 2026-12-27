@@ -31,10 +31,10 @@ public class ResultsTests
         var bare = Results.Build(new SessionDetail(), NoHistory);
         var report = Assert.IsType<Report>(bare[2]);
 
-        Assert.Contains(report.Lines, l => l.Text == Legal.Disclaimer);
-        Assert.Equal(Legal.Disclaimer, Assert.IsType<Note>(bare[^1]).Text);
+        Assert.Contains(report.Lines, l => l.Text == Legal.DisclaimerWithoutAi);
+        Assert.Equal(Legal.DisclaimerWithoutAi, Assert.IsType<Note>(bare[^1]).Text);
         Assert.DoesNotContain(bare, b => b is Table or LineChart or ScatterChart or Allocation);
-        Assert.EndsWith(Legal.Disclaimer, Results.Export(new SessionDetail()).TrimEnd());
+        Assert.EndsWith(Legal.DisclaimerWithoutAi, Results.Export(new SessionDetail()).TrimEnd());
     }
 
     [Fact]
@@ -94,7 +94,7 @@ public class ResultsTests
         Assert.Contains("- Infosys: 11.25% of the portfolio", text, StringComparison.Ordinal);
         Assert.Contains(unknown, text, StringComparison.Ordinal);
         Assert.Contains("Largest companies across funds and direct shares:", text, StringComparison.Ordinal);
-        Assert.EndsWith(Legal.Disclaimer, text.TrimEnd());
+        Assert.EndsWith(Legal.DisclaimerWithoutAi, text.TrimEnd());
 
         var bare = Results.Build(session with { Overlap = new() }, NoHistory);
         Assert.Contains(bare, b => b is Section { Text: "Fund overlap" });
@@ -109,9 +109,9 @@ public class ResultsTests
 
         var text = Results.Export(session);
 
-        Assert.EndsWith(Legal.Disclaimer, text.TrimEnd());
+        Assert.EndsWith(Legal.DisclaimerWithoutAi, text.TrimEnd());
         Assert.Contains("Alpha Ltd (A), Equity: 100.0%, ₹9,00,000", text, StringComparison.Ordinal);
-        Assert.Equal(text.IndexOf(Legal.Disclaimer, StringComparison.Ordinal), text.LastIndexOf(Legal.Disclaimer, StringComparison.Ordinal));
+        Assert.Equal(text.IndexOf(Legal.DisclaimerWithoutAi, StringComparison.Ordinal), text.LastIndexOf(Legal.DisclaimerWithoutAi, StringComparison.Ordinal));
     }
 
     [Theory]

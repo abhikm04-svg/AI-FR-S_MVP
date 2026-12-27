@@ -136,7 +136,7 @@ public sealed class SipTests
             Assert.Contains(expected, text, StringComparison.Ordinal);
         }
 
-        Assert.EndsWith(Legal.Disclaimer, text.TrimEnd(), StringComparison.Ordinal);
+        Assert.EndsWith(Legal.DisclaimerWithoutAi, text.TrimEnd(), StringComparison.Ordinal);
 
         var target = session with
         {

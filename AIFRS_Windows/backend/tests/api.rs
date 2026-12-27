@@ -4,7 +4,7 @@ mod common;
 #[path = "support/statement.rs"]
 mod invented;
 
-use aifrs_backend::report::DISCLAIMER;
+use aifrs_backend::report::{DISCLAIMER, DISCLAIMER_NO_AI};
 use aifrs_backend::secrets::Vault;
 use aifrs_backend::server::{AppState, router};
 use common::fakes::{Fake, GOOD_KEY};
@@ -185,10 +185,16 @@ fn report(detail: &Value) -> &str {
     detail["final_thesis"].as_str().unwrap()
 }
 
-/// Every report ends with the disclaimer, whoever wrote it.
+/// Every report ends with the disclaimer for whoever wrote it.
 fn assert_disclaimed(detail: &Value) {
+    let wrote_by_ai = !detail["report_source"].as_str().unwrap_or("").is_empty();
+    let wording = if wrote_by_ai {
+        DISCLAIMER
+    } else {
+        DISCLAIMER_NO_AI
+    };
     assert!(
-        report(detail).trim_end().ends_with(DISCLAIMER.trim()),
+        report(detail).trim_end().ends_with(wording.trim()),
         "{}",
         report(detail)
     );
@@ -328,6 +334,21 @@ async fn a_failing_or_advising_model_gives_the_plain_report() {
     let detail = w.analyse(request()).await;
     assert!(report(&detail).contains("the Claude request was refused"));
     assert_disclaimed(&detail);
+}
+
+#[tokio::test]
+async fn a_target_below_the_money_put_in_is_not_called_a_chance() {
+    let w = world().await;
+    let mut modest = request();
+    modest["target_amount"] = json!(100_000);
+    modest["tax"] = json!({"slab_pct": 30, "exit_load_pct": 1, "trading_cost_pct": 0.1});
+    let detail = w.analyse(modest).await;
+    let said = report(&detail);
+    assert!(
+        said.contains("after tax and costs: needs no growth"),
+        "{said}"
+    );
+    assert!(!said.contains(": 100%."), "{said}");
 }
 
 #[tokio::test]

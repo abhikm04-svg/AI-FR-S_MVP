@@ -15,6 +15,10 @@ illustrative portfolio, backtests it and writes a report. It runs on your own PC
 - A run that stops says why and what to do, and each step shows whether it is waiting, working, done or stopped.
 - The risk and return chart numbers its holdings and tells them apart by shape as well as colour.
 - Fixed: "If rates or inflation change" showed the chance of the target as 1% or 0% instead of the real percentage.
+- Fixed: unticking Gold now leaves gold and silver out; it is ticked to begin with.
+- Fixed: a target no larger than the money put in is no longer shown as a 100% chance.
+- Fixed: one fund no longer shows two different Sharpe ratios, and a price that barely moves shows none.
+- Clearer: what the rebalancing figure does and does not count. A report written without AI no longer says AI wrote it.
 
 ## Updating
 
