@@ -25,7 +25,8 @@ internal sealed partial class SettingsPage : UserControl
     {
         if (_shown.Length == 0)
         {
-            _shown = settings.Provider ?? "openrouter";
+            // OpenRouter has its own button above; the box starts on a provider that does not.
+            _shown = settings.Provider ?? "gemini";
         }
 
         _column.Children.Clear();
@@ -41,7 +42,10 @@ internal sealed partial class SettingsPage : UserControl
             _column.Children.Add(Ui.Button("Stop using AI", "NoAi", () => _shell.Do(async () => Show(await _shell.Api.ChangeSettings("")))));
         }
 
-        _column.Children.Add(Ui.Button("Sign in with OpenRouter", "OpenRouterSignIn", () => _shell.Do(SignIn), accent: true));
+        if (settings.Provider != "openrouter")
+        {
+            _column.Children.Add(Ui.Button("Sign in with OpenRouter", "OpenRouterSignIn", () => _shell.Do(SignIn), accent: true));
+        }
 
         var picker = new ComboBox { Header = "Or set up a provider with your own key", MinWidth = 320 }.Id("Provider");
         foreach (var choice in ProviderChoice.All)

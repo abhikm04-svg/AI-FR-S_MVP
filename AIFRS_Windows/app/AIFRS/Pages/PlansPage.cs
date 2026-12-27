@@ -21,7 +21,10 @@ internal sealed partial class PlansPage : UserControl
         var column = Ui.Column(8, Ui.Heading("Plans", 28));
         if (list.Plans.Count == 0)
         {
-            column.Children.Add(Ui.Text("No plans yet. Open an analysis with a target and choose Save as a plan.").Id("NoPlans"));
+            column.Children.Add(Ui.Empty(
+                "\uE787",
+                Ui.Text("No plans yet. Open an analysis with a target and choose Save as a plan.").Id("NoPlans"),
+                Ui.Button("Start an analysis", "StartAnalysis", () => _shell.Go(new ProfilePage(_shell)), accent: true)));
         }
 
         foreach (var plan in list.Plans)

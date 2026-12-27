@@ -289,6 +289,13 @@ pub const HOUSES: [House; 56] = [
 ];
 
 /// The house whose scheme `name` is.
+impl House {
+    /// Whether the address is the house's own, not AMFI's for want of one.
+    pub fn page_known(&self) -> bool {
+        self.url != AMFI
+    }
+}
+
 pub fn of(name: &str) -> Option<&'static House> {
     let name = name.to_lowercase();
     HOUSES

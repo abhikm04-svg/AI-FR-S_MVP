@@ -1382,6 +1382,14 @@ async fn a_statement_is_checked_kept_analysed_and_deleted() {
     let read = w.post("/api/portfolio/read", file.clone()).await;
     assert_eq!(read["source"], "detailed");
     assert_eq!(read["holdings"].as_array().unwrap().len(), 2);
+    let houses = w.get("/api/holdings").await["houses"].clone();
+    assert!(
+        houses
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|h| h["known"].is_boolean() && h["held"].is_boolean())
+    );
     // Reading stores nothing.
     assert_eq!(w.get("/api/portfolio").await["holdings"], json!([]));
 

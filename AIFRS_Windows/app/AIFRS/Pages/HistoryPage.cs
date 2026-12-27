@@ -21,7 +21,10 @@ internal sealed partial class HistoryPage : UserControl
         var column = Ui.Column(8, Ui.Heading("Past runs", 28));
         if (sessions.Count == 0)
         {
-            column.Children.Add(Ui.Text("No past analysis runs yet. Start one under New analysis.").Id("NoHistory"));
+            column.Children.Add(Ui.Empty(
+                "\uE81C",
+                Ui.Text("No past analysis runs yet.").Id("NoHistory"),
+                Ui.Button("Start an analysis", "StartAnalysis", () => _shell.Go(new ProfilePage(_shell)), accent: true)));
         }
 
         var rows = sessions.Select(Row).ToList();

@@ -71,6 +71,22 @@ internal static class Ui
         return button;
     }
 
+    /// <summary>What a screen with nothing on it yet shows: an icon, a sentence and, where there is a
+    /// way to begin from here, its button.</summary>
+    public static Border Empty(string glyph, TextBlock sentence, Button? start = null)
+    {
+        sentence.HorizontalAlignment = HorizontalAlignment.Center;
+        sentence.TextAlignment = TextAlignment.Center;
+        var column = Column(12, new FontIcon { Glyph = glyph, FontSize = 40, Foreground = Theme.Muted }, sentence);
+        if (start is not null)
+        {
+            start.HorizontalAlignment = HorizontalAlignment.Center;
+            column.Children.Add(start);
+        }
+
+        return Card(column);
+    }
+
     public static Border Card(UIElement content) => new()
     {
         Padding = new Thickness(16),

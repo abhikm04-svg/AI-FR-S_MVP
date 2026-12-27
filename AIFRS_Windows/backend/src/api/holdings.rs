@@ -15,10 +15,29 @@ use std::path::PathBuf;
 
 /// Every house's page, and the schemes from files opened so far.
 pub async fn list(State(state): State<AppState>, headers: HeaderMap) -> Reply {
-    user(&headers)?;
-    let houses: Vec<_> = houses::HOUSES
+    let user = user(&headers)?;
+    let app = &state.app;
+    // The houses of the person's own funds come first. A portfolio that cannot
+    // be read only leaves the list in its usual order.
+    let own: Vec<&str> = app
+        .portfolios
+        .load(&app.db, &app.settings, &user)
+        .map(|(held, _)| held.holdings)
+        .unwrap_or_default()
         .iter()
-        .map(|h| json!({"name": h.name, "url": h.url, "note": h.note}))
+        .filter_map(|h| houses::of(&h.name))
+        .map(|house| house.name)
+        .collect();
+    let mut listed: Vec<_> = houses::HOUSES
+        .iter()
+        .map(|h| (own.contains(&h.name), h.page_known(), h))
+        .collect();
+    listed.sort_by_key(|(held, known, _)| (!held, !known));
+    let houses: Vec<_> = listed
+        .into_iter()
+        .map(|(held, known, h)| {
+            json!({"name": h.name, "url": h.url, "note": h.note, "held": held, "known": known})
+        })
         .collect();
     let opened: Vec<_> = state
         .app

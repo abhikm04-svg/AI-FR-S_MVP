@@ -254,7 +254,14 @@ public sealed record OverlapFund
     public bool NoFile { get; init; }
 }
 
-public sealed record FundHouse(string Name, string Url, string? Note);
+public sealed record FundHouse(string Name, string Url, string? Note)
+{
+    /// <summary>One of the person's own funds is from this house.</summary>
+    public bool Held { get; init; }
+
+    /// <summary>The address is the house's own page.</summary>
+    public bool Known { get; init; } = true;
+}
 
 public sealed record OpenedScheme(string Name, string? AsOf, int Securities = 0);
 

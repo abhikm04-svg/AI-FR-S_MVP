@@ -78,4 +78,15 @@ public class FundFilesTests
             + "Left out: Odd Fund does not say which date its holdings are for. Filled in: New Fund.",
             said);
     }
+
+    [Fact]
+    public void Houses_of_the_persons_funds_come_first_and_unknown_pages_last()
+    {
+        FundHouse Named(string name, bool held = false, bool known = true) => new(name, "https://example.invalid/", null) { Held = held, Known = known };
+        var houses = new[] { Named("Alpha", held: true), Named("Beta"), Named("Gamma", known: false) };
+        Assert.Equal(["Houses of your funds", "Fund houses' pages", "Page not known"], FundFiles.Grouped(houses, "").Select(g => g.Heading));
+        var found = Assert.Single(FundFiles.Grouped(houses, " bet "));
+        Assert.Equal("Beta", Assert.Single(found.Houses).Name);
+        Assert.Empty(FundFiles.Grouped(houses, "zeta"));
+    }
 }

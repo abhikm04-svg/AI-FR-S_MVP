@@ -13,6 +13,19 @@ public static class FundFiles
 
     public const string LinkRule = "A link opens in your own browser, only when you click it.";
 
+    /// <summary>The houses to show for what was typed, under the heading each belongs to.</summary>
+    public static IReadOnlyList<(string Heading, IReadOnlyList<FundHouse> Houses)> Grouped(
+        IReadOnlyList<FundHouse> houses, string words)
+    {
+        var shown = houses.Where(h => h.Name.Contains(words.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+        return new (string Heading, IReadOnlyList<FundHouse> Houses)[]
+        {
+            ("Houses of your funds", shown.Where(h => h.Held).ToList()),
+            ("Fund houses' pages", shown.Where(h => !h.Held && h.Known).ToList()),
+            ("Page not known", shown.Where(h => !h.Held && !h.Known).ToList()),
+        }.Where(g => g.Houses.Count > 0).ToList();
+    }
+
     /// <summary>A link only for an https address.</summary>
     public static Uri? Link(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var link) && link.Scheme == Uri.UriSchemeHttps ? link : null;
