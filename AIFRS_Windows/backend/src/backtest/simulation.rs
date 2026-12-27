@@ -466,9 +466,17 @@ mod tests {
             (asked.needed_monthly_inr, 0.5),
             (asked.needed_monthly_likely_inr, 0.8),
         ] {
-            let again = goal_outcome(&curve, &inputs(Some(10_000.0), amount, 5.0, 300_000.0));
+            let mut inputs = inputs(Some(10_000.0), amount, 5.0, 300_000.0);
+            let again = goal_outcome(&curve, &inputs);
             let reached = again.unwrap().probability_of_target.unwrap();
             assert!(reached >= chance && reached < chance + 0.01, "{reached}");
+            // Another run draws other futures: close, not identical.
+            for seed_text in ["second run", "third run", "fourth run"] {
+                inputs.seed_text = seed_text;
+                let other = goal_outcome(&curve, &inputs).unwrap();
+                let reached = other.probability_of_target.unwrap();
+                assert!((reached - chance).abs() < 0.03, "{reached} for {chance}");
+            }
         }
     }
 }

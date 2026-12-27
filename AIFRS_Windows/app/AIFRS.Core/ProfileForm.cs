@@ -76,6 +76,11 @@ public sealed class ProfileForm
         Amount(Capital, CapitalMax, errors);
         Amount(TargetAmount, TargetMax, errors);
         Amount(MonthlySip, SipMax, errors);
+        if (Number(StepUp) is { } step && Math.Abs((step * 100) - Math.Round(step * 100)) > 1e-6)
+        {
+            errors.Add("Enter the yearly step-up with at most two decimals.");
+        }
+
         if (Number(MonthlySip) is { } monthly && monthly % 1 != 0)
         {
             errors.Add("Enter the monthly investment in whole rupees.");

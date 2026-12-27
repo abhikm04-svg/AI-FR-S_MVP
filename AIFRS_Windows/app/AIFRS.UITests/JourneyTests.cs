@@ -47,6 +47,12 @@ public class JourneyTests
     private static void RunAnalysis(InstalledApp app)
     {
         app.Press("Nav-profile");
+        Submit(app);
+    }
+
+    /// <summary>Sends the form as it stands; opening it again would empty it.</summary>
+    private static void Submit(InstalledApp app)
+    {
         app.Press("Submit");
         Assert.True(
             Retry.WhileFalse(() => app.Has("CopyReport"), TimeSpan.FromMinutes(3)).Success,
@@ -269,11 +275,11 @@ public class JourneyTests
         app.Find("StepUp").AsTextBox().Text = "10";
         app.Find("MonthlySip").AsTextBox().Text = "10000";
         app.Find("TargetAmount").AsTextBox().Text = "5000000";
-        RunAnalysis(app);
+        Submit(app);
 
         var text = Check(app, "results-with-sip");
         Assert.Contains("Money put in", text, StringComparison.Ordinal);
-        Assert.Contains("a month, rising 10.0% a year", text, StringComparison.Ordinal);
+        Assert.Contains("a month, rising 10% a year", text, StringComparison.Ordinal);
         Assert.Contains("In half of the simulations", text, StringComparison.Ordinal);
         Assert.Contains("Monthly", text, StringComparison.Ordinal);
         Assert.Contains("₹10,000", text, StringComparison.Ordinal);

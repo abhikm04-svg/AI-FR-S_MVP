@@ -31,7 +31,7 @@ public sealed class SipTests
         foreach (var (sip, step, expected) in new[]
         {
             ("0", "", "greater than zero"), ("2000000000", "", "too large"),
-            ("", "60", "step-up"), ("", "-1", "step-up"), ("", "ten", "step-up"), ("100.5", "", "whole rupees"),
+            ("", "60", "step-up"), ("", "-1", "step-up"), ("", "ten", "step-up"), ("100.5", "", "whole rupees"), ("", "7.255", "two decimals"),
         })
         {
             var bad = new ProfileForm { MonthlySip = sip, StepUp = step };
@@ -50,10 +50,10 @@ public sealed class SipTests
         }));
 
         Assert.Contains("Money put in: ₹20,12,490", text, StringComparison.Ordinal);
-        Assert.Contains("Simulated: ₹1,00,000 now and ₹10,000 a month, rising 10.0% a year. Target ₹50,00,000.", text, StringComparison.Ordinal);
+        Assert.Contains("Simulated: ₹1,00,000 now and ₹10,000 a month, rising 10% a year. Target ₹50,00,000.", text, StringComparison.Ordinal);
         Assert.Contains("Monthly amount that reached ₹50,00,000", text, StringComparison.Ordinal);
         Assert.Contains("In half of the simulations: ₹12,500 a month; In 8 of 10 simulations: ₹17,500 a month", text, StringComparison.Ordinal);
-        Assert.Contains("in the first year, rising 10.0% a year besides ₹1,00,000 now", text, StringComparison.Ordinal);
+        Assert.Contains("in the first year, rising 10% a year besides ₹1,00,000 now", text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -86,5 +86,64 @@ public sealed class SipTests
         Assert.Equal(["Total", "", "", "₹10,000", ""], table.Rows[^1]);
         Assert.Contains("Monthly", table.Help!.Keys);
         Assert.Contains("₹6,000 a month", Results.Export(session), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_target_alone_states_the_timing_and_the_step_up_is_shown_as_entered()
+    {
+        var alone = Words(Screen(new()
+        {
+            HorizonYears = 5, NeededForInr = 1000, NeededMonthlyInr = 10, NeededMonthlyLikelyInr = 12,
+        }));
+        Assert.Contains("invested at the start of each month.", alone, StringComparison.Ordinal);
+        Assert.Contains("can differ by a point or two", alone, StringComparison.Ordinal);
+
+        var stepped = Words(Screen(new()
+        {
+            HorizonYears = 5, MonthlySipInr = 100, StepUpPct = 7.25, NeededForInr = 1000,
+            NeededMonthlyInr = 10, NeededMonthlyLikelyInr = 12,
+        }));
+        Assert.Contains("rising 7.25% a year", stepped, StringComparison.Ordinal);
+        Assert.Contains("stepped up every 12 months", stepped, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Copy_keeps_the_monthly_figures_when_the_report_does_not_mention_them()
+    {
+        var session = new SessionDetail
+        {
+            FinalThesis = "An AI summary that says nothing about money.",
+            Backtest = new()
+            {
+                GoalOutcome = new()
+                {
+                    HorizonYears = 10, MonthlySipInr = 10000, StepUpPct = 7.25, InvestedInr = 1700000,
+                    P10Inr = 1800000, P50Inr = 2400000, P90Inr = 3200000, ProbabilityOfLoss = 0.02,
+                    ProbabilityOfTarget = 0.4, NeededForInr = 5000000, NeededMonthlyInr = 16000,
+                    NeededMonthlyLikelyInr = 21000,
+                },
+            },
+        };
+
+        var text = Results.Export(session);
+
+        foreach (var expected in new[]
+        {
+            "₹10,000 a month", "stepped up 7.25% every 12 months", "₹17,00,000", "₹24,00,000",
+            "reaching the target: 40%", "₹50,00,000", "₹16,000", "₹21,000",
+        })
+        {
+            Assert.Contains(expected, text, StringComparison.Ordinal);
+        }
+
+        Assert.EndsWith(Legal.Disclaimer, text.TrimEnd(), StringComparison.Ordinal);
+
+        var target = session with
+        {
+            Backtest = new() { GoalOutcome = new() { NeededForInr = 100, NeededMonthlyInr = 1, NeededMonthlyLikelyInr = 2 } },
+        };
+        Assert.Contains("Monthly investing", Results.Export(target), StringComparison.Ordinal);
+        Assert.DoesNotContain("Money put in", Results.Export(target), StringComparison.Ordinal);
+        Assert.DoesNotContain("Monthly investing", Results.Export(new SessionDetail { Backtest = new() { GoalOutcome = new() } }), StringComparison.Ordinal);
     }
 }

@@ -366,6 +366,7 @@ async fn requests_are_checked() {
         ("monthly_sip", json!(100.5)),
         ("step_up_pct", json!(-1)),
         ("step_up_pct", json!(60)),
+        ("step_up_pct", json!(7.255)),
     ] {
         let mut bad = request();
         bad[field] = value;
@@ -772,6 +773,8 @@ async fn monthly_investing_is_simulated_and_reported() {
     let written = report(&detail);
     assert!(written.contains("The simulation invests ₹10,000 a month, rising 10% a year"));
     assert!(written.contains("Monthly amount that reached ₹5,000,000"));
+    assert!(written.contains("at the start of each month, stepped up 10% every 12 months"));
+    assert!(written.contains("can differ by a point or two"));
     assert!(
         detail["backtest"]["limitations"]
             .to_string()

@@ -84,6 +84,7 @@ public static class Results
                     + (p.SipInr is null ? "" : $", {Format.Inr(p.SipInr)} a month")));
         }
 
+        body += MonthlyText(session.Backtest?.GoalOutcome);
         return Legal.WithDisclaimer(body);
     }
 
@@ -298,7 +299,7 @@ public static class Results
         if (outcome.MonthlySipInr is { } sip)
         {
             var now = outcome.StartValueInr is { } capital ? $"{Format.Inr(capital)} now and " : "";
-            var rising = outcome.StepUpPct is { } step ? $", rising {Format.Num(step, 1)}% a year" : "";
+            var rising = outcome.StepUpPct is { } step ? $", rising {StepUp(step)}% a year" : "";
             var aim = outcome.TargetInr is { } goal ? $" Target {Format.Inr(goal)}." : "";
             blocks.Add(new Note($"Simulated: {now}{Format.Inr(sip)} a month{rising}.{aim}"));
             blocks.Add(new Note("The monthly amount is invested at the start of each month and stepped up every 12 months."));
@@ -322,7 +323,7 @@ public static class Results
         }
 
         var first = outcome.StepUpPct is { } step
-            ? $" in the first year, rising {Format.Num(step, 1)}% a year"
+            ? $" in the first year, rising {StepUp(step)}% a year"
             : "";
         var besides = outcome.StartValueInr is { } capital ? $" besides {Format.Inr(capital)} now" : "";
         blocks.Add(new Subheading($"Monthly amount that reached {Format.Inr(target)} in {Format.Years(outcome.HorizonYears)}"));
@@ -331,9 +332,50 @@ public static class Results
             ("In half of the simulations", $"{Format.Inr(half)} a month"),
             ("In 8 of 10 simulations", $"{Format.Inr(likely)} a month"),
         ]));
-        blocks.Add(new Note(likely == 0
-            ? $"0 means the amount put in now reached the target without monthly investment."
-            : $"Amounts are per month{first}{besides}. They come from the same simulation and are not a promise."));
+        if (half == 0 || likely == 0)
+        {
+            blocks.Add(new Note("0 means the amount put in now reached the target without monthly investment."));
+        }
+
+        var stepped = outcome.StepUpPct is null ? "" : " and stepped up every 12 months";
+        blocks.Add(new Note(
+            $"Amounts are per month{first}{besides}, invested at the start of each month{stepped}. "
+            + "They come from the same simulation and are not a promise: another run draws new random futures, "
+            + "so its chance can differ by a point or two."));
+    }
+
+    private static string StepUp(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+
+    /// <summary>The monthly-investing figures for an export: an AI report need not repeat them.</summary>
+    private static string MonthlyText(GoalOutcome? outcome)
+    {
+        if (outcome is null || (outcome.MonthlySipInr is null && outcome.NeededForInr is null))
+        {
+            return "";
+        }
+
+        var lines = new List<string>();
+        var stepped = outcome.StepUpPct is { } step ? $", stepped up {StepUp(step)}% every 12 months" : "";
+        if (outcome.MonthlySipInr is { } sip)
+        {
+            lines.Add($"- Simulated: {Format.Inr(sip)} a month, invested at the start of each month{stepped}");
+            lines.Add($"- Money put in over {Format.Years(outcome.HorizonYears)}: {Format.Inr(outcome.InvestedInr)}");
+            lines.Add($"- Poor / middle / good outcome: {Format.Inr(outcome.P10Inr)} / {Format.Inr(outcome.P50Inr)} / {Format.Inr(outcome.P90Inr)}");
+            lines.Add($"- Chance of ending below what was put in: {Format.FractionPct(outcome.ProbabilityOfLoss)}");
+            if (outcome.ProbabilityOfTarget is { } chance)
+            {
+                lines.Add($"- Chance of reaching the target: {Format.FractionPct(chance)}");
+            }
+        }
+
+        if (outcome is { NeededForInr: { } target, NeededMonthlyInr: { } half, NeededMonthlyLikelyInr: { } likely })
+        {
+            lines.Add(
+                $"- Monthly amount that reached {Format.Inr(target)} in half of the simulations: {Format.Inr(half)}; "
+                + $"in 8 of 10: {Format.Inr(likely)} (start of each month{stepped}; another run can differ by a point or two)");
+        }
+
+        return "\n\n# **Monthly investing (simulated)**\n" + string.Join("\n", lines);
     }
 
     public static string Verdict(OutOfSample result)
