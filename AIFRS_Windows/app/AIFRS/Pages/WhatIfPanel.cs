@@ -29,6 +29,8 @@ internal static class WhatIfPanel
         var summary = Ui.Text("").Id("WhatIfSummary");
         AutomationProperties.SetLiveSetting(summary, AutomationLiveSetting.Polite);
 
+        var sameMix = Ui.Muted("").Id("WhatIfSameMix");
+
         async Task Ask()
         {
             var question = model.Ask();
@@ -44,6 +46,7 @@ internal static class WhatIfPanel
                 if (model.IsLatest(question))
                 {
                     summary.Text = Results.WhatIfSummary(found);
+                    sameMix.Text = model.SameMix(found) ?? "";
                     FrameworkElementAutomationPeer.FromElement(summary)?
                         .RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
                     answer.Children.Clear();
@@ -92,6 +95,7 @@ internal static class WhatIfPanel
             panel.Children.Add(slider);
         }
 
+        panel.Children.Add(sameMix);
         if (model.RiskUnavailable is { } why)
         {
             panel.Children.Add(Ui.Muted(why));
