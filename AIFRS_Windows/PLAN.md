@@ -360,6 +360,31 @@ monthly amount that reaches it; the figures shown are the 50th and 80th percenti
 backtest of the past still assumes a one-time investment, and the report says so. No check-in, alert or
 advice to invest any amount is given.
 
+
+### Phase 8: current interest and inflation rates
+
+Rates are never used to predict share prices.
+
+- 8.1 I can see today's interest and inflation rates: the repo rate, a government bond yield and the latest
+  official inflation, with their dates and source, saying when one is old or could not be updated.
+- 8.2 Past years are judged by the rates of their time: risk measures in the backtest and out-of-sample test use
+  each period's safe return, and past returns are shown before and after actual inflation.
+- 8.3 My goal is worked out from current rates: expected debt returns follow current bond yields, inflation
+  starts from the latest official rate, and I can see and change both.
+- 8.4 I can see my chance with interest rates 1 and 2 points higher and lower, and the same for inflation, with
+  the effect on debt funds explained.
+- 8.5 The last saved rates are used offline, and a saved analysis keeps the rates it was made with.
+
+- [ ] 8.a Sources for the repo rate, treasury bill and bond yields and inflation, past years included; terms recorded
+- [ ] 8.b Fetch and save rates with date and source, refuse impossible values, never hold up an analysis
+- [ ] 8.c Each period's safe return in the risk measures, benchmark and scoring
+- [ ] 8.d Expected debt returns from current yields, moving to the long-run assumption for long goals
+- [ ] 8.e Inflation starts from the latest official rate and eases to the target; a goal's own rate stays separate
+- [ ] 8.f Rate and inflation scenarios, with each debt fund's own past sensitivity where it can be measured
+- [ ] 8.g Rates shown in the app, reports, copy and save; the AI is given only dated figures
+- [ ] 8.h Tests: worked examples, missing months, old or wrong data, no connection, fixed rates match Python
+- [ ] 8.i An analysis with current rates, then offline, in the installed app
+
 ## Architecture
 
 ```
