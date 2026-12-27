@@ -36,7 +36,7 @@ worked examples and closed-form results, and a run that uses none of the new inp
 | 3 Tax, exit loads and trading costs | **done** (merged 27 Dec 2026) |
 | 4 "What if" sliders | **done** (merged 27 Dec 2026) |
 | 5 Goal check-ins | **done** (merged 27 Dec 2026) |
-| 6 Fund overlap | step 1 done; **waiting for your choice of source** (see "Needs the user") |
+| 6 Fund overlap | step 1: options listed, terms and a sample not checked; **waiting for your choice of source** (see "Needs the user") |
 | 7 Import your own portfolio from a CAS statement | not started (added 27 Dec 2026; details in the plan doc) |
 
 The phase plan the user reviews is a Claude Doc ("AIFRS Windows: plan for features 1 to 6"); each
@@ -232,8 +232,12 @@ than hold the files.
 | [mfdata.in](https://mfdata.in/) | No terms found. Unknown operator | Says free, no key, holdings by fund family and month | May stop or be wrong without notice; it also learns which funds you look up |
 | mfforecast.com, Punji, API Ninjas | Need a key or an account | Holdings by scheme | Ruled out: the app ships no keys and asks for no account |
 | [fund-disclosures](https://github.com/subscriptionmanager26-png/fund-disclosures) (a person's project, hosted copy) | Code says MIT; nothing covers the data | Parsed from fund-house files, fortnightly and monthly, JSON | A personal server; a third party republishing the data |
+| Overlap figures the fund houses publish themselves ([SEBI circular of 26 February 2026](https://www.sebi.gov.in/sebi_data/attachdocs/feb-2026/1772079826878.pdf)) | An official disclosure; each house's terms apply to its site | Category-wise overlap on each house's website, monthly; as far as seen, only between schemes of the same house | Does not answer overlap between two houses, so it cannot replace holdings |
 | **You download the files and open them in the app** | Ordinary use of a public disclosure by you; nothing automated or republished | The funds you hold; parsing per layout; as fresh as your download | Work for you; an unknown layout is reported, never guessed |
 | Do not build it | None | None | No overlap figures |
+
+The same circular defines overlap by ISIN as the sum of the smaller weight of each shared security, which is
+the rule of task 6.g. It was read through search results only.
 
 **Recommendation:** you download the files and open them in the app, or leave the feature out. Both avoid
 automating sites whose terms have not been read and telling a third party what you hold. If you prefer
@@ -463,8 +467,8 @@ The live probe of the data sources now gates like every other job.
 
 ## Needs the user
 
-- **Choose a source for fund overlap (phase 6).** The options are in "Phase 6: fund overlap, step 1". Nothing
-  is built until you choose; the recommendation is to open downloaded files yourself, or to leave it out.
+- **Choose a source for fund overlap (phase 6).** The options are in "Phase 6: fund overlap, step 1"; their
+  terms were not read and no sample was compared. Nothing is built until you choose; the recommendation is to open downloaded files yourself, or to leave it out.
 - Optional: open the gazette notification of 25 March 2026 and confirm the 4% inflation target; it was read
   only through search results (see phase 2).
 
