@@ -59,6 +59,9 @@ public partial class JourneyTests
             "the report appeared: " + app.ScreenText());
     }
 
+    private static void OpenAssumptions(InstalledApp app) =>
+        app.Find("Assumptions").Patterns.ExpandCollapse.Pattern.Expand();
+
     /// <summary>A copied report ends with the wording for whoever wrote it: by default, no AI.</summary>
     private static void CopyHasTheDisclaimer(InstalledApp app, string? disclaimer = null)
     {
@@ -249,6 +252,7 @@ public partial class JourneyTests
         app.WaitUntilReady();
 
         // Inflation starts from the latest official figure; this journey types its own.
+        OpenAssumptions(app);
         app.WaitForText("InflationBasis", "a year over 10 years starts from");
         app.Find("Inflation").AsTextBox().Text = "4";
         app.Find("Capital").AsTextBox().Text = "500000";
@@ -282,6 +286,7 @@ public partial class JourneyTests
         {
             app.Press("Acknowledge");
             app.WaitUntilReady();
+            OpenAssumptions(app);
             app.Find("Rates").Patterns.ExpandCollapse.Pattern.Expand();
             app.Find("Rate_repo").AsTextBox().Text = "6.25";
             app.Press("UseRates");
@@ -313,6 +318,7 @@ public partial class JourneyTests
         app.Press("Acknowledge");
         app.WaitUntilReady();
 
+        OpenAssumptions(app);
         app.Find("ExitLoad").AsTextBox().Text = "9";
         app.WaitForText("FormErrors", "Enter an exit load between 0 and 5 per cent");
         app.Find("ExitLoad").AsTextBox().Text = "1";
@@ -627,9 +633,15 @@ public partial class JourneyTests
         var horizon = app.Find("Horizon").AsTextBox();
         horizon.Text = "99";
         app.WaitForText("FormErrors", "Enter a horizon between 0.5 and 50 years.");
-        Assert.False(app.Find("Submit").IsEnabled, "a form with a mistake cannot be sent");
+        app.WaitForText("Error-Horizon", "Enter a horizon between 0.5 and 50 years.");
+        // Pressing start with a mistake goes to the mistake, not to a run.
+        app.Press("Submit");
+        Assert.True(
+            Retry.WhileFalse(() => app.Find("Horizon").Properties.HasKeyboardFocus.ValueOrDefault, TimeSpan.FromSeconds(10)).Success,
+            "the field with the mistake has the focus");
+        Assert.False(app.Has("RunTitle"));
         horizon.Text = "10";
-        Assert.True(Retry.WhileFalse(() => app.Find("Submit").IsEnabled, TimeSpan.FromSeconds(10)).Success);
+        Assert.True(Retry.WhileTrue(() => app.Has("Error-Horizon"), TimeSpan.FromSeconds(10)).Success);
 
         app.Press("Submit");
         Assert.True(

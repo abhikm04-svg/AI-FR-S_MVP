@@ -826,7 +826,7 @@ ones agreed from the live test.
 - [x] One colour each for equity, debt and gold; high contrast; summary cards with icon and edge
 - [x] Menu that adapts, minimum and first window size, reading width, quieter bottom bar
 - [x] Small chances read "less than 1%"; "0%" says what to try
-- [ ] 6: goal form order, one "Assumptions" line, messages under their fields, last values kept
+- [x] 6: goal form order, one "Assumptions" line, messages under their fields, last values kept
 - [ ] Progress: time passed, step of 4, typical length, Cancel that stops the run
 - [ ] 8, 15: report after the table without repeating it; sources folded; chart line colours
 - [ ] 10: history shows horizon, risk, target and mix; whole row opens; filter

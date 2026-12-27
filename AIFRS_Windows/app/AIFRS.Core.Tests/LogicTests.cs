@@ -46,10 +46,11 @@ public class LogicTests
                 "Select at least one investment type.",
                 "The range must run from the lower risk level to the higher one.",
                 "Enter a horizon between 0.5 and 50 years.",
-                "Enter an amount greater than zero, or leave it blank.",
-                "Amount is too large (maximum ₹10,00,00,00,00,000).",
+                "Capital: enter an amount greater than zero, or leave it blank.",
+                "Target amount: that amount is too large (maximum ₹10,00,00,00,00,000).",
             ],
             form.Errors());
+        Assert.Equal(["Instrument-Stocks", "RiskTo", "Horizon", "Capital", "TargetAmount"], form.Problems().Select(p => p.Field));
         Assert.Equal("30+", ProfileForm.ReturnOptions[^1]);
     }
 

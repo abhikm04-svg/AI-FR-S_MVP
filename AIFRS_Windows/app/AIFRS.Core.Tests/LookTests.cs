@@ -197,6 +197,24 @@ public sealed class LookTests
     }
 
     [Fact]
+    public void The_last_choices_start_the_next_analysis()
+    {
+        var form = new ProfileForm { Risk = "Aggressive", Horizon = "7", Capital = "5,00,000", GoalType = "retirement", ShowAfterTax = false };
+        form.Toggle("Gold/Commodities", false);
+        form.KeepInflation("5");
+        var next = ProfileForm.From(form.Kept());
+        Assert.Equal(("Aggressive", "7", "5,00,000", "retirement", "5", false), (next.Risk, next.Horizon, next.Capital, next.GoalType, next.Inflation, next.ShowAfterTax));
+        Assert.DoesNotContain("Gold/Commodities", next.Instruments);
+        Assert.Equal("inflation 5% a year, results before tax and costs only", next.AssumptionsLine);
+        Assert.Equal("inflation 4% a year, results after tax and costs too", ProfileForm.From(new ProfileForm().Kept()).AssumptionsLine);
+        Assert.Equal("no inflation figure, results after tax and costs too", new ProfileForm { Inflation = "" }.AssumptionsLine);
+        foreach (var spoilt in new[] { null, "not json", "{}", "null", form.Kept().Replace("Aggressive", "Reckless", StringComparison.Ordinal) })
+        {
+            Assert.Equal("Moderate", ProfileForm.From(spoilt).Risk);
+        }
+    }
+
+    [Fact]
     public void The_suggested_portfolio_comes_first_grouped_with_subtotals_and_says_what_it_lacks()
     {
         var session = new SessionDetail

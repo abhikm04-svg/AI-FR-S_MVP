@@ -18,11 +18,15 @@ internal sealed partial class ProfilePage : UserControl
     private readonly TextBlock _ratesError = Ui.Muted("").Id("RatesError");
     private double _ratesFor = -1;
     private TextBox _inflation = null!;
+    private Expander _assumptions = null!;
+    /// <summary>Each field's control and the line under it that says what is wrong with it.</summary>
+    private readonly Dictionary<string, (Control Box, TextBlock Error)> _fields = [];
+    private static string Kept => Path.Combine(AppData.Folder(), "last-form.json");
 
     public ProfilePage(IShell shell, ProfileForm? filled = null)
     {
         _shell = shell;
-        _form = filled ?? new();
+        _form = filled ?? ProfileForm.From(File.Exists(Kept) ? File.ReadAllText(Kept) : null);
         _errors.Foreground = Theme.Loss;
         _submit = Ui.Button("Start analysis", "Submit", Submit, accent: true);
 
@@ -34,6 +38,10 @@ internal sealed partial class ProfilePage : UserControl
             box.Checked += (_, _) => Change(() => _form.Toggle(option, true));
             box.Unchecked += (_, _) => Change(() => _form.Toggle(option, false));
             instruments.Children.Add(box);
+            if (option == ProfileForm.InstrumentOptions[0])
+            {
+                _fields["Instrument-Stocks"] = (box, Problem("Instrument-Stocks"));
+            }
         }
 
         var single = Choice("Risk appetite", "Risk", ProfileForm.RiskOptions, _form.Risk, v => _form.Risk = v);
@@ -68,6 +76,8 @@ internal sealed partial class ProfilePage : UserControl
         todays.Checked += (_, _) => Change(() => _form.TargetInTodaysMoney = true);
         todays.Unchecked += (_, _) => Change(() => _form.TargetInTodaysMoney = false);
 
+        _fields["TodaysMoney"] = (todays, Problem("TodaysMoney"));
+
         var afterTax = new CheckBox { Content = "Also show results after tax and costs", IsChecked = _form.ShowAfterTax }.Id("AfterTax");
         var assumed = Ui.Column(
             8,
@@ -92,45 +102,59 @@ internal sealed partial class ProfilePage : UserControl
         Taxed(_form.ShowAfterTax);
 
         var data = Ui.Muted("").Id("DataStatus");
+        // Folded away with sensible values in place; the line on top says what they are.
+        _assumptions = new Expander
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = Ui.Column(
+                16,
+                _inflation = Input("Inflation a year (%)", "Inflation", _form.Inflation, v => _form.Inflation = v),
+                Under("Inflation"),
+                _inflationBasis,
+                RatesPanel(),
+                afterTax,
+                assumed),
+        }.Id("Assumptions");
         var page = Ui.Page(Ui.Column(
             16,
             Ui.Heading("Your goal and limits", 28),
             Ui.Muted("These set which instruments are screened and how the illustrative portfolio is built."),
             Ui.TwoUp(
                 Ui.Column(
-                    16,
-                    Ui.Muted("Investment types"),
-                    instruments,
-                    Ui.Muted("Gold is ticked because most goals hold some. Untick it to leave gold and silver out."),
+                    12,
+                    Ui.Heading("Your goal", 16),
+                    goal,
+                    hint,
+                    Input("Time horizon (years)", "Horizon", _form.Horizon, v => _form.Horizon = v),
+                    Under("Horizon"),
+                    Input("Capital to deploy (₹, optional)", "Capital", _form.Capital, v => _form.Capital = v),
+                    Under("Capital"),
+                    Input("Target amount (₹, optional)", "TargetAmount", _form.TargetAmount, v => _form.TargetAmount = v),
+                    Under("TargetAmount"),
+                    Ui.Muted("Target amount: the sum you need by the end of the horizon. Used to estimate your chance of getting there, and the monthly amount that reached it in the simulations."),
+                    todays,
+                    Under("TodaysMoney"),
+                    _inflationHint,
+                    _targetNote,
+                    Ui.Row(
+                        12,
+                        Ui.Column(4, Input("Monthly investment (₹, optional)", "MonthlySip", _form.MonthlySip, v => _form.MonthlySip = v), Under("MonthlySip")),
+                        Ui.Column(4, Input("Yearly step-up (%, optional)", "StepUp", _form.StepUp, v => _form.StepUp = v), Under("StepUp"))),
+                    Ui.Muted("A monthly investment (SIP) is made at the start of each month; the step-up raises it once a year.")),
+                Ui.Column(
+                    12,
+                    Ui.Heading("Your risk", 16),
                     single,
                     useRange,
                     range,
-                    Ui.Row(
-                        12,
-                        Choice("Target return (CAGR %)", "TargetReturn", ProfileForm.ReturnOptions, _form.TargetReturn, v => _form.TargetReturn = v),
-                        Input("Time horizon (years)", "Horizon", _form.Horizon, v => _form.Horizon = v)),
-                    goal,
-                    hint),
-                Ui.Column(
-                    16,
-                    Ui.Row(
-                        12,
-                        Input("Capital to deploy (₹, optional)", "Capital", _form.Capital, v => _form.Capital = v),
-                        Input("Target amount (₹, optional)", "TargetAmount", _form.TargetAmount, v => _form.TargetAmount = v)),
-                    Ui.Muted("Target amount: the sum you need by the end of the horizon. Used to estimate your chance of getting there, and the monthly amount that reached it in the simulations."),
-                    todays,
-                    _inflation = Input("Inflation a year (%)", "Inflation", _form.Inflation, v => _form.Inflation = v),
-                    _inflationHint,
-                    _targetNote,
-                    _inflationBasis,
-                    Ui.Row(
-                        12,
-                        Input("Monthly investment (₹, optional)", "MonthlySip", _form.MonthlySip, v => _form.MonthlySip = v),
-                        Input("Yearly step-up (%, optional)", "StepUp", _form.StepUp, v => _form.StepUp = v)),
-                    Ui.Muted("A monthly investment (SIP) is made at the start of each month; the step-up raises it once a year."))),
-            RatesPanel(),
-            afterTax,
-            assumed,
+                    Under("RiskTo"),
+                    Choice("Target return (CAGR %)", "TargetReturn", ProfileForm.ReturnOptions, _form.TargetReturn, v => _form.TargetReturn = v),
+                    Ui.Heading("What to include", 16),
+                    instruments,
+                    Under("Instrument-Stocks"),
+                    Ui.Muted("Gold is ticked because most goals hold some. Untick it to leave gold and silver out."))),
+            _assumptions,
             data));
         // Below the form and outside its scrolling, so that it is always in view.
         var start = new Border
@@ -151,6 +175,7 @@ internal sealed partial class ProfilePage : UserControl
         whole.Children.Add(page);
         whole.Children.Add(start);
         Content = whole;
+        _assumptions.Header = "Assumptions: " + _form.AssumptionsLine;
         Tidy();
         if (filled is not null)
         {
@@ -205,7 +230,18 @@ internal sealed partial class ProfilePage : UserControl
         _errors.Text = string.Join("\n", errors);
         _inflationHint.Text = _form.InflationHint;
         _targetNote.Text = _form.TargetNote;
-        _submit.IsEnabled = errors.Count == 0;
+        var problems = _form.Problems();
+        foreach (var (field, (_, line)) in _fields)
+        {
+            line.Text = string.Join("\n", problems.Where(p => p.Field == field).Select(p => p.Message));
+            line.Visibility = line.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        if (_assumptions is not null)
+        {
+            _assumptions.Header = "Assumptions: " + _form.AssumptionsLine;
+        }
+
         Tidy();
         if (IsLoaded && _form.RateYears != _ratesFor)
         {
@@ -293,6 +329,17 @@ internal sealed partial class ProfilePage : UserControl
         }
     }
 
+    private static TextBlock Problem(string field)
+    {
+        var line = Ui.Text("").Id("Error-" + field);
+        line.Foreground = Theme.Loss;
+        line.Visibility = Visibility.Collapsed;
+        return line;
+    }
+
+    /// <summary>The line for a field's mistakes, to be placed under it.</summary>
+    private TextBlock Under(string field) => _fields[field].Error;
+
     private ComboBox Choice(string header, string id, IReadOnlyList<string> options, string selected, Action<string> set)
     {
         var box = new ComboBox { Header = header, MinWidth = 260 }.Id(id);
@@ -303,6 +350,7 @@ internal sealed partial class ProfilePage : UserControl
 
         box.SelectedItem = selected;
         box.SelectionChanged += (_, _) => Change(() => set((string)box.SelectedItem));
+        _fields[id] = (box, Problem(id));
         return box;
     }
 
@@ -311,6 +359,7 @@ internal sealed partial class ProfilePage : UserControl
         var box = new TextBox { Header = header, Text = value, Width = 260, HorizontalAlignment = HorizontalAlignment.Left }.Id(id);
         box.TextChanged += (_, _) => Change(() => set(box.Text));
         _typed.Add(() => set(box.Text));
+        _fields[id] = (box, Problem(id));
         return box;
     }
 
@@ -318,8 +367,16 @@ internal sealed partial class ProfilePage : UserControl
     {
         // TextChanged is raised late, so the last thing typed may not have arrived yet.
         Change(() => _typed.ForEach(read => read()));
-        if (_form.Errors().Count > 0)
+        if (_form.Problems() is [var first, ..])
         {
+            // To the first thing to put right, opening the fold that hides it.
+            if (first.Field is "Inflation" or "ExitLoad" or "TradingCost")
+            {
+                _assumptions.IsExpanded = true;
+                _assumptions.UpdateLayout();
+            }
+
+            _fields[first.Field].Box.Focus(FocusState.Programmatic);
             return;
         }
 
@@ -331,6 +388,7 @@ internal sealed partial class ProfilePage : UserControl
                 var request = _form.Request();
                 var id = await _shell.Api.CreateSession(request);
                 await _shell.Api.Run(id);
+                File.WriteAllText(Kept, _form.Kept());
                 _shell.Go(new RunPage(_shell, id, request));
             }
             finally
