@@ -1,0 +1,308 @@
+using AIFRS.Core;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+namespace AIFRS.Pages;
+
+internal sealed partial class ProfilePage : UserControl
+{
+    private readonly IShell _shell;
+    private readonly ProfileForm _form;
+    private readonly TextBlock _errors = Ui.Text("").Id("FormErrors");
+    private readonly Button _submit;
+    private readonly List<Action> _typed = [];
+    private readonly TextBlock _inflationHint = Ui.Muted("").Id("FutureAmount");
+    private readonly TextBlock _targetNote = Ui.Text("").Id("TargetNote");
+    private readonly TextBlock _inflationBasis = Ui.Muted(ProfileForm.InflationSource).Id("InflationBasis");
+    private readonly TextBlock _rates = Ui.Muted("").Id("RatesNow");
+    private readonly TextBlock _ratesError = Ui.Muted("").Id("RatesError");
+    private double _ratesFor = -1;
+    private TextBox _inflation = null!;
+
+    public ProfilePage(IShell shell, ProfileForm? filled = null)
+    {
+        _shell = shell;
+        _form = filled ?? new();
+        _errors.Foreground = Ui.Brush(255, 0xFF, 0x8A, 0x8A);
+        _submit = Ui.Button("Start analysis", "Submit", Submit, accent: true);
+
+        var instruments = Ui.Row(16);
+        foreach (var option in ProfileForm.InstrumentOptions)
+        {
+            var box = new CheckBox { Content = option, IsChecked = _form.Instruments.Contains(option) }.Id("Instrument-" + option);
+            box.Checked += (_, _) => Change(() => _form.Toggle(option, true));
+            box.Unchecked += (_, _) => Change(() => _form.Toggle(option, false));
+            instruments.Children.Add(box);
+        }
+
+        var single = Choice("Risk appetite", "Risk", ProfileForm.RiskOptions, _form.Risk, v => _form.Risk = v);
+        var range = Ui.Row(
+            12,
+            Choice("From", "RiskFrom", ProfileForm.RiskOptions, _form.RiskFrom, v => _form.RiskFrom = v),
+            Choice("To", "RiskTo", ProfileForm.RiskOptions, _form.RiskTo, v => _form.RiskTo = v));
+        range.Visibility = Visibility.Collapsed;
+        var useRange = new CheckBox { Content = "Allow a range of risk levels" }.Id("RiskRange");
+        useRange.Checked += (_, _) => Change(() => Range(true));
+        useRange.Unchecked += (_, _) => Change(() => Range(false));
+
+        void Range(bool on)
+        {
+            _form.RiskIsRange = on;
+            single.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+            range.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        useRange.IsChecked = _form.RiskIsRange;
+        var hint = Ui.Muted(_form.GoalHint);
+        var goal = Choice(
+            "Financial goal", "Goal", ProfileForm.GoalOptions.Select(g => g.Label).ToArray(),
+            ProfileForm.GoalOptions.First(g => g.Value == _form.GoalType).Label,
+            label =>
+            {
+                _form.GoalType = ProfileForm.GoalOptions.First(g => g.Label == label).Value;
+                hint.Text = _form.GoalHint;
+            });
+
+        var todays = new CheckBox { Content = "My target is in today's rupees", IsChecked = _form.TargetInTodaysMoney }.Id("TodaysMoney");
+        todays.Checked += (_, _) => Change(() => _form.TargetInTodaysMoney = true);
+        todays.Unchecked += (_, _) => Change(() => _form.TargetInTodaysMoney = false);
+
+        var afterTax = new CheckBox { Content = "Also show results after tax and costs", IsChecked = _form.ShowAfterTax }.Id("AfterTax");
+        var assumed = Ui.Column(
+            8,
+            Ui.Row(
+                12,
+                Choice("Your income tax slab (%)", "TaxSlab", ProfileForm.SlabOptions, _form.Slab, v => _form.Slab = v),
+                Choice("Surcharge on your tax (%)", "Surcharge", ProfileForm.SurchargeOptions, _form.Surcharge, v => _form.Surcharge = v)),
+            Ui.Row(
+                12,
+                Input("Exit load on equity funds sold within a year (%)", "ExitLoad", _form.ExitLoad, v => _form.ExitLoad = v),
+                Input("Trading cost of each share or ETF trade (%)", "TradingCost", _form.TradingCost, v => _form.TradingCost = v)),
+            Ui.Muted("The exit load and trading cost are assumptions: no free source lists them. Change them to match what you pay. Every tax rate and its source is listed with the results."));
+        afterTax.Checked += (_, _) => Change(() => Taxed(true));
+        afterTax.Unchecked += (_, _) => Change(() => Taxed(false));
+
+        void Taxed(bool on)
+        {
+            _form.ShowAfterTax = on;
+            assumed.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        Taxed(_form.ShowAfterTax);
+
+        var data = Ui.Muted("").Id("DataStatus");
+        Content = Ui.Page(Ui.Column(
+            16,
+            Ui.Heading("Your goal and limits", 28),
+            Ui.Muted("These set which instruments are screened and how the illustrative portfolio is built."),
+            Ui.Muted("Investment types"),
+            instruments,
+            single,
+            useRange,
+            range,
+            Ui.Row(
+                12,
+                Choice("Target return (CAGR %)", "TargetReturn", ProfileForm.ReturnOptions, _form.TargetReturn, v => _form.TargetReturn = v),
+                Input("Time horizon (years)", "Horizon", _form.Horizon, v => _form.Horizon = v)),
+            goal,
+            hint,
+            Ui.Row(
+                12,
+                Input("Capital to deploy (₹, optional)", "Capital", _form.Capital, v => _form.Capital = v),
+                Input("Target amount (₹, optional)", "TargetAmount", _form.TargetAmount, v => _form.TargetAmount = v)),
+            Ui.Muted("Target amount: the sum you need by the end of the horizon. Used to estimate your chance of getting there, and the monthly amount that reached it in the simulations."),
+            todays,
+            _inflation = Input("Inflation a year (%)", "Inflation", _form.Inflation, v => _form.Inflation = v),
+            _inflationHint,
+            _targetNote,
+            _inflationBasis,
+            RatesPanel(),
+            Ui.Row(
+                12,
+                Input("Monthly investment (₹, optional)", "MonthlySip", _form.MonthlySip, v => _form.MonthlySip = v),
+                Input("Yearly step-up (%, optional)", "StepUp", _form.StepUp, v => _form.StepUp = v)),
+            Ui.Muted("A monthly investment (SIP) is made at the start of each month; the step-up raises it once a year."),
+            afterTax,
+            assumed,
+            _errors,
+            _submit,
+            Ui.Muted("A run screens the market, backtests the picks and compiles the report, which takes a few minutes."),
+            data));
+        if (filled is not null)
+        {
+            Change(() => { });
+        }
+
+        Loaded += (_, _) =>
+        {
+            ShowData(data);
+            LoadRates();
+        };
+    }
+
+    private async void ShowData(TextBlock data)
+    {
+        // The engine may still be starting; this line is only for information.
+        for (var attempt = 0; attempt < 600 && IsLoaded; attempt++)
+        {
+            try
+            {
+                var info = await _shell.Api.Ingestion();
+                if (info.Run is not { Status: "running" } run)
+                {
+                    data.Text = info.Schemes > 0
+                        ? ""
+                        : "Mutual fund prices have not been downloaded yet; a run started now will not include funds.";
+                    return;
+                }
+
+                data.Text = $"Downloading mutual fund prices: {run.Succeeded + run.Failed} of {run.Total}. A run started now may miss some funds.";
+            }
+            catch (ApiException)
+            {
+            }
+
+            await Task.Delay(2000);
+        }
+    }
+
+    private void Change(Action change)
+    {
+        change();
+        var errors = _form.Errors();
+        _errors.Text = string.Join("\n", errors);
+        _inflationHint.Text = _form.InflationHint;
+        _targetNote.Text = _form.TargetNote;
+        _submit.IsEnabled = errors.Count == 0;
+        if (IsLoaded && _form.RateYears != _ratesFor)
+        {
+            LoadRates();
+        }
+    }
+
+    private Expander RatesPanel()
+    {
+        var boxes = ProfileForm.RateKinds
+            .Select(k => (k.Kind, Box: new TextBox { Header = k.Label, MinWidth = 180 }.Id($"Rate_{k.Kind}")))
+            .ToList();
+        var use = new Button { Content = "Use these values" }.Id("UseRates");
+        use.Click += async (_, _) =>
+        {
+            var (changes, error) = ProfileForm.RateChanges(boxes.Select(b => (b.Kind, b.Box.Text)).ToList());
+            _ratesError.Text = error;
+            if (changes.Count > 0 && await SendRates(changes))
+            {
+                boxes.ForEach(b => b.Box.Text = "");
+            }
+        };
+        var back = new Button { Content = "Use the figures that came with the app" }.Id("ShippedRates");
+        back.Click += async (_, _) =>
+            await SendRates(ProfileForm.RateKinds.Select(k => new RateChange(k.Kind, null)).ToList());
+        return new Expander
+        {
+            Header = "Today's interest and inflation rates",
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Content = Ui.Column(
+                8,
+                _rates,
+                Ui.Muted(ProfileForm.RatesNote),
+                Ui.Row(12, [.. boxes.Select(b => (FrameworkElement)b.Box)]),
+                Ui.Row(12, use, back),
+                _ratesError),
+        }.Id("Rates");
+    }
+
+    private async Task<bool> SendRates(IReadOnlyList<RateChange> changes)
+    {
+        try
+        {
+            await _shell.Api.ChangeRates(changes);
+        }
+        catch (ApiException error)
+        {
+            _ratesError.Text = error.Message;
+            return false;
+        }
+
+        _ratesError.Text = "";
+        LoadRates();
+        return true;
+    }
+
+    private async void LoadRates()
+    {
+        var years = _ratesFor = _form.RateYears;
+        // The engine may still be starting.
+        for (var attempt = 0; attempt < 600 && years == _ratesFor; attempt++)
+        {
+            try
+            {
+                var rates = await _shell.Api.Rates(years);
+                if (years != _ratesFor)
+                {
+                    return;
+                }
+
+                _rates.Text = ProfileForm.RateLines(rates);
+                _inflationBasis.Text = ProfileForm.InflationBasis(rates);
+                if (_form.Suggest(rates))
+                {
+                    _inflation.Text = _form.Inflation;
+                }
+
+                return;
+            }
+            catch (ApiException)
+            {
+            }
+
+            await Task.Delay(2000);
+        }
+    }
+
+    private ComboBox Choice(string header, string id, IReadOnlyList<string> options, string selected, Action<string> set)
+    {
+        var box = new ComboBox { Header = header, MinWidth = 260 }.Id(id);
+        foreach (var option in options)
+        {
+            box.Items.Add(option);
+        }
+
+        box.SelectedItem = selected;
+        box.SelectionChanged += (_, _) => Change(() => set((string)box.SelectedItem));
+        return box;
+    }
+
+    private TextBox Input(string header, string id, string value, Action<string> set)
+    {
+        var box = new TextBox { Header = header, Text = value, Width = 260, HorizontalAlignment = HorizontalAlignment.Left }.Id(id);
+        box.TextChanged += (_, _) => Change(() => set(box.Text));
+        _typed.Add(() => set(box.Text));
+        return box;
+    }
+
+    private void Submit()
+    {
+        // TextChanged is raised late, so the last thing typed may not have arrived yet.
+        Change(() => _typed.ForEach(read => read()));
+        if (_form.Errors().Count > 0)
+        {
+            return;
+        }
+
+        _submit.IsEnabled = false;
+        _shell.Do(async () =>
+        {
+            try
+            {
+                var id = await _shell.Api.CreateSession(_form.Request());
+                await _shell.Api.Run(id);
+                _shell.Go(new RunPage(_shell, id));
+            }
+            finally
+            {
+                _submit.IsEnabled = true;
+            }
+        });
+    }
+}

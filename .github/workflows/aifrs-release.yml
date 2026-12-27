@@ -1,0 +1,32 @@
+name: AIFRS release
+
+# Pushing a tag such as aifrs-v0.1.0 publishes the setup.exe already tested for that commit of develop.
+# AIFRS_Windows/scripts/release.py refuses unless every check on the commit succeeded.
+on:
+  push:
+    tags: ["aifrs-v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aifrs-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: publish AIFRS release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+      checks: read
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 scripts/release.py
+        working-directory: AIFRS_Windows
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
