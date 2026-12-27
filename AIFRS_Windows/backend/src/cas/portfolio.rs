@@ -9,6 +9,11 @@ pub struct Portfolio {
     /// Last day the newest statement covers.
     pub as_of: Option<Date>,
     pub holdings: Vec<Holding>,
+    /// The same for depository and for registrar statements alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub demat_as_of: Option<Date>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folio_as_of: Option<Date>,
 }
 
 /// The same transaction printed by two statements.
@@ -64,6 +69,14 @@ pub fn merge(old: Portfolio, new: Statement) -> Portfolio {
     let mut kept: Vec<Holding> = old.holdings;
     let mut holdings = Vec::new();
     let demat = new.source.is_demat();
+    // Older than what this kind of statement has already said: it cannot bring
+    // back what has since been sold.
+    let same_kind = if demat {
+        old.demat_as_of
+    } else {
+        old.folio_as_of
+    };
+    let superseded = matches!((new.as_of, same_kind), (Some(n), Some(o)) if n < o);
     for mut h in new.holdings {
         let units = h.units;
         if demat {
@@ -103,18 +116,22 @@ pub fn merge(old: Portfolio, new: Statement) -> Portfolio {
                 h.opening_units = opening(&h);
             }
             compare(&mut h);
+        } else if superseded {
+            continue;
         }
         holdings.push(h);
     }
     // What the new statement of the same kind no longer lists has been sold.
     holdings.extend(
         kept.into_iter()
-            .filter(|h| older || h.source.is_demat() != demat),
+            .filter(|h| superseded || h.source.is_demat() != demat),
     );
     holdings.sort_by(|a, b| a.name.cmp(&b.name).then(a.isin.cmp(&b.isin)));
     Portfolio {
         as_of: new.as_of.max(old.as_of),
         holdings,
+        demat_as_of: old.demat_as_of.max(new.as_of.filter(|_| demat)),
+        folio_as_of: old.folio_as_of.max(new.as_of.filter(|_| !demat)),
     }
 }
 

@@ -909,3 +909,37 @@ fn a_gain_already_made_is_taxed() {
     // 40,000 that cost 40,000, or cost next to nothing.
     assert!(run(Some(1.0)) < run(Some(40_000.0)));
 }
+
+#[test]
+fn an_older_statement_does_not_bring_back_what_was_sold() {
+    use jiff::civil::date;
+    let folio = |as_of, isins: &[&str]| {
+        let mut s = open(&invented::detailed("31-Dec-2025"));
+        s.as_of = Some(as_of);
+        s.holdings.retain(|h| isins.contains(&h.isin.as_str()));
+        s
+    };
+    let isins = |p: &Portfolio| {
+        let mut all: Vec<String> = p.holdings.iter().map(|h| h.isin.clone()).collect();
+        all.sort();
+        all
+    };
+    let now = portfolio::merge(
+        Portfolio::default(),
+        folio(date(2025, 12, 31), &[EQUITY_ISIN]),
+    );
+    let after = portfolio::merge(now, folio(date(2025, 6, 30), &[EQUITY_ISIN, DEBT_ISIN]));
+    assert_eq!(isins(&after), [EQUITY_ISIN]);
+
+    // The first depository statement is taken even though it is older.
+    let mut demat = open(&invented::cdsl());
+    demat.as_of = Some(date(2025, 3, 31));
+    let with_shares = portfolio::merge(after, demat.clone());
+    assert_eq!(isins(&with_shares), [SHARE_ISIN, EQUITY_ISIN]);
+
+    // A later one without the share, still older than the folios, drops it.
+    demat.as_of = Some(date(2025, 9, 30));
+    demat.holdings.clear();
+    let sold = portfolio::merge(with_shares, demat);
+    assert_eq!(isins(&sold), [EQUITY_ISIN]);
+}
