@@ -3,6 +3,7 @@
 use super::read::{Holding, Kind, Statement, Transaction, UNNAMED};
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Portfolio {
@@ -53,8 +54,8 @@ fn compare(h: &mut Holding) {
         && (demat - folio).abs() > 0.01
     {
         h.checks.push(format!(
-            "{DIFFER}{demat} units and a registrar statement {folio}; {} are counted. If you hold \
-             both, correct the units to the total.",
+            "{DIFFER}{demat} units and a registrar statement {folio}; {} are counted. Check how \
+             many you hold in all, because the depository statement may already include the folios.",
             h.units
         ));
     }
@@ -89,20 +90,12 @@ pub fn merge(old: Portfolio, new: Statement) -> Portfolio {
             let (seen_demat, seen_folio) = (before.demat_units, before.folio_units);
             let name = before.name.clone();
             let history = union(before.transactions.clone(), &h.transactions);
-            if older {
+            // What the other kind of statement says about this fund is newer:
+            // it stands, and only this kind's own figure is noted.
+            let other = if demat { seen_folio } else { seen_demat };
+            if superseded || (older && other.is_some()) {
                 h = before;
-                // An older statement still says something about its own kind.
-                if demat {
-                    h.demat_units = h.demat_units.or(Some(units));
-                } else {
-                    h.folio_units = h.folio_units.or(Some(units));
-                }
             } else {
-                h.demat_units = h.demat_units.or(seen_demat);
-                h.folio_units = h.folio_units.or(seen_folio);
-                if h.name.starts_with(UNNAMED) {
-                    h.name = name;
-                }
                 h.typed_cost = h.typed_cost.or(before.typed_cost);
                 h.cost = h
                     .cost
@@ -110,6 +103,21 @@ pub fn merge(old: Portfolio, new: Statement) -> Portfolio {
                 if h.source.is_demat() && !before.source.is_demat() {
                     h.source = before.source;
                 }
+                if h.name.starts_with(UNNAMED) {
+                    h.name = name;
+                }
+            }
+            let mine = |kept: Option<f64>| {
+                if superseded {
+                    kept.or(Some(units))
+                } else {
+                    Some(units)
+                }
+            };
+            if demat {
+                (h.demat_units, h.folio_units) = (mine(seen_demat), seen_folio);
+            } else {
+                (h.demat_units, h.folio_units) = (seen_demat, mine(seen_folio));
             }
             h.transactions = history;
             if !h.transactions.is_empty() {
@@ -121,11 +129,28 @@ pub fn merge(old: Portfolio, new: Statement) -> Portfolio {
         }
         holdings.push(h);
     }
-    // What the new statement of the same kind no longer lists has been sold.
-    holdings.extend(
-        kept.into_iter()
-            .filter(|h| superseded || h.source.is_demat() != demat),
-    );
+    // What a newer statement of a kind no longer lists has gone from that kind.
+    holdings.extend(kept.into_iter().filter_map(|mut h| {
+        let (mine, other) = if demat {
+            (h.demat_units, h.folio_units)
+        } else {
+            (h.folio_units, h.demat_units)
+        };
+        if superseded || mine.is_none() {
+            return Some(h);
+        }
+        // The other kind still shows some.
+        h.units = other?;
+        h.value = h.price.map(|price| price * h.units);
+        h.cost = None;
+        if demat {
+            h.demat_units = None;
+        } else {
+            h.folio_units = None;
+        }
+        compare(&mut h);
+        Some(h)
+    }));
     holdings.sort_by(|a, b| a.name.cmp(&b.name).then(a.isin.cmp(&b.isin)));
     Portfolio {
         as_of: new.as_of.max(old.as_of),
@@ -199,17 +224,68 @@ pub fn xirr(flows: &[(Date, f64)]) -> Option<f64> {
     Some(f64::midpoint(low, high))
 }
 
+/// What the units still held cost, the oldest sold first, or `None` when a
+/// purchase does not say what was paid.
+fn cost_of_what_is_left(h: &Holding) -> Option<f64> {
+    // (units, what they cost)
+    let mut lots: VecDeque<(f64, f64)> = VecDeque::new();
+    let mut bought_last = false;
+    for t in &h.transactions {
+        let Some(units) = t.units else {
+            // Stamp duty belongs to the purchase it follows.
+            if t.kind == Kind::Charge
+                && bought_last
+                && let (Some(lot), Some(amount)) = (lots.back_mut(), t.amount)
+            {
+                lot.1 += amount.abs();
+            }
+            continue;
+        };
+        bought_last = units > 0.0;
+        if units > 0.0 {
+            let paid = if t.kind == Kind::Bonus {
+                0.0
+            } else {
+                t.amount?.abs()
+            };
+            lots.push_back((units, paid));
+            continue;
+        }
+        // A reversal takes back the latest purchase; a sale the oldest.
+        let reversed = t.kind == Kind::Reversal;
+        let mut left = -units;
+        while left > 1e-9 {
+            let lot = if reversed {
+                lots.pop_back()
+            } else {
+                lots.pop_front()
+            };
+            let Some((held, paid)) = lot else { break };
+            let taken = left.min(held);
+            left -= taken;
+            if held - taken > 1e-9 {
+                let rest = (held - taken, paid * (held - taken) / held);
+                if reversed {
+                    lots.push_back(rest);
+                } else {
+                    lots.push_front(rest);
+                }
+            }
+        }
+    }
+    Some(lots.iter().map(|l| l.1).sum())
+}
+
 /// Gains on a holding worth `value` on `today`.
 pub fn gain(h: &Holding, value: f64, today: Date) -> Gain {
     let typed = h.typed_cost;
     let complete = !h.transactions.is_empty() && h.opening_units == 0.0 && h.checks.is_empty();
-    let paid: f64 = -flows(h).iter().map(|f| f.1).sum::<f64>();
     let (cost, cost_from) = if let Some(c) = typed {
         (Some(c), Some(CostFrom::Typed))
     } else if let Some(c) = h.cost {
         (Some(c), Some(CostFrom::Statement))
-    } else if complete {
-        (Some(paid), Some(CostFrom::Transactions))
+    } else if complete && let Some(c) = cost_of_what_is_left(h) {
+        (Some(c), Some(CostFrom::Transactions))
     } else {
         (None, None)
     };

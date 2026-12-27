@@ -266,6 +266,8 @@ pub enum Security {
     Share,
     /// A company's bond, debenture, preference share or other paper.
     CompanyDebt,
+    /// A unit of a listed property (REIT) or infrastructure (InvIT) trust.
+    Trust,
     Government,
 }
 
@@ -275,6 +277,7 @@ pub enum Security {
 pub fn security(isin: &str) -> Security {
     match isin.as_bytes() {
         [b'I', b'N', b'F', ..] => Security::Fund,
+        [b'I', b'N', b'E', _, _, _, _, b'2', b'3' | b'5', ..] => Security::Trust,
         [b'I', b'N', b'E', _, _, _, _, a, b, ..]
             if a.is_ascii_digit() && b.is_ascii_digit() && [*a, *b] != *b"01" =>
         {
@@ -624,9 +627,13 @@ fn demat(lines: &[Line], out: &mut Statement) {
         }
         let mut h = holding(isin.as_str(), scheme_name(&name), out.source);
         (h.units, h.price, h.value, h.cost) = (units, Some(price), Some(value), cost);
-        if security(&h.isin) == Security::CompanyDebt {
-            h.checks
-                .push("This is not an ordinary share, so it is counted as debt.".into());
+        let note = match security(&h.isin) {
+            Security::CompanyDebt => "This is not an ordinary share, so it is counted as debt.",
+            Security::Trust => "This is a unit of a REIT or InvIT, counted with equity.",
+            _ => "",
+        };
+        if !note.is_empty() {
+            h.checks.push(note.into());
         }
         h.price_date = out.as_of;
         add(&mut out.holdings, h);

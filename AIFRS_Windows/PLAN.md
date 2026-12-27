@@ -275,7 +275,8 @@ process with a 90-second limit and, on Windows, a 1 GiB memory limit; files over
 million characters are refused. Rows of demat statements are read by arithmetic (quantity x price = value),
 and rows that do not add up, or that add up in two different ways, are listed for you instead of guessed.
 Company bonds, debentures and preference shares (by the security type in the ISIN) and government securities
-are counted as debt, sovereign gold bonds as gold.
+are counted as debt, REIT and InvIT units with equity, sovereign gold bonds as gold. Where no cost is printed,
+cost is that of the units left, first in, first out.
 
 **Limits.** A summary or demat statement has no purchase history, so it gives no yearly return of your own.
 Splits and mergers are not reconstructed: a holding whose transactions do not add up to its units is flagged.

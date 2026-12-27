@@ -132,7 +132,7 @@ fn current<'a>(inputs: &Inputs<'a>) -> Vec<Current<'a>> {
         .map(|h| {
             let priced = inputs.prices.get(&h.isin);
             let security = security(&h.isin);
-            let share = security == Security::Share;
+            let share = matches!(security, Security::Share | Security::Trust);
             let ticker = priced.and_then(|p| p.ticker.as_deref()).unwrap_or(&h.isin);
             let category = priced.and_then(|p| p.category.as_deref());
             let kind = if share { STOCKS } else { FUNDS };
@@ -141,6 +141,7 @@ fn current<'a>(inputs: &Inputs<'a>) -> Vec<Current<'a>> {
                 // The made-up name says which government securities are gold.
                 Security::Government if h.name.to_ascii_lowercase().contains("gold") => goals::GOLD,
                 Security::Government => goals::DEBT,
+                Security::Trust => goals::EQUITY,
                 Security::Fund | Security::Share => {
                     // The listed name says what a fund is; a holding may have none.
                     let listed = priced.and_then(|p| p.public_name.as_deref());

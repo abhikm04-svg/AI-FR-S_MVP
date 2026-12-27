@@ -241,13 +241,13 @@ fn gains_need_a_history_for_a_yearly_return() {
     // Under a year: the gain, and why there is no yearly figure.
     let short = portfolio::gain(fund, 40_000.0, jiff::civil::date(2024, 6, 1));
     assert!(short.why_no_yearly_return.unwrap().contains("under a year"));
-    // Without the printed cost it is what went in less what came out.
+    // Without the printed cost it is what the units left cost, oldest sold first.
     let mut bare = fund.clone();
     bare.cost = None;
     let gain = portfolio::gain(&bare, 40_000.0, today);
     assert_eq!(
         (gain.cost, gain.cost_from),
-        (Some(25_001.0), Some(CostFrom::Transactions))
+        (Some(26_000.75), Some(CostFrom::Transactions))
     );
     let none = portfolio::gain(held(&open(&invented::cdsl()), SHARE_ISIN), 20_000.0, today);
     assert_eq!(
@@ -942,4 +942,126 @@ fn an_older_statement_does_not_bring_back_what_was_sold() {
     demat.holdings.clear();
     let sold = portfolio::merge(with_shares, demat);
     assert_eq!(isins(&sold), [EQUITY_ISIN]);
+}
+
+#[test]
+fn each_kind_of_statement_is_compared_with_its_own_kind() {
+    use jiff::civil::date;
+    let folio = |as_of, units: &[(&str, f64)]| {
+        let mut s = open(&invented::detailed("31-Dec-2025"));
+        s.as_of = Some(as_of);
+        s.holdings.retain_mut(|h| {
+            let found = units.iter().find(|u| u.0 == h.isin);
+            if let Some(u) = found {
+                h.units = u.1;
+            }
+            found.is_some()
+        });
+        s
+    };
+    let demat = |as_of| {
+        let mut s = open(&invented::cdsl());
+        s.as_of = Some(as_of);
+        s
+    };
+    let units =
+        |p: &Portfolio, isin: &str| p.holdings.iter().find(|h| h.isin == isin).map(|h| h.units);
+    let first = folio(
+        date(2025, 10, 31),
+        &[(EQUITY_ISIN, 100.0), (DEBT_ISIN, 50.0)],
+    );
+    let both = portfolio::merge(
+        portfolio::merge(Portfolio::default(), first),
+        demat(date(2025, 12, 31)),
+    );
+    // Newer than the last fund statement, though older than the depository one.
+    let after = portfolio::merge(both, folio(date(2025, 11, 30), &[(EQUITY_ISIN, 120.0)]));
+    assert_eq!(units(&after, EQUITY_ISIN), Some(120.0));
+    assert_eq!(units(&after, DEBT_ISIN), None);
+    assert_eq!(units(&after, SHARE_ISIN), Some(40.0));
+
+    // A fund in both kinds stays while either still shows it.
+    let mut listed = demat(date(2025, 12, 31));
+    let mut fund = open(&invented::detailed("31-Dec-2025")).holdings[0].clone();
+    fund.isin = EQUITY_ISIN.into();
+    fund.units = 30.0;
+    fund.transactions.clear();
+    listed.holdings.push(fund);
+    let both = portfolio::merge(after, listed);
+    let gone = portfolio::merge(both.clone(), folio(date(2026, 1, 31), &[]));
+    assert_eq!(units(&gone, EQUITY_ISIN), Some(30.0));
+    let sold = portfolio::merge(gone, demat(date(2026, 2, 28)));
+    assert_eq!(units(&sold, EQUITY_ISIN), None);
+}
+
+#[test]
+fn the_cost_left_after_a_part_sale_is_that_of_the_units_left() {
+    use jiff::civil::date;
+    use read::Transaction;
+    let t = |day, kind, amount: Option<f64>, units: Option<f64>| Transaction {
+        date: day,
+        kind,
+        amount,
+        units,
+        price: None,
+    };
+    let mut h = open(&invented::detailed("31-Dec-2025")).holdings[0].clone();
+    (h.cost, h.typed_cost, h.opening_units, h.units) = (None, None, 0.0, 50.0);
+    h.checks.clear();
+    h.transactions = vec![
+        t(
+            date(2023, 1, 2),
+            Kind::Purchase,
+            Some(10_000.0),
+            Some(100.0),
+        ),
+        t(
+            date(2024, 1, 2),
+            Kind::Redemption,
+            Some(-10_000.0),
+            Some(-50.0),
+        ),
+    ];
+    let cost = |h: &Holding| portfolio::gain(h, 10_000.0, date(2025, 12, 31)).cost;
+    assert_eq!(cost(&h), Some(5_000.0));
+    // Stamp duty joins its purchase; a reversed purchase leaves nothing behind;
+    // bonus units cost nothing.
+    h.transactions.extend([
+        t(date(2024, 2, 1), Kind::Purchase, Some(1_000.0), Some(5.0)),
+        t(date(2024, 2, 1), Kind::Charge, Some(1.0), None),
+        t(date(2024, 3, 1), Kind::Bonus, None, Some(5.0)),
+        t(date(2024, 4, 1), Kind::Purchase, Some(900.0), Some(4.0)),
+        t(date(2024, 4, 2), Kind::Reversal, Some(-900.0), Some(-4.0)),
+    ]);
+    assert_eq!(cost(&h), Some(6_001.0));
+    h.transactions
+        .push(t(date(2024, 5, 1), Kind::Purchase, None, Some(1.0)));
+    assert_eq!(cost(&h), None);
+}
+
+#[test]
+fn listed_trusts_count_with_equity() {
+    assert_eq!(read::security("INE041025011"), read::Security::Trust);
+    assert_eq!(read::security("INE219X23014"), read::Security::Trust);
+    let mut pages = invented::cdsl();
+    pages.last_mut().unwrap().push(row(&[
+        (30, "INE041025011"),
+        (130, "INVENTED REIT"),
+        (450, "10.000"),
+        (550, "300.0000"),
+        (650, "3000.00"),
+    ]));
+    let s = open(&pages);
+    assert!(held(&s, "INE041025011").checks[0].contains("REIT or InvIT"));
+    let case = Case {
+        portfolio: portfolio::merge(Portfolio::default(), s),
+        ..case()
+    };
+    let r = report::report(&inputs(&case));
+    let trust = r
+        .holdings
+        .iter()
+        .find(|h| h.isin == "INE041025011")
+        .unwrap();
+    assert_eq!(trust.asset_class, "equity");
 }
