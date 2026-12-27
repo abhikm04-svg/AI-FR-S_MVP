@@ -71,7 +71,7 @@ internal sealed partial class FundFilesPage : UserControl
     /// <summary>A box for the file's place; what the file holds is shown before it is used.</summary>
     internal static StackPanel Chooser(IShell shell, string? session, Action opened)
     {
-        var path = new TextBox { Header = "Portfolio file (.xlsx)", Width = 460 }.Id("HoldingsPath");
+        var path = new TextBox { Header = "Portfolio file (.xlsx)", Width = 460, HorizontalAlignment = HorizontalAlignment.Left }.Id("HoldingsPath");
         var found = Ui.Column(6);
         string Typed() => path.Text.Trim().Trim('"');
         // WinUI raises TextChanged late, so it can arrive after the file has been opened:

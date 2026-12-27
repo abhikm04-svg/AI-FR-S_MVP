@@ -12,8 +12,17 @@ public static class Format
     // Indian grouping (9,00,000), set here so it does not depend on the PC's language.
     private static readonly NumberFormatInfo Rupees = new() { NumberGroupSizes = [3, 2], NumberGroupSeparator = "," };
 
-    public static string Num(double? value, int digits = 2) =>
-        value is { } v && double.IsFinite(v) ? v.ToString("F" + digits, Plain) : Missing;
+    public static string Num(double? value, int digits = 2)
+    {
+        if (value is not { } v || !double.IsFinite(v))
+        {
+            return Missing;
+        }
+
+        var text = v.ToString("F" + digits, Plain);
+        // What rounds to nothing is nothing, not "-0.0".
+        return text.AsSpan().IndexOfAnyInRange('1', '9') < 0 ? text.TrimStart('-') : text;
+    }
 
     public static string Pct(double? value, int digits = 1) =>
         value is { } v && double.IsFinite(v) ? Num(v, digits) + "%" : Missing;

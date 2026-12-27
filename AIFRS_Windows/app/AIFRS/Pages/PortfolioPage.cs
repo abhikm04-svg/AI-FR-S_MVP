@@ -121,7 +121,7 @@ internal sealed partial class PortfolioPage : UserControl
     private StackPanel Import(bool another)
     {
         var path = Box("Statement file (PDF)", "StatementPath", width: 460);
-        var password = new PasswordBox { Header = "Its password", Width = 220 }.Id("StatementPassword");
+        var password = new PasswordBox { Header = "Its password", Width = 220, HorizontalAlignment = HorizontalAlignment.Left }.Id("StatementPassword");
         var browse = Ui.Button("Choose a file…", "ChooseStatement", () => _shell.Do(async () =>
         {
             var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.Downloads };

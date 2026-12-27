@@ -186,6 +186,37 @@ public sealed class ProfileForm
         }
     }
 
+    /// <summary>Says when the target is no more than the money that would be put in, or "".</summary>
+    public string TargetNote
+    {
+        get
+        {
+            if (Number(TargetAmount) is not > 0 || Number(Horizon) is not (>= 0.5 and <= 50))
+            {
+                return "";
+            }
+
+            var years = Math.Min(Number(Horizon)!.Value, LongestSimulated);
+            var target = Number(TargetAmount)!.Value;
+            if (TargetInTodaysMoney)
+            {
+                target *= Math.Pow(1 + ((Number(Inflation) ?? 0) / 100), years);
+            }
+
+            var paid = Number(Capital) ?? 0;
+            var monthly = Number(MonthlySip) ?? 0;
+            var step = 1 + ((Number(StepUp) ?? 0) / 100);
+            for (var month = 0; month < Math.Round(years * 12); month++)
+            {
+                paid += monthly * Math.Pow(step, month / 12);
+            }
+
+            return target <= paid
+                ? $"Your target, {Format.Inr(target)}, is no more than the {Format.Inr(paid)} you would put in, so reaching it needs no growth. Check the amounts."
+                : "";
+        }
+    }
+
     /// <summary>What is wrong, in order of the fields; empty when the form can be sent.</summary>
     public IReadOnlyList<string> Errors()
     {

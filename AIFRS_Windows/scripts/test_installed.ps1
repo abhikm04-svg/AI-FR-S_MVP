@@ -11,7 +11,11 @@ $setup = Start-Process (Join-Path $root 'dist\setup.exe') -Wait -PassThru -Argum
 if ($setup.ExitCode -ne 0) { throw "setup.exe exited with $($setup.ExitCode)" }
 if (-not (Test-Path (Join-Path $installed 'AIFRS.exe'))) { throw 'AIFRS.exe was not installed' }
 
+# The runner's screen starts at 1024 by 768; the layout tests need a usual laptop's.
+Set-DisplayResolution -Width 1920 -Height 1080 -Force
+
 $env:AIFRS_APP = Join-Path $installed 'AIFRS.exe'
+$env:AIFRS_SETUP = Join-Path $root 'dist\setup.exe'
 $env:AIFRS_SCREENSHOTS = $results
 $env:AIFRS_FAKES_EXE = Join-Path $root 'backend\target\release\examples\fakes.exe'
 try {
@@ -25,6 +29,13 @@ finally {
         Where-Object { $_.ProviderName -match '\.NET Runtime|Application Error' } |
         Format-List TimeCreated, ProviderName, Message | Out-File (Join-Path $results 'events.txt')
     Get-Content (Join-Path $results 'events.txt') | Select-Object -First 80
+    # Pictures of the screens, readable from the job's log.
+    foreach ($shot in Get-ChildItem (Join-Path $results 'shots') -Filter *.jpg -ErrorAction SilentlyContinue) {
+        $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes($shot.FullName))
+        for ($i = 0; $i -lt $text.Length; $i += 4000) {
+            Write-Host "SHOT|$($shot.BaseName)|$($text.Substring($i, [Math]::Min(4000, $text.Length - $i)))"
+        }
+    }
 }
 
 # Installing over the top keeps the app working.

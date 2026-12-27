@@ -27,7 +27,7 @@ internal sealed partial class PlanPage : UserControl
         var column = Ui.Column(10, Ui.Heading(plan.Name, 28), summary);
 
         static TextBox Box(string header, string id, string text) =>
-            new TextBox { Header = header, Text = text, Width = 200 }.Id(id);
+            new TextBox { Header = header, Text = text, Width = 200, HorizontalAlignment = HorizontalAlignment.Left }.Id(id);
         var today = DateOnly.FromDateTime(DateTime.Now).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         var date = Box("Date (year-month-day)", "EntryDate", today);
         var value = Box("Worth on that date (₹)", "EntryValue", "");

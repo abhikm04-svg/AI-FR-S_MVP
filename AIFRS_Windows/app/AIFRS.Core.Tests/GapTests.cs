@@ -93,6 +93,48 @@ public sealed class GapTests
     }
 
     [Fact]
+    public void A_target_within_the_money_put_in_is_pointed_out()
+    {
+        var form = new ProfileForm { TargetAmount = "300000", Capital = "100000", MonthlySip = "30000", Horizon = "10" };
+        Assert.StartsWith("Your target, ₹3,00,000, is no more than the ₹37,00,000", form.TargetNote, StringComparison.Ordinal);
+        (form.MonthlySip, form.StepUp) = ("1000", "10");
+        // 1,00,000 now and 1,000 a month, a tenth more each year, is 2,91,245.
+        Assert.Equal("", form.TargetNote);
+        (form.TargetInTodaysMoney, form.Inflation, form.Capital) = (true, "4", "400000");
+        Assert.StartsWith("Your target, ₹4,44,073", form.TargetNote, StringComparison.Ordinal);
+        form.TargetAmount = "";
+        Assert.Equal("", form.TargetNote);
+
+        var blocks = new List<Block>();
+        Results.Outcome(blocks, new GoalOutcome { TargetInr = 300000, InvestedInr = 3700000 });
+        Assert.Contains(blocks, b => b is Warning w && w.Text.Contains("needs no growth", StringComparison.Ordinal));
+        blocks.Clear();
+        Results.Outcome(blocks, new GoalOutcome { TargetInr = 5000000, InvestedInr = 3700000 });
+        Assert.DoesNotContain(blocks, b => b is Warning);
+        // With no monthly amount, the starting amount is all that is put in.
+        Results.Outcome(blocks, new GoalOutcome { TargetInr = 300000, StartValueInr = 1000000 });
+        Assert.Contains(blocks, b => b is Warning);
+        // Nothing past the longest simulation is counted: 7,000 a month for 40 years is 33,60,000.
+        var far = new ProfileForm { TargetAmount = "4000000", MonthlySip = "7000", Horizon = "50" };
+        Assert.Equal("", far.TargetNote);
+    }
+
+    [Fact]
+    public void Small_things_read_properly()
+    {
+        Assert.Equal(("0.0%", "0", "-0.1%"), (Format.Pct(-0.0001), Format.Num(-0.4, 0), Format.Pct(-0.06)));
+        // Halves still round away from nothing.
+        Assert.Equal(("0.1%", "0.01", "-0.1%"), (Format.Pct(0.05), Format.Num(0.005), Format.Pct(-0.05)));
+        Assert.True(Markdown.Numbered("12. twelfth"));
+        Assert.False(Markdown.Numbered("2026 was a year"));
+        Assert.False(Markdown.Numbered(""));
+        Assert.Equal(LineKind.Paragraph, Markdown.Parse("- 1. first")[0].Kind);
+        Assert.Equal(LineKind.Bullet, Markdown.Parse("- first")[0].Kind);
+        var scatter = Charts.Scatter([new() { Name = "A", VolatilityPct = 10, Return1yPct = 5 }], 100, 100);
+        Assert.Equal("0%", scatter.X[0].Label);
+    }
+
+    [Fact]
     public void A_chart_can_be_read_at_any_point()
     {
         (string, IReadOnlyList<PricePoint>)[] series =
@@ -101,9 +143,25 @@ public sealed class GapTests
             ("Benchmark", [new("2026-01-11", 105)]),
         ];
 
-        Assert.Equal("2026-01-01 · Portfolio: 100.00", Charts.ReadOut(series, -5, 100));
-        Assert.Equal("2026-01-11 · Portfolio: 112.00 · Benchmark: 105.00", Charts.ReadOut(series, 80, 100));
-        Assert.Equal("", Charts.ReadOut([], 1, 100));
+        Assert.Equal(["2026-01-01", "2026-01-11"], Charts.Days(series));
+        Assert.Equal(0, Charts.NearestDay(series, -5, 100));
+        Assert.Equal(1, Charts.NearestDay(series, 80, 100));
+        var first = Charts.Read(series, 0, 100, 50);
+        Assert.Equal((0, "2026-01-01\nPortfolio: 100.00"), (first.X, first.Text));
+        var last = Charts.Read(series, 1, 100, 50);
+        Assert.Equal((100, "2026-01-11\nPortfolio: 112.00\nBenchmark: 105.00"), (last.X, last.Text));
+        // The marks sit on the lines the chart draws.
+        var drawn = Charts.Lines(series, 100, 50).Lines;
+        Assert.Equal([(0, drawn[0].Points[1].Y), (1, drawn[1].Points[0].Y)], last.Marks);
+        Assert.Equal(50, Charts.Read([("one", [new("2026-01-01", 7)])], 0, 100, 50).X);
+
+        Dot[] dots = [new(90, 10, 4, "right", true), new(10, 40, 4, "left", false)];
+        Assert.Equal(1, Charts.NearestDot(dots, 80, 12));
+        Assert.Equal(0, Charts.NearestDot(dots, 0, 0));
+
+        Assert.Equal((26, 15), Charts.TipPlace(10, 25, 40, 20, 100, 100));
+        Assert.Equal((34, 80), Charts.TipPlace(90, 99, 40, 20, 100, 100));
+        Assert.Equal((0, 0), Charts.TipPlace(10, 0, 400, 20, 100, 100));
         var dot = Charts.Scatter([new() { Name = "A", SharpeRatio = 1.5, PeRatio = "25.00", Roe = "20.00%" }], 10, 10).Dots[0];
         Assert.EndsWith("Sharpe 1.50 · P/E 25.00 · ROE 20.00%", dot.Label, StringComparison.Ordinal);
     }

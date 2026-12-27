@@ -12,6 +12,7 @@ internal sealed partial class ProfilePage : UserControl
     private readonly Button _submit;
     private readonly List<Action> _typed = [];
     private readonly TextBlock _inflationHint = Ui.Muted("").Id("FutureAmount");
+    private readonly TextBlock _targetNote = Ui.Text("").Id("TargetNote");
     private readonly TextBlock _inflationBasis = Ui.Muted(ProfileForm.InflationSource).Id("InflationBasis");
     private readonly TextBlock _rates = Ui.Muted("").Id("RatesNow");
     private readonly TextBlock _ratesError = Ui.Muted("").Id("RatesError");
@@ -113,6 +114,7 @@ internal sealed partial class ProfilePage : UserControl
             todays,
             _inflation = Input("Inflation a year (%)", "Inflation", _form.Inflation, v => _form.Inflation = v),
             _inflationHint,
+            _targetNote,
             _inflationBasis,
             RatesPanel(),
             Ui.Row(
@@ -170,6 +172,7 @@ internal sealed partial class ProfilePage : UserControl
         var errors = _form.Errors();
         _errors.Text = string.Join("\n", errors);
         _inflationHint.Text = _form.InflationHint;
+        _targetNote.Text = _form.TargetNote;
         _submit.IsEnabled = errors.Count == 0;
         if (IsLoaded && _form.RateYears != _ratesFor)
         {
@@ -272,7 +275,7 @@ internal sealed partial class ProfilePage : UserControl
 
     private TextBox Input(string header, string id, string value, Action<string> set)
     {
-        var box = new TextBox { Header = header, Text = value, Width = 260 }.Id(id);
+        var box = new TextBox { Header = header, Text = value, Width = 260, HorizontalAlignment = HorizontalAlignment.Left }.Id(id);
         box.TextChanged += (_, _) => Change(() => set(box.Text));
         _typed.Add(() => set(box.Text));
         return box;
