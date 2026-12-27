@@ -65,6 +65,18 @@ fn without_nulls(value: impl Serialize) -> Value {
 
 pub fn fact_sheet(facts: &Facts) -> Value {
     let mut backtest = without_nulls(facts.backtest);
+    // A rate that converted no amount is not worth telling the model about.
+    if facts
+        .backtest
+        .goal_outcome
+        .as_ref()
+        .is_some_and(|o| !o.has_todays_figures())
+        && let Some(outcome) = backtest
+            .get_mut("goal_outcome")
+            .and_then(|o| o.as_object_mut())
+    {
+        outcome.remove("inflation_pct");
+    }
     if let Some(map) = backtest.as_object_mut() {
         map.remove("curve");
     }
@@ -93,7 +105,10 @@ pub fn fact_sheet(facts: &Facts) -> Value {
             sheet["goal"][name] = json!(value);
         }
     }
-    if let Some(rate) = facts.prefs.inflation_pct {
+    let converted = facts.backtest.goal_outcome.as_ref();
+    if let Some(rate) = facts.prefs.inflation_pct
+        && converted.is_some_and(|o| o.has_todays_figures())
+    {
         sheet["goal"]["assumed_inflation_pct"] = json!(rate);
         sheet["goal"]["target_amount_is_in"] = json!(if facts.prefs.target_in_todays_money {
             "today's rupees"

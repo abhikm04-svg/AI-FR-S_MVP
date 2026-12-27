@@ -356,7 +356,8 @@ public static class Results
     /// <summary>The target in both kinds of rupees, and the rate that links them.</summary>
     private static string? InflationNote(GoalOutcome outcome)
     {
-        if (outcome.InflationPct is not { } rate)
+        // Nothing to say unless some amount was actually converted.
+        if (outcome.InflationPct is not { } rate || (outcome.TargetTodayInr ?? outcome.P50TodayInr) is null)
         {
             return null;
         }

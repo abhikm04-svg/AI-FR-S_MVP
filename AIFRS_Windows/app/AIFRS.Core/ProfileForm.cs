@@ -35,8 +35,9 @@ public sealed class ProfileForm
     /// <summary>Where the rate the form starts with comes from.</summary>
     public const string InflationSource =
         "4% is the Government of India's consumer price inflation target for April 2026 to March 2031 "
-        + "(notified 25 March 2026). It is a target, not a forecast: prices, education and healthcare especially, "
-        + "can rise faster. Change it to suit your goal.";
+        + "(notified 25 March 2026). It is a target, not a forecast. Consumer prices rose 6.17% in the year to "
+        + "November 2026 (MoSPI, provisional), and education and healthcare costs can differ again. "
+        + "Change the rate to suit your goal.";
 
     public List<string> Instruments { get; } = ["Stocks", "Mutual Funds/ETFs"];
     public bool RiskIsRange { get; set; }

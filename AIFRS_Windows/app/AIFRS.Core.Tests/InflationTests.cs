@@ -18,6 +18,7 @@ public sealed class InflationTests
         Assert.Equal((4d, false), (form.Request().InflationPct, form.Request().TargetInTodaysMoney));
         Assert.Equal("", form.InflationHint);
         Assert.Contains("25 March 2026", ProfileForm.InflationSource, StringComparison.Ordinal);
+        Assert.Contains("6.17% in the year to November 2026 (MoSPI, provisional)", ProfileForm.InflationSource, StringComparison.Ordinal);
 
         form.TargetAmount = "1000000";
         // 1.04^10 = 1.480244...
@@ -76,14 +77,28 @@ public sealed class InflationTests
     }
 
     [Fact]
-    public void Without_money_only_the_rate_is_said_and_without_a_rate_nothing()
+    public void With_no_amounts_to_convert_nothing_is_said_about_todays_rupees()
     {
-        var bare = new GoalOutcome { HorizonYears = 5, InflationPct = 6.5 };
-        Assert.Contains("worked out at an assumed 6.5% inflation", Screen(bare), StringComparison.Ordinal);
-        Assert.DoesNotContain("The same in", Results.Export(new SessionDetail { Backtest = new() { GoalOutcome = bare } }), StringComparison.Ordinal);
+        foreach (var outcome in new[]
+        {
+            new GoalOutcome { HorizonYears = 5, InflationPct = 4 },
+            new GoalOutcome { HorizonYears = 5, P10Inr = 1, P50Inr = 2, P90Inr = 3 },
+        })
+        {
+            Assert.DoesNotContain("today's rupees", Screen(outcome), StringComparison.Ordinal);
+            var session = new SessionDetail { Backtest = new() { GoalOutcome = outcome } };
+            Assert.DoesNotContain("Inflation", Results.Export(session), StringComparison.Ordinal);
+        }
+    }
 
-        var none = new GoalOutcome { HorizonYears = 5, P10Inr = 1, P50Inr = 2, P90Inr = 3 };
-        Assert.DoesNotContain("today's rupees", Screen(none), StringComparison.Ordinal);
-        Assert.DoesNotContain("Inflation", Results.Export(new SessionDetail { Backtest = new() { GoalOutcome = none } }), StringComparison.Ordinal);
+    [Fact]
+    public void Outcomes_without_a_target_still_say_the_rate()
+    {
+        var outcome = new GoalOutcome
+        {
+            HorizonYears = 5, InflationPct = 6.5, P10Inr = 2, P50Inr = 3, P90Inr = 4,
+            P10TodayInr = 1, P50TodayInr = 2, P90TodayInr = 3,
+        };
+        Assert.Contains("worked out at an assumed 6.5% inflation", Screen(outcome), StringComparison.Ordinal);
     }
 }

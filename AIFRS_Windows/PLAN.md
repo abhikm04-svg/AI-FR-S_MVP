@@ -81,7 +81,7 @@ the other figure shown beside it.
 - [x] 2.e Future amount live in the form, both values in the results
 - [x] 2.f Assumption in the limitations, AI prompt, basic report, copy and save
 - [x] 2.g Hand-worked examples, 0% changes nothing, part-years, SIP with inflation
-- [ ] 2.h A today's-rupees goal in the installed app (written; ticked once it has passed in Windows CI)
+- [x] 2.h A today's-rupees goal in the installed app
 
 **The default rate, 4% a year:** the Government of India's consumer price inflation target (tolerance 2% to
 6%) for 1 April 2026 to 31 March 2031, notification S.O. 1580(E) of 25 March 2026. Read as web search
@@ -89,7 +89,11 @@ results on 27 December 2026
 ([RBI Bulletin](https://www.rbi.org.in/scripts/bs_viewbulletin.aspx?Id=24174),
 [Gazette copy](https://gazettetracker.com/g/CG-DL-E-25032026-271285)); the pages themselves could not be
 opened from the build machine, whose network blocks them. It is a target, not a forecast, and the app says
-so. No separate education rate is preset: the latest official education figures seen (CPI, mid 2026, about
+so. Current inflation is higher: consumer prices rose 6.17% in the year to November 2026 (MoSPI,
+provisional, released 14 December 2026), also read through search results
+([PIB release](https://pib.gov.in/PressReleasePage.aspx?PRID=2349348), not openable from here; [Tribune
+report](https://www.tribuneindia.com/news/business/cpi-inflation-climbs-to-6-17-in-november-highest-since-october-2024)).
+The form shows both figures; phase 8 is to keep such rates current. No separate education rate is preset: the latest official education figures seen (CPI, mid 2026, about
 3.5% to 4.25%) are not what fees have been known to rise by, and no reliable official figure for that was
 found, so the rate is the person's to change.
 

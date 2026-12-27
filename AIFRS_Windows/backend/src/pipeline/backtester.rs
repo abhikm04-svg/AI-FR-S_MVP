@@ -266,7 +266,9 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
         );
     }
 
-    if let Some(rate) = prefs.inflation_pct {
+    if let Some(rate) = prefs.inflation_pct
+        && outcome.as_ref().is_some_and(|o| o.has_todays_figures())
+    {
         notes.push(format!(
             "Amounts in today's rupees assume inflation of {}% in every year. Actual inflation will differ, and some costs, such as education or healthcare, can rise faster.",
             g(rate)

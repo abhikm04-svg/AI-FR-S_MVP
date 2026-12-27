@@ -240,6 +240,13 @@ pub struct GoalOutcome {
     pub p90_today_inr: Option<f64>,
 }
 
+impl GoalOutcome {
+    /// Whether any amount has been restated in today's rupees.
+    pub fn has_todays_figures(&self) -> bool {
+        self.target_today_inr.or(self.p50_today_inr).is_some()
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RuleResult {
     pub label: String,

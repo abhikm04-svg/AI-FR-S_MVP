@@ -564,4 +564,22 @@ mod tests {
         let out = goal_outcome(&steady(), &part).unwrap();
         near(out.target_inr, 100_000.0 * 1.04f64.powf(2.5));
     }
+
+    #[test]
+    fn the_chance_is_worked_out_for_the_inflated_target() {
+        // ₹10,000 a month grows to about ₹272,000 and ₹200,000 to about ₹254,000:
+        // each reaches the figure typed, and not that figure after 6% a year.
+        for (capital, sip, typed) in [
+            (None, Some(10_000.0), 250_000.0),
+            (Some(200_000.0), None, 240_000.0),
+        ] {
+            let mut asked = inputs(capital, sip, 0.0, typed);
+            asked.inflation_pct = Some(6.0);
+            let future = goal_outcome(&steady(), &asked).unwrap();
+            assert_eq!(future.probability_of_target, Some(1.0));
+            asked.target_in_todays_money = true;
+            let todays = goal_outcome(&steady(), &asked).unwrap();
+            assert_eq!(todays.probability_of_target, Some(0.0));
+        }
+    }
 }

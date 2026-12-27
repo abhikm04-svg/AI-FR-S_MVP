@@ -860,3 +860,20 @@ async fn a_target_in_todays_rupees_is_inflated_and_reported() {
     );
     assert_disclaimed(&detail);
 }
+
+#[tokio::test]
+async fn a_rate_with_no_amounts_says_nothing_about_todays_rupees() {
+    let w = world().await;
+    w.ingest().await;
+    let mut wanted = request();
+    wanted["capital"] = json!(null);
+    wanted["inflation_pct"] = json!(4);
+    let detail = w.analyse(wanted).await;
+    assert_eq!(detail["status"], "completed", "{detail}");
+    assert!(
+        !detail["backtest"]["limitations"]
+            .to_string()
+            .contains("inflation of 4%")
+    );
+    assert!(!report(&detail).contains("today's rupees"));
+}
