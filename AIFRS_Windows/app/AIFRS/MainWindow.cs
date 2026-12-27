@@ -20,6 +20,7 @@ public sealed partial class MainWindow : Window, IShell
     private readonly Acknowledgement _acknowledgement = new(AppData.Folder());
 
     private BackendSupervisor? _engine;
+    private bool _reminded;
     private ApiClient? _api;
 
     public MainWindow()
@@ -104,7 +105,7 @@ public sealed partial class MainWindow : Window, IShell
             PaneDisplayMode = NavigationViewPaneDisplayMode.Left,
             OpenPaneLength = 200,
         };
-        foreach (var (tag, label) in new[] { ("profile", "New analysis"), ("history", "History"), ("settings", "Settings"), ("about", "About") })
+        foreach (var (tag, label) in new[] { ("profile", "New analysis"), ("history", "History"), ("plans", "Plans"), ("settings", "Settings"), ("about", "About") })
         {
             navigation.MenuItems.Add(new NavigationViewItem { Content = label, Tag = tag }.Id("Nav-" + tag));
         }
@@ -129,6 +130,7 @@ public sealed partial class MainWindow : Window, IShell
     private void Open(string tag) => Go(tag switch
     {
         "history" => new HistoryPage(this),
+        "plans" => new PlansPage(this),
         "settings" => new SettingsPage(this),
         "about" => new AboutPage(),
         _ => new ProfilePage(this),
@@ -146,8 +148,29 @@ public sealed partial class MainWindow : Window, IShell
                 _status.Text = status;
                 EngineGone = backend is null && status != BackendSupervisor.Restarting ? status : null;
                 log.Write(status);
+                if (backend is not null && !_reminded && _acknowledgement.IsGiven)
+                {
+                    _reminded = true;
+                    _ = Remind();
+                }
             });
         return _engine.RunAsync();
+    }
+
+    /// <summary>On opening: says so when a plan's check-in is due.</summary>
+    private async Task Remind()
+    {
+        try
+        {
+            if (Plans.Reminder(await Api.Plans()) is { } due)
+            {
+                Say(due, InfoBarSeverity.Informational);
+            }
+        }
+        catch (ApiException)
+        {
+            // The status line already says what is wrong with the engine.
+        }
     }
 
     private void OnClosed(object sender, WindowEventArgs args)
