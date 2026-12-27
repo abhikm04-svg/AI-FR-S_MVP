@@ -42,7 +42,8 @@ internal sealed partial class SettingsPage : UserControl
             _column.Children.Add(Ui.Button("Stop using AI", "NoAi", () => _shell.Do(async () => Show(await _shell.Api.ChangeSettings("")))));
         }
 
-        if (settings.Provider != "openrouter")
+        // Offered until OpenRouter is what writes the reports: chosen but with no key is not enough.
+        if (!(settings.Provider == "openrouter" && settings.Providers.Any(p => p.Id == "openrouter" && p.Ready)))
         {
             _column.Children.Add(Ui.Button("Sign in with OpenRouter", "OpenRouterSignIn", () => _shell.Do(SignIn), accent: true));
         }
