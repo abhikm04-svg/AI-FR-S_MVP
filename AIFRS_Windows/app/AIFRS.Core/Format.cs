@@ -13,7 +13,10 @@ public static class Format
     private static readonly NumberFormatInfo Rupees = new() { NumberGroupSizes = [3, 2], NumberGroupSeparator = "," };
 
     public static string Num(double? value, int digits = 2) =>
-        value is { } v && double.IsFinite(v) ? v.ToString("F" + digits, Plain) : Missing;
+        value is { } v && double.IsFinite(v)
+            // What rounds to nothing is nothing, not "-0.0".
+            ? (Math.Round(v, digits) == 0 ? 0 : v).ToString("F" + digits, Plain)
+            : Missing;
 
     public static string Pct(double? value, int digits = 1) =>
         value is { } v && double.IsFinite(v) ? Num(v, digits) + "%" : Missing;

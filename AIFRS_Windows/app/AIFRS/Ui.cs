@@ -9,6 +9,9 @@ namespace AIFRS;
 /// <summary>The window is built in code; these keep that short.</summary>
 internal static class Ui
 {
+    /// <summary>Behind every page, and behind what must hide what scrolls under it.</summary>
+    public static SolidColorBrush PageColour { get; } = Brush(255, 0x14, 0x14, 0x14);
+
     public static T Id<T>(this T element, string automationId)
         where T : FrameworkElement
     {
@@ -27,10 +30,14 @@ internal static class Ui
         return panel;
     }
 
-    public static StackPanel Row(double spacing, params UIElement[] children)
+    internal static WrapRow Row(double spacing, params UIElement[] children)
     {
-        var panel = Column(spacing, children);
-        panel.Orientation = Orientation.Horizontal;
+        var panel = new WrapRow { Spacing = spacing };
+        foreach (var child in children)
+        {
+            panel.Children.Add(child);
+        }
+
         return panel;
     }
 
@@ -77,10 +84,11 @@ internal static class Ui
         Child = content,
     };
 
-    /// <summary>A page: one scrolling column of limited width.</summary>
+    /// <summary>A page: one scrolling column as wide as the window gives it.</summary>
     public static ScrollViewer Page(UIElement content) => new()
     {
-        Content = new Border { Padding = new Thickness(32, 24, 32, 32), MaxWidth = 1100, Child = content },
+        Background = PageColour,
+        Content = new Border { Padding = new Thickness(32, 24, 32, 32), Child = content },
     };
 
     public static SolidColorBrush Brush(byte a, byte r, byte g, byte b) => new(Windows.UI.Color.FromArgb(a, r, g, b));

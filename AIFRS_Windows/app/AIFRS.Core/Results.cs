@@ -379,7 +379,7 @@ public static class Results
     {
         blocks.Add(new Section(
             "Backtest: portfolio and benchmark",
-            $"Growth of ₹100 from {backtest.Start} to {backtest.End}, rebalanced {backtest.Rebalance.ToLowerInvariant()}, against {backtest.BenchmarkLabel}. Hypothetical: past performance does not guarantee future results."));
+            $"Growth of ₹100 from {backtest.Start} to {backtest.End}, rebalanced {(backtest.Rebalance == "Annual" ? "once a year" : backtest.Rebalance.ToLowerInvariant())}, against {backtest.BenchmarkLabel}. Hypothetical: past performance does not guarantee future results."));
         var series = new List<(string, IReadOnlyList<PricePoint>)>
         {
             ("Illustrative portfolio", [.. backtest.Curve.Select(p => new PricePoint(p.Date, p.Portfolio))]),
@@ -441,12 +441,18 @@ public static class Results
         }
     }
 
-    internal static void Outcome(List<Block> blocks, GoalOutcome outcome)
+    public static void Outcome(List<Block> blocks, GoalOutcome outcome)
     {
         blocks.Add(new Section(
             "Will it reach your goal?",
             $"{outcome.Paths.ToString("N0", CultureInfo.InvariantCulture)} simulated paths over {Format.Years(outcome.HorizonYears)}, resampled from this portfolio's own history"));
         blocks.Add(OutcomeCards(outcome));
+        if (outcome is { TargetInr: { } aimed, InvestedInr: { } paid } && aimed <= paid)
+        {
+            blocks.Add(new Warning(
+                $"The target, {Format.Inr(aimed)}, is no more than the {Format.Inr(paid)} put in, so reaching it needs no growth. Check the amounts."));
+        }
+
         if (outcome is { AssumedReturnPct: { } assumed, HistoryReturnPct: { } history } && assumed < history)
         {
             blocks.Add(new Note(
