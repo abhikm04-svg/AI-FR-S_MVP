@@ -6,6 +6,7 @@ use crate::cas::portfolio::{self, Portfolio};
 use crate::cas::read::{Holding, Statement};
 use crate::cas::{commentary as ai, lookup, open, report, store};
 use crate::pipeline::backtester::debt_peer_curve;
+use crate::rates;
 use crate::series::today_local;
 use crate::server::AppState;
 use axum::Json;
@@ -138,6 +139,7 @@ struct Known {
     benchmarks: bm::Benchmarks,
     notes: Vec<String>,
     today: Date,
+    ten_year_pct: f64,
 }
 
 /// Prices for the holdings and the benchmarks to hold them against.
@@ -160,9 +162,13 @@ async fn known(state: &AppState, portfolio: &Portfolio) -> Result<Known, Refusal
         .db
         .nav_series(&codes, crate::series::add_days(today, -10 * 365))?;
     let debt = debt.into_iter().collect();
+    let mut benchmarks = bm::select_benchmarks(&downloaded, debt_peer_curve(&universe, &debt));
+    benchmarks.use_dated_safe_rate(rates::safe_rate());
+    let now = rates::current(&app.db, today);
     Ok(Known {
         prices,
-        benchmarks: bm::select_benchmarks(&downloaded, debt_peer_curve(&universe, &debt)),
+        benchmarks,
+        ten_year_pct: now.value(rates::Kind::TenYear),
         notes,
         today,
     })
@@ -174,6 +180,7 @@ fn inputs<'a>(portfolio: &'a Portfolio, known: &'a Known) -> report::Inputs<'a> 
         prices: &known.prices,
         benchmarks: &known.benchmarks,
         today: known.today,
+        ten_year_pct: Some(known.ten_year_pct),
     }
 }
 

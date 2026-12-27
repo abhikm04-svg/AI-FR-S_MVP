@@ -107,6 +107,12 @@ public sealed class ApiClient
 
     public Task<ConnectStatus> ConnectStatus() => Send<ConnectStatus>(HttpMethod.Get, "api/connect/openrouter");
 
+    public Task<RatesNow> Rates(double years) => Send<RatesNow>(
+        HttpMethod.Get, $"api/rates?years={years.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+
+    public Task<RatesNow> ChangeRates(IReadOnlyList<RateChange> changes) =>
+        Send<RatesNow>(HttpMethod.Put, "api/rates", new { changes });
+
     public Task<IngestionInfo> Ingestion() => Send<IngestionInfo>(HttpMethod.Get, "api/ingestion");
 
     public Task StartIngestion() => Send<JsonElement>(HttpMethod.Post, "api/ingestion", new { });

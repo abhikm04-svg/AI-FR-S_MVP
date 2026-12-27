@@ -11,6 +11,36 @@ use std::collections::BTreeMap;
 
 pub const RISK_FREE_RATE: f64 = 0.06;
 
+/// The safe yearly return as it stood at each time, used to judge risk taken.
+#[derive(Clone, Debug)]
+pub struct SafeRate {
+    /// `(from this date, rate as a fraction)`, oldest first.
+    steps: Vec<(Date, f64)>,
+}
+
+impl SafeRate {
+    /// With no steps, `RISK_FREE_RATE` holds always.
+    pub fn new(mut steps: Vec<(Date, f64)>) -> Self {
+        steps.sort_by_key(|(from, _)| *from);
+        Self { steps }
+    }
+
+    /// The rate of the latest step begun by `date`, else of the first known.
+    pub fn at(&self, date: Date) -> f64 {
+        let known = self.steps.iter().rev().find(|(from, _)| *from <= date);
+        known
+            .or(self.steps.first())
+            .map_or(RISK_FREE_RATE, |(_, rate)| *rate)
+    }
+}
+
+/// The fixed rate of the original app.
+impl Default for SafeRate {
+    fn default() -> Self {
+        Self::new(Vec::new())
+    }
+}
+
 const MIN_OBSERVATIONS: usize = 30;
 const RATIO_CAP: f64 = 10.0;
 const EPS: f64 = 1e-12;
@@ -143,7 +173,7 @@ fn longest_underwater_days(dates: &[Date], drawdown: &[f64]) -> i64 {
     longest
 }
 
-pub fn compute_risk_stats(close: &Series, risk_free: f64) -> Option<RiskStats> {
+pub fn compute_risk_stats(close: &Series, safe: &SafeRate) -> Option<RiskStats> {
     let close = clean_prices(close);
     if close.len() < MIN_OBSERVATIONS {
         return None;
@@ -154,7 +184,11 @@ pub fn compute_risk_stats(close: &Series, risk_free: f64) -> Option<RiskStats> {
     }
     let returns = close.returns();
     let ppy = returns.len() as f64 / years;
-    let rf_period = (1.0 + risk_free).powf(1.0 / ppy) - 1.0;
+    // Each return is measured against the safe one of its own year.
+    let rf: Vec<f64> = close.dates[1..]
+        .iter()
+        .map(|d| (1.0 + safe.at(*d)).powf(1.0 / ppy) - 1.0)
+        .collect();
 
     let growth = close.values[close.len() - 1] / close.values[0];
     let total_return = growth - 1.0;
@@ -165,7 +199,7 @@ pub fn compute_risk_stats(close: &Series, risk_free: f64) -> Option<RiskStats> {
     };
     let volatility = num::std_dev(&returns) * ppy.sqrt();
 
-    let excess: Vec<f64> = returns.iter().map(|r| r - rf_period).collect();
+    let excess: Vec<f64> = returns.iter().zip(&rf).map(|(r, f)| r - f).collect();
     let squares: Vec<f64> = excess.iter().map(|e| e.min(0.0).powi(2)).collect();
     let downside_deviation = num::mean(&squares).sqrt() * ppy.sqrt();
     let annual_excess = num::mean(&excess) * ppy;
@@ -262,8 +296,8 @@ pub fn calendar_year_returns(close: &Series) -> BTreeMap<i32, f64> {
 /// The percent-denominated metrics of one asset, from whatever history is passed in:
 /// the full lookback for the live screen, a trailing slice for walk-forward checks.
 /// Rolling metrics are absent when the history is too short for them.
-pub fn score_inputs(close: &Series) -> Option<BTreeMap<&'static str, f64>> {
-    let stats = compute_risk_stats(close, RISK_FREE_RATE)?;
+pub fn score_inputs(close: &Series, safe: &SafeRate) -> Option<BTreeMap<&'static str, f64>> {
+    let stats = compute_risk_stats(close, safe)?;
     let mut row = BTreeMap::from([
         ("history_years", num::round(stats.years, 2)),
         ("cagr_pct", stats.cagr * 100.0),

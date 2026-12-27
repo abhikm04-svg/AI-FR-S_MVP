@@ -12,6 +12,11 @@ internal sealed partial class ProfilePage : UserControl
     private readonly Button _submit;
     private readonly List<Action> _typed = [];
     private readonly TextBlock _inflationHint = Ui.Muted("").Id("FutureAmount");
+    private readonly TextBlock _inflationBasis = Ui.Muted(ProfileForm.InflationSource).Id("InflationBasis");
+    private readonly TextBlock _rates = Ui.Muted("").Id("RatesNow");
+    private readonly TextBlock _ratesError = Ui.Muted("").Id("RatesError");
+    private double _ratesFor = -1;
+    private TextBox _inflation = null!;
 
     public ProfilePage(IShell shell, ProfileForm? filled = null)
     {
@@ -106,9 +111,10 @@ internal sealed partial class ProfilePage : UserControl
                 Input("Target amount (₹, optional)", "TargetAmount", _form.TargetAmount, v => _form.TargetAmount = v)),
             Ui.Muted("Target amount: the sum you need by the end of the horizon. Used to estimate your chance of getting there, and the monthly amount that reached it in the simulations."),
             todays,
-            Input("Inflation a year (%)", "Inflation", _form.Inflation, v => _form.Inflation = v),
+            _inflation = Input("Inflation a year (%)", "Inflation", _form.Inflation, v => _form.Inflation = v),
             _inflationHint,
-            Ui.Muted(ProfileForm.InflationSource),
+            _inflationBasis,
+            RatesPanel(),
             Ui.Row(
                 12,
                 Input("Monthly investment (₹, optional)", "MonthlySip", _form.MonthlySip, v => _form.MonthlySip = v),
@@ -125,7 +131,11 @@ internal sealed partial class ProfilePage : UserControl
             Change(() => { });
         }
 
-        Loaded += (_, _) => ShowData(data);
+        Loaded += (_, _) =>
+        {
+            ShowData(data);
+            LoadRates();
+        };
     }
 
     private async void ShowData(TextBlock data)
@@ -161,6 +171,90 @@ internal sealed partial class ProfilePage : UserControl
         _errors.Text = string.Join("\n", errors);
         _inflationHint.Text = _form.InflationHint;
         _submit.IsEnabled = errors.Count == 0;
+        if (IsLoaded && _form.RateYears != _ratesFor)
+        {
+            LoadRates();
+        }
+    }
+
+    private Expander RatesPanel()
+    {
+        var boxes = ProfileForm.RateKinds
+            .Select(k => (k.Kind, Box: new TextBox { Header = k.Label, MinWidth = 180 }.Id($"Rate_{k.Kind}")))
+            .ToList();
+        var use = new Button { Content = "Use these values" }.Id("UseRates");
+        use.Click += async (_, _) =>
+        {
+            var (changes, error) = ProfileForm.RateChanges(boxes.Select(b => (b.Kind, b.Box.Text)).ToList());
+            _ratesError.Text = error;
+            if (changes.Count > 0 && await SendRates(changes))
+            {
+                boxes.ForEach(b => b.Box.Text = "");
+            }
+        };
+        var back = new Button { Content = "Use the figures that came with the app" }.Id("ShippedRates");
+        back.Click += async (_, _) =>
+            await SendRates(ProfileForm.RateKinds.Select(k => new RateChange(k.Kind, null)).ToList());
+        return new Expander
+        {
+            Header = "Today's interest and inflation rates",
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Content = Ui.Column(
+                8,
+                _rates,
+                Ui.Muted(ProfileForm.RatesNote),
+                Ui.Row(12, [.. boxes.Select(b => (FrameworkElement)b.Box)]),
+                Ui.Row(12, use, back),
+                _ratesError),
+        }.Id("Rates");
+    }
+
+    private async Task<bool> SendRates(IReadOnlyList<RateChange> changes)
+    {
+        try
+        {
+            await _shell.Api.ChangeRates(changes);
+        }
+        catch (ApiException error)
+        {
+            _ratesError.Text = error.Message;
+            return false;
+        }
+
+        _ratesError.Text = "";
+        LoadRates();
+        return true;
+    }
+
+    private async void LoadRates()
+    {
+        var years = _ratesFor = _form.RateYears;
+        // The engine may still be starting.
+        for (var attempt = 0; attempt < 600 && years == _ratesFor; attempt++)
+        {
+            try
+            {
+                var rates = await _shell.Api.Rates(years);
+                if (years != _ratesFor)
+                {
+                    return;
+                }
+
+                _rates.Text = ProfileForm.RateLines(rates);
+                _inflationBasis.Text = ProfileForm.InflationBasis(rates);
+                if (_form.Suggest(rates))
+                {
+                    _inflation.Text = _form.Inflation;
+                }
+
+                return;
+            }
+            catch (ApiException)
+            {
+            }
+
+            await Task.Delay(2000);
+        }
     }
 
     private ComboBox Choice(string header, string id, IReadOnlyList<string> options, string selected, Action<string> set)

@@ -322,8 +322,8 @@ links to each house's page and reads the file you download.
 - [x] 6.m Use them in the overlap, the largest-stocks list and the report, and keep them until you replace or
   remove them
 - [x] 6.n Test different layouts, damaged files, old months and unmatched fund names, using invented files only
-- [ ] 6.o Open a file, restart and remove it in the installed app
-- [ ] 6.p Add the fund house links, each confirmed from the fund house's own site or documents
+- [x] 6.o Open a file, restart and remove it in the installed app
+- [x] 6.p Add the fund house links, each confirmed from the fund house's own site or documents
 
 **Reading.** The file is read in a second process with a time limit and, on Windows, a memory limit. It is
 refused, with the reason, for: no date or a future date, no total of 100 to tell per cent from fractions,
@@ -450,6 +450,56 @@ monthly amount that reaches it; the figures shown are the 50th and 80th percenti
 backtest of the past still assumes a one-time investment, and the report says so. No check-in, alert or
 advice to invest any amount is given.
 
+
+### Phase 8: current interest and inflation rates
+
+Rates are never used to predict share prices.
+
+- 8.1 I can see today's interest and inflation rates: the repo rate, a government bond yield and the latest
+  official inflation, with their dates and source, saying when one is old or could not be updated.
+- 8.2 Past years are judged by the rates of their time: risk measures in the backtest and out-of-sample test use
+  each period's safe return, and past returns are shown before and after actual inflation.
+- 8.3 My goal is worked out from current rates: expected debt returns follow current bond yields, inflation
+  starts from the latest official rate, and I can see and change both.
+- 8.4 I can see my chance with interest rates 1 and 2 points higher and lower, and the same for inflation, with
+  the effect on debt funds explained.
+- 8.5 The last saved rates are used offline, and a saved analysis keeps the rates it was made with.
+
+- [x] 8.a Sources for the repo rate, treasury bill and bond yields and inflation, past years included; terms recorded
+- [x] 8.b Fetch and save rates with date and source, refuse impossible values, never hold up an analysis
+  (inflation is fetched; the repo rate and yields are a dated table with typed values)
+- [x] 8.c Each period's safe return in the risk measures, benchmark and scoring
+- [x] 8.d Expected debt returns from current yields, moving to the long-run assumption for long goals
+- [x] 8.e Inflation starts from the latest official rate and eases to the target; a goal's own rate stays separate
+- [x] 8.f Rate and inflation scenarios (debt funds' rate sensitivity is assumed by type, not measured)
+- [x] 8.g Rates shown in the app, reports, copy and save; the AI is given only dated figures
+- [x] 8.h Tests: worked examples, missing months, old or wrong data, no connection, fixed rates match Python
+- [x] 8.i An analysis with current rates, then offline, in the installed app
+
+**Sources and terms**, read on the sites on 27 December 2026 by the coordinating session; this session could
+not reach them.
+
+- **Reserve Bank of India** (repo rate, 91-day bill and 10-year yields, inflation target, past years): its
+  copyright policy allows accurate reproduction with the source named. It forbids linking to inner pages, and its
+  robots.txt refuses automated requests, so the app shows no RBI link and **fetches nothing from it**. The figures
+  ship as a dated table in `backend/src/rates.rs`; the person can type newer ones.
+- **Ministry of Statistics** (inflation): the portal's terms allow reuse of open data, consumer prices included,
+  with the source named, free and without registration. The app asks
+  `api.mospi.gov.in/api/cpi/getCPIData` (no token, User-Agent "AIFRS") at most every 3 days and only when a newer
+  month should be out; a refusal stops it for 30 days. The address is undocumented, so any other shape of reply
+  counts as a failure and the last figure stands, with its date.
+- **Past years** are April to March. Treasury bill yields are our own averages of the RBI Handbook's monthly
+  market figures, not auction cut-offs. 2025-26 inflation (2.1%) is our own month-weighted figure across a change
+  of base year. April to June 2026 gives the yield since then.
+
+In a rate scenario the price of money held once moves at the start, and the yield earned afterwards moves too,
+added on top of the long-run limit in later years. The repo rate and Treasury bill yield typed by a person are
+shown, not used in the calculations.
+
+**Assumptions, not measurements:** debt's assumed yearly return moves from today's 10-year yield to 6.5% over ten
+years; inflation eases from the latest figure to 4% in equal steps over three years; a debt fund's price sensitivity to rates is
+taken from the kind of fund in its name, as the app has no history of yields to measure each fund's own.
+
 ## Architecture
 
 ```
@@ -520,8 +570,10 @@ per installation), kept for parity: another id's session reads as 404.
 | `POST /api/portfolio/report`, `.../goal` | How the holdings stand; chosen holdings against a goal |
 | `POST /api/portfolio/commentary/preview`, `.../commentary` | The exact AI request; send the one you were shown, once |
 | `GET /api/sessions/{id}/stream` | Server-sent `status` events, max 5 open streams |
-| `GET /api/holdings` | Fund houses\' pages and the files opened |
-| `POST /api/holdings/file` | Read a chosen holdings file; recompute one analysis\'s overlap |
+| `GET/PUT /api/rates` | Rates with date and source, suggested figures for `?years=`, and typed values |
+| `GET /api/holdings` | Fund houses' pages and the files opened |
+| `POST /api/holdings/file` | Say what a chosen holdings file holds; with `use`, keep it and recompute one analysis's overlap |
+| `POST /api/holdings/remove` | Forget an opened scheme and recompute the analyses that used it |
 | `GET /api/settings` | Provider, and per provider: model, base URL, `has_key` |
 | `PUT /api/settings` | Choose provider, model, base URL; set or clear a key |
 | `POST /api/settings/test` | One tiny request to the chosen model; returns ok or a readable reason |

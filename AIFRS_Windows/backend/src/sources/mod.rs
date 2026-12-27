@@ -3,6 +3,7 @@
 
 pub mod amfi;
 pub mod mfapi;
+pub mod mospi;
 pub mod nse;
 pub mod yahoo;
 
@@ -37,6 +38,8 @@ pub struct Endpoints {
     /// The two fund houses whose portfolio files may be downloaded.
     pub ppfas: String,
     pub tata: String,
+    /// The statistics ministry's service, for inflation.
+    pub mospi: String,
 }
 
 /// The stand-in for every outside service named by `AIFRS_SOURCES`, used by
@@ -60,6 +63,7 @@ impl Endpoints {
             mfapi: "https://api.mfapi.in".into(),
             ppfas: "https://amc.ppfas.com".into(),
             tata: "https://www.tatamutualfund.com".into(),
+            mospi: "https://api.mospi.gov.in".into(),
         }
     }
 
@@ -77,6 +81,7 @@ impl Endpoints {
             mfapi: at("mfapi"),
             ppfas: at("ppfas"),
             tata: at("tata"),
+            mospi: at("mospi"),
         }
     }
 }

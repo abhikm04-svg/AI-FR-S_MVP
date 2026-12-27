@@ -3,9 +3,11 @@
 
 use crate::analysis::scoring::g;
 use crate::backtest::simulation::rupees;
+use crate::model::AfterInflation;
 use crate::model::{
     AssetMetrics, BacktestSummary, GoalAssessment, PortfolioPosition, Rebalancing, Risk, UserPrefs,
 };
+use crate::rates::Rates;
 use jiff::civil::Date;
 use regex::Regex;
 use serde::Serialize;
@@ -26,6 +28,9 @@ pub struct Facts<'a> {
     pub assessment: &'a GoalAssessment,
     pub portfolio: &'a [PortfolioPosition],
     pub backtest: &'a BacktestSummary,
+    /// The rates it was made with and what inflation did over the backtest.
+    pub rates: Option<&'a Rates>,
+    pub after_inflation: Option<&'a AfterInflation>,
     pub date: Date,
 }
 
@@ -116,6 +121,19 @@ pub fn fact_sheet(facts: &Facts) -> Value {
             "the rupees of the day the horizon ends"
         });
     }
+    // Rates are given only with their dates, so none can be passed off as today's.
+    if let Some(rates) = facts.rates {
+        sheet["rates"] = rates
+            .rates
+            .iter()
+            .map(|r| {
+                json!({"name": r.label, "value_pct": r.value_pct, "dated": r.as_of, "source": r.source})
+            })
+            .collect();
+    }
+    if let Some(real) = facts.after_inflation {
+        sheet["backtest_after_inflation"] = json!(real);
+    }
     sheet
 }
 
@@ -143,7 +161,7 @@ Write a structured report following the EXACT format below. The app separately s
 (Max 120 words: how the asset classes fit together, and why the mix differs from a list of the highest past returns.)
 
 # **What the Backtest Shows**
-(Max 120 words: give after_tax and rebalancing figures beside those before tax and costs, as estimates resting on assumptions. Figures in today's rupees rest on the assumed inflation rate, so say it is an assumption. Monthly amounts in the fact sheet are simulation results only; never tell the person to start, raise or make any investment. Cover the illustrative portfolio against its benchmark, the worst fall, and the simulated chance of reaching the goal if one is given. The headline backtest holds today's picks over history they were chosen from, so it flatters them. If the fact sheet has an out_of_sample result (the whole rule re-run as it would have run each past year), give those figures against their benchmark and say how many years the rule beat it; treat that as the fairer guide.)
+(Max 120 words: give after_tax and rebalancing figures beside those before tax and costs, as estimates resting on assumptions. Figures in today's rupees rest on the assumed inflation rate, so say it is an assumption. Monthly amounts in the fact sheet are simulation results only; never tell the person to start, raise or make any investment. Cover the illustrative portfolio against its benchmark, the worst fall, and the simulated chance of reaching the goal if one is given. The headline backtest holds today's picks over history they were chosen from, so it flatters them. If the fact sheet has an out_of_sample result (the whole rule re-run as it would have run each past year), give those figures against their benchmark and say how many years the rule beat it; treat that as the fairer guide. Quote an interest or inflation rate only with the date the fact sheet gives it, never forecast one, and never use one to predict share prices. If the fact sheet has backtest_after_inflation, give those figures beside the ones before inflation.)
 
 # **Indian Market Context**
 (Max 50 words: general factors such as inflation, RBI policy and sector growth. No forecasts.)

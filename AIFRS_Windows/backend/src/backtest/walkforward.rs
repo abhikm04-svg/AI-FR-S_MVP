@@ -6,7 +6,7 @@
 //! alongside a plain "highest Sharpe" rule for comparison. The universe is today's
 //! assets, so results are flattered by survivorship.
 
-use crate::backtest::metrics::{clean_prices, drawdowns, score_inputs};
+use crate::backtest::metrics::{SafeRate, clean_prices, drawdowns, score_inputs};
 use crate::backtest::portfolio::Prices;
 use crate::model::{RuleResult, ScreenValidation};
 use crate::num;
@@ -48,7 +48,11 @@ struct Candidate<'a> {
 }
 
 /// Each asset's metrics from the year before `formation`, and what happened after.
-fn snapshot<'a>(assets: &[(&Series, &'a str)], formation: Date) -> Vec<Candidate<'a>> {
+fn snapshot<'a>(
+    assets: &[(&Series, &'a str)],
+    formation: Date,
+    safe: &SafeRate,
+) -> Vec<Candidate<'a>> {
     let lookback = add_months(formation, -12);
     let exit = add_months(formation, 12);
     assets
@@ -59,7 +63,7 @@ fn snapshot<'a>(assets: &[(&Series, &'a str)], formation: Date) -> Vec<Candidate
             {
                 return None;
             }
-            let inputs = score_inputs(&close.between(Some(lookback), Some(formation)))?;
+            let inputs = score_inputs(&close.between(Some(lookback), Some(formation)), safe)?;
             let held = close.between(Some(formation), Some(exit));
             Some(Candidate {
                 group,
@@ -121,6 +125,7 @@ pub fn walk_forward(
     prices: &Prices,
     groups: &[(String, String)],
     goal_score: &ScoreFn,
+    safe: &SafeRate,
 ) -> Option<ScreenValidation> {
     let cleaned: Vec<(Series, &str)> = groups
         .iter()
@@ -135,7 +140,7 @@ pub fn walk_forward(
     let mut top_sizes = Vec::new();
 
     for step in 1..=MAX_PERIODS {
-        let candidates = snapshot(&assets, add_months(end, -12 * step));
+        let candidates = snapshot(&assets, add_months(end, -12 * step), safe);
         if candidates.is_empty() {
             continue;
         }

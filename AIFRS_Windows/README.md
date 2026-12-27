@@ -43,6 +43,13 @@ address, bank and folio details are not kept, and neither is the PDF or its pass
 read before it is used, and can delete it at any time. The layouts have been tested with invented
 statements only, so check the figures against your own.
 
+## Interest and inflation rates
+
+The app shows the repo rate, government bond yields and inflation with their dates and sources. Interest rates
+come with the app, and you can type newer official figures; only inflation is downloaded, from the Ministry of
+Statistics. Past years in a backtest are judged by the rates of their time, and results show your chance with
+rates and inflation higher and lower. No rate is used to predict share prices.
+
 ## Fund overlap
 
 A finished analysis shows how much its equity funds hold in common and the largest companies across funds

@@ -295,6 +295,10 @@ async fn each_provider_writes_the_report_and_code_adds_the_disclaimer() {
     let prompt = w.fake.prompt.lock().unwrap().clone();
     assert!(prompt.contains("not an investment adviser"));
     assert!(prompt.contains("target_asset_class_mix_pct"));
+    // The AI is given rates only with their dates.
+    assert!(
+        prompt.contains("\"dated\": \"2026-12-23\"") || prompt.contains("\"dated\":\"2026-12-23\"")
+    );
 }
 
 #[tokio::test]
@@ -1348,6 +1352,10 @@ async fn a_statement_is_checked_kept_analysed_and_deleted() {
         fund["record"]["benchmark_yearly_pct"].is_number(),
         "{report}"
     );
+    // With no debt funds to compare with, the debt part grows at the bill yields.
+    let said = report.to_string();
+    assert!(said.contains("Treasury bill accrual"), "{said}");
+    assert!(!said.contains("6% debt accrual"), "{said}");
     assert!(
         report["backtest"]["portfolio"]["cagr_pct"].is_number(),
         "{report}"
@@ -1552,6 +1560,86 @@ async fn a_finished_analysis_shows_what_its_funds_hold_in_common() {
     assert_eq!(first["through_funds_pct"], json!(1.25));
     assert_eq!(first["held_directly_pct"], json!(10.0));
     assert_eq!(w.fake.hits("/ppfas"), 0, "no fund of this house is held");
+}
+
+#[tokio::test]
+async fn rates_are_shown_dated_and_newer_ones_can_be_typed() {
+    let w = world().await;
+    let shown = w.get("/api/rates?years=2").await;
+    let rates = shown["rates"].as_array().unwrap();
+    assert_eq!(rates.len(), 4);
+    assert!(
+        rates
+            .iter()
+            .all(|r| r["as_of"].is_string() && r["source"] != "")
+    );
+    assert!(rates.iter().all(|r| r["typed"] == false));
+    assert_eq!(shown["target_pct"], 4.0);
+    assert_eq!(shown["years"], 2.0);
+
+    let today = aifrs_backend::series::today_local().to_string();
+    let change = |value: Value| json!({"changes": [{"kind": "inflation", "value_pct": value, "as_of": today}]});
+    let (status, now) = w
+        .call(Method::PUT, "/api/rates", Some(change(json!(8.0))))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{now}");
+    let inflation = |shown: &Value| shown["rates"][3].clone();
+    assert_eq!(inflation(&now)["value_pct"], 8.0);
+    assert_eq!(inflation(&now)["source"], "Typed by you");
+    // 8% then 6.67%: the square root of 1.08 × 1.0667.
+    assert_eq!(w.get("/api/rates?years=2").await["inflation_pct"], 7.33);
+
+    for refused in [change(json!(99.0)), json!({"changes": [{"kind": "gold"}]})] {
+        let (status, _) = w.call(Method::PUT, "/api/rates", Some(refused)).await;
+        assert!(status.is_client_error());
+    }
+    let (status, _) = w.call(Method::GET, "/api/rates?years=500", None).await;
+    assert!(status.is_client_error());
+
+    let (_, back) = w
+        .call(Method::PUT, "/api/rates", Some(change(Value::Null)))
+        .await;
+    assert_eq!(inflation(&back)["typed"], false);
+}
+
+#[tokio::test]
+async fn an_analysis_keeps_its_rates_and_shows_returns_after_inflation() {
+    let w = world().await;
+    w.ingest().await;
+    let detail = w.analyse(request()).await;
+    let id = detail["id"].as_str().unwrap().to_string();
+    assert_eq!(detail["rates"]["rates"].as_array().unwrap().len(), 4);
+    let real = &detail["after_inflation"];
+    let cagr = detail["backtest"]["portfolio"]["cagr_pct"]
+        .as_f64()
+        .unwrap();
+    assert!(real["inflation_pct"].as_f64().unwrap() > 0.0, "{real}");
+    assert!(real["portfolio_pct"].as_f64().unwrap() < cagr, "{real}");
+    let found = detail["scenarios"]["list"].as_array().unwrap();
+    assert!(
+        found.iter().filter(|s| s["about"] == "rates").count() == 4,
+        "{found:?}"
+    );
+
+    // Rates typed later do not change what was saved.
+    let change = json!({"changes": [{"kind": "ten_year", "value_pct": 12.0}]});
+    let (status, _) = w.call(Method::PUT, "/api/rates", Some(change)).await;
+    assert_eq!(status, StatusCode::OK);
+    let again = w.get(&format!("/api/sessions/{id}")).await;
+    assert_eq!(again["rates"], detail["rates"]);
+}
+
+#[tokio::test]
+async fn an_analysis_without_a_connection_uses_the_rates_it_has() {
+    let w = world().await;
+    w.ingest().await;
+    // Every outside service is now out of reach.
+    w.fake.fail("/", 503);
+    let mut wanted = request();
+    wanted["instruments"] = json!(["Mutual Funds/ETFs"]);
+    let detail = w.analyse(wanted).await;
+    assert_eq!(detail["status"], "completed", "{detail}");
+    assert_eq!(detail["rates"]["rates"].as_array().unwrap().len(), 4);
 }
 
 /// Today as a fund house writes it.

@@ -23,6 +23,13 @@ pub struct RunState {
     /// made before it and in ones without an equity fund.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overlap: Option<crate::model::Overlap>,
+    /// The interest and inflation rates it was made with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rates: Option<crate::rates::Rates>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_inflation: Option<crate::model::AfterInflation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scenarios: Option<crate::model::Scenarios>,
     /// Who wrote the report: the provider and model, or empty for the built-in one.
     pub report_source: String,
 }

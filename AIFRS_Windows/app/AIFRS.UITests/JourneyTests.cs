@@ -305,6 +305,9 @@ public class JourneyTests
         app.Press("Acknowledge");
         app.WaitForText("BackendStatus", "is running");
 
+        // Inflation starts from the latest official figure; this journey types its own.
+        app.WaitForText("InflationBasis", "a year over 10 years starts from");
+        app.Find("Inflation").AsTextBox().Text = "4";
         app.Find("Capital").AsTextBox().Text = "500000";
         app.Find("TargetAmount").AsTextBox().Text = "1000000";
         app.WaitForText("FutureAmount", "is worth about ₹6,75,564 in today's rupees");
@@ -316,6 +319,7 @@ public class JourneyTests
         foreach (var expected in new[]
         {
             "Target: ₹14,80,244 in 10 years is ₹10,00,000 in today's rupees", "in today's rupees · median",
+            "Interest and inflation rates", "RBI repo rate", "After inflation of", "Inflation 1 point higher",
             Flat(Legal.Disclaimer),
         })
         {
@@ -324,6 +328,37 @@ public class JourneyTests
         }
 
         CopyHasTheDisclaimer(app);
+    }
+
+    [Fact]
+    public void TypedRatesAreUsedAndAnAnalysisStillRunsOffline()
+    {
+        var fakes = new FakeServices(Fakes);
+        IsolatedData.Fresh(fakes.Address);
+        using (var app = InstalledApp.Launch())
+        {
+            app.Press("Acknowledge");
+            app.WaitForText("BackendStatus", "is running");
+            app.Find("Rates").Patterns.ExpandCollapse.Pattern.Expand();
+            app.Find("Rate_repo").AsTextBox().Text = "6.25";
+            app.Press("UseRates");
+            app.WaitForText("RatesNow", "RBI repo rate: 6.25%. Typed by you");
+            Submit(app);
+            Assert.Contains("Typed by you", Check(app, "results-with-rates"), StringComparison.Ordinal);
+        }
+
+        // Every outside service is now out of reach.
+        fakes.Dispose();
+        using var again = InstalledApp.Launch();
+        again.WaitForText("BackendStatus", "is running");
+        again.Find("Instrument-Stocks").AsCheckBox().IsChecked = false;
+        Submit(again);
+
+        var text = Check(again, "results-offline");
+        foreach (var expected in new[] { "Interest and inflation rates", "Typed by you", Flat(Legal.Disclaimer) })
+        {
+            Assert.True(text.Contains(expected, StringComparison.Ordinal), $"No '{expected}' in: {text}");
+        }
     }
 
     [Fact]

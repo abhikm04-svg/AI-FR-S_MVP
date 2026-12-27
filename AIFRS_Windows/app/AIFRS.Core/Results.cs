@@ -70,6 +70,7 @@ public static class Results
             }
         }
 
+        RateBlocks(blocks, session);
         Screened(blocks, session, history);
         // Again at the foot, so the end of the screen carries it too.
         blocks.Add(new Section("Disclaimer"));
@@ -98,6 +99,8 @@ public static class Results
         {
             body += OverlapText(overlap);
         }
+
+        body += RateText(session);
 
         body += InflationText(session.Backtest?.GoalOutcome) + MonthlyText(session.Backtest?.GoalOutcome)
             + TaxText(session.Backtest, today ?? DateOnly.FromDateTime(DateTime.Today));
@@ -272,6 +275,80 @@ public static class Results
         lines.AddRange(overlap.LargestStocks.Select(s =>
             $"- {s.Name}: {Format.Pct(s.PortfolioPct, 2)} of the portfolio"));
         lines.AddRange(overlap.Notes);
+        return string.Join("\n", lines);
+    }
+
+    private const string RatesMethod =
+        "Past years are judged by the safe return of their own time. No rate is used to predict share prices.";
+
+    internal static string Dated(Rate rate) =>
+        $"{rate.Source}, {Month(rate.AsOf)}"
+        + (rate.Old ? " (old: enter a newer figure on the goal screen)" : "")
+        + (rate.NotUpdated ? " (a newer figure could not be downloaded)" : "");
+
+    private static string? RealReturns(AfterInflation? real) => real is null ? null
+        : $"After inflation of {Format.Pct(real.InflationPct, 2)} a year over the same period, the portfolio's yearly "
+          + $"return was {Format.Pct(real.PortfolioPct, 2)}"
+          + (real.BenchmarkPct is { } bench ? $" and the benchmark's {Format.Pct(bench, 2)}." : ".");
+
+    private static string Change(Scenario s) =>
+        $"{(s.About == "rates" ? "Interest rates" : "Inflation")} {Math.Abs(s.ChangePoints):0.##} "
+        + $"{(Math.Abs(s.ChangePoints) == 1 ? "point" : "points")} {(s.ChangePoints > 0 ? "higher" : "lower")}";
+
+    private static string Chance(Scenario s) =>
+        s.ProbabilityOfTarget is { } chance ? Format.Pct(chance, 0) : "-";
+
+    private static string Money(double? value) => value is { } amount ? Format.Inr(amount) : "-";
+
+    private static void RateBlocks(List<Block> blocks, SessionDetail session)
+    {
+        if (session.Rates is not { } used)
+        {
+            return;
+        }
+
+        blocks.Add(new Section("Interest and inflation rates", RatesMethod));
+        blocks.Add(new Table(
+            ["Rate", "Value", "Source and date"],
+            [.. used.Rates.Select(r => (IReadOnlyList<string>)[r.Label, Format.Pct(r.ValuePct, 2), Dated(r)])]));
+        if (RealReturns(session.AfterInflation) is { } real)
+        {
+            blocks.Add(new Note(real));
+        }
+
+        if (session.Scenarios is { } scenarios)
+        {
+            blocks.Add(new Subheading("If rates or inflation change"));
+            blocks.Add(new Table(
+                ["Change", "Chance of the target", "Typical value at the end", "In today's rupees"],
+                [.. scenarios.List.Select(s => (IReadOnlyList<string>)
+                    [Change(s), Chance(s), Money(s.P50Inr), Money(s.P50TodayInr)])]));
+            blocks.AddRange(scenarios.Notes.Select(n => new Note(n)));
+        }
+    }
+
+    private static string RateText(SessionDetail session)
+    {
+        if (session.Rates is not { } used)
+        {
+            return "";
+        }
+
+        var lines = new List<string> { "", "", "# **Interest and inflation rates**", RatesMethod };
+        lines.AddRange(used.Rates.Select(r => $"- {r.Label}: {Format.Pct(r.ValuePct, 2)} ({Dated(r)})"));
+        if (RealReturns(session.AfterInflation) is { } real)
+        {
+            lines.Add(real);
+        }
+
+        if (session.Scenarios is { } scenarios)
+        {
+            lines.Add("If rates or inflation change:");
+            lines.AddRange(scenarios.List.Select(s =>
+                $"- {Change(s)}: chance of the target {Chance(s)}, typical value {Money(s.P50Inr)}, in today's rupees {Money(s.P50TodayInr)}"));
+            lines.AddRange(scenarios.Notes);
+        }
+
         return string.Join("\n", lines);
     }
 

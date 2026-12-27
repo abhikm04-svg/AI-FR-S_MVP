@@ -6,12 +6,14 @@
 use crate::analysis::goals::{self, resolve_goal};
 use crate::analysis::scoring::{g, score_rows, screen_for_goal};
 use crate::backtest::benchmark::{self as bm, Benchmarks};
+use crate::backtest::metrics::SafeRate;
 use crate::backtest::metrics::elapsed_years;
 use crate::backtest::oos::walk_forward_portfolio;
 use crate::backtest::portfolio::{self as pf, Prices};
 use crate::backtest::simulation::{self, AfterInputs, GoalInputs, Holding};
 use crate::backtest::tax::{self, Kind, Rules};
 use crate::backtest::walkforward::walk_forward;
+use crate::model::Scenarios;
 use crate::model::{
     AssetMetrics, AssetRef, BacktestSummary, GoalAssessment, OutOfSampleResult, PortfolioPosition,
     Rebalancing, ScreenValidation, TaxChoice, UserPrefs,
@@ -19,7 +21,9 @@ use crate::model::{
 use crate::num;
 use crate::pipeline::analyst::{shortlist as pick_shortlist, volatility_cap};
 use crate::pipeline::researcher::{MF_INSTRUMENT, asset_class_of, asset_metrics};
+use crate::pipeline::scenarios::Base;
 use crate::pipeline::whatif;
+use crate::rates::{self, Rates};
 use crate::series::Series;
 use std::collections::{BTreeMap, HashMap};
 
@@ -36,16 +40,35 @@ pub const FIXED_LIMITATIONS: [&str; 4] = [
     "Past performance does not predict future returns. This is analysis, not investment advice.",
 ];
 
-pub fn simulation_limitation() -> String {
+/// The rates an analysis was made with, as far as the limitations name them.
+#[derive(Clone, Copy)]
+struct UsedRates {
+    ten_year_pct: f64,
+    debt_pct: f64,
+}
+
+fn simulation_limitation(rates: Option<UsedRates>) -> String {
+    let debt = rates.map_or_else(
+        || format!("{}%", g(goals::LONG_RUN_DEBT_PCT)),
+        |used| {
+            format!(
+                "{}%, between today's 10-year bond yield of {}% and {}% over ten years",
+                g(used.debt_pct),
+                g(used.ten_year_pct),
+                g(goals::LONG_RUN_DEBT_PCT)
+            )
+        },
+    );
     format!(
-        "The goal-outcome simulation resamples this window's monthly returns, so its swings are no worse than the window's. Its average return is capped at long-run assumptions (equity {}%, debt {}%, gold {}% a year), which are judgement calls, not forecasts.",
+        "The goal-outcome simulation resamples this window's monthly returns, so its swings are no worse than the window's. Its average return is capped at long-run assumptions (equity {}%, debt {debt}, gold {}% a year), which are judgement calls, not forecasts.",
         g(goals::LONG_RUN_EQUITY_PCT),
-        g(goals::LONG_RUN_DEBT_PCT),
         g(goals::LONG_RUN_GOLD_PCT)
     )
 }
 
-fn benchmark_limitation(benchmarks: &Benchmarks) -> String {
+const DATED_SAFE_LIMITATION: &str = "Sharpe and Sortino ratios measure each return against the 91-day Treasury bill yield of its own year.";
+
+fn benchmark_limitation(benchmarks: &Benchmarks, dated: bool) -> String {
     let equity = if benchmarks.equity_key == bm::EQUITY_TR_PROXY {
         "the equity benchmark is the Nifty 50 total return, taken from the NAV of a Nifty 50 index fund (dividends reinvested, net of its roughly 0.2% fee, so it slightly understates the index)"
     } else {
@@ -53,6 +76,8 @@ fn benchmark_limitation(benchmarks: &Benchmarks) -> String {
     };
     let debt = if benchmarks.debt.is_some() {
         "the debt benchmark is the median return of today's open-ended debt funds, because no free debt index series exists (it includes longer-duration funds that take more risk than a short-horizon goal would)"
+    } else if dated {
+        "the debt benchmark grows at each year's 91-day Treasury bill yield, because no free debt index series exists"
     } else {
         "the debt benchmark is a flat 6% a year accrual, because no free debt index series exists"
     };
@@ -62,14 +87,21 @@ fn benchmark_limitation(benchmarks: &Benchmarks) -> String {
 /// What is said instead of "not modelled" when the after-tax view was asked for.
 const TAXES_SHOWN_BESIDE: &str = "The backtest, benchmark and out-of-sample figures are before tax and costs; only the goal outcome and the rebalancing line show them. Fund returns come from NAVs, which are already net of running costs, but no free source lists each fund's expense ratio, so costs are not part of the score.";
 
-fn limitations(benchmarks: &Benchmarks, notes: Vec<String>, taxed: bool) -> Vec<String> {
+fn limitations(
+    benchmarks: &Benchmarks,
+    notes: Vec<String>,
+    taxed: bool,
+    rates: Option<UsedRates>,
+) -> Vec<String> {
     let mut out = notes;
     out.push(SURVIVORSHIP_LIMITATION.into());
     out.push(IN_SAMPLE_LIMITATION.into());
-    out.push(benchmark_limitation(benchmarks));
-    out.push(simulation_limitation());
+    out.push(benchmark_limitation(benchmarks, rates.is_some()));
+    out.push(simulation_limitation(rates));
     out.extend(FIXED_LIMITATIONS.map(|line| {
-        if taxed && line.starts_with("Trading costs, exit loads and taxes") {
+        if rates.is_some() && line.starts_with("Sharpe and Sortino") {
+            DATED_SAFE_LIMITATION.into()
+        } else if taxed && line.starts_with("Trading costs, exit loads and taxes") {
             TAXES_SHOWN_BESIDE.into()
         } else {
             line.into()
@@ -90,6 +122,7 @@ pub struct Outcome {
     pub summary: BacktestSummary,
     /// What later "what if?" questions are answered from.
     pub saved: whatif::Saved,
+    pub scenarios: Option<Scenarios>,
 }
 
 /// The analyst's rule as it would have run at a past date: the same gates and score
@@ -118,6 +151,7 @@ fn validate_screen(
     universe: &[AssetRef],
     universe_prices: &Prices,
     assessment: &GoalAssessment,
+    safe: &SafeRate,
 ) -> Result<ScreenValidation, &'static str> {
     let groups: Vec<(String, String)> = universe
         .iter()
@@ -130,9 +164,12 @@ fn validate_screen(
                 .then(|| (a.ticker.clone(), class.to_string()))
         })
         .collect();
-    walk_forward(universe_prices, &groups, &|rows, labels| {
-        goal_scores(assessment, rows, labels)
-    })
+    walk_forward(
+        universe_prices,
+        &groups,
+        &|rows, labels| goal_scores(assessment, rows, labels),
+        safe,
+    )
     .ok_or("Screen validation was skipped: too few assets had enough history to test the screen.")
 }
 
@@ -167,7 +204,7 @@ fn out_of_sample(
             if elapsed_years(window) < min_history {
                 return None; // the gate would drop it: skip the maths
             }
-            asset_metrics(assets[ticker], window)
+            asset_metrics(assets[ticker], window, &benchmarks.safe)
         },
         &|metrics| {
             let screen = screen_for_goal(metrics, resolved, user_cap, &prefs.instruments);
@@ -195,6 +232,8 @@ pub struct Inputs<'a> {
     /// The benchmark downloads.
     pub downloaded: &'a BTreeMap<String, Series>,
     pub universe: &'a [AssetRef],
+    /// The rates to judge it by; `None` for the fixed ones of the original app.
+    pub rates: Option<&'a Rates>,
 }
 
 /// What each holding of the portfolio is for tax, in the order of its weights.
@@ -306,7 +345,11 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
         universe,
         ..
     } = *inputs;
-    let benchmarks = bm::select_benchmarks(inputs.downloaded, debt_peer_curve(universe, prices));
+    let mut benchmarks =
+        bm::select_benchmarks(inputs.downloaded, debt_peer_curve(universe, prices));
+    if inputs.rates.is_some() {
+        benchmarks.use_dated_safe_rate(rates::safe_rate());
+    }
     let shortlist = pf::attach_benchmark_stats(inputs.shortlist, prices, &benchmarks);
 
     let build = pf::build_portfolio(&shortlist, prices, &assessment.target_mix, prefs.capital)
@@ -320,12 +363,10 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
 
     let target_return = goals::target_return_pct(&prefs.target_return);
     let weight_total = num::py_sum(build.positions.iter().map(|p| p.weight_pct));
-    let long_run_pct = num::py_sum(
-        build
-            .positions
-            .iter()
-            .map(|p| p.weight_pct * goals::long_run_return_pct(&p.asset_class)),
-    ) / weight_total;
+    let ten_year = inputs.rates.map(|r| r.value(rates::Kind::TenYear));
+    let long_run_pct = num::py_sum(build.positions.iter().map(|p| {
+        p.weight_pct * rates::expected_pct(&p.asset_class, ten_year, assessment.horizon_years)
+    })) / weight_total;
     let rebalanced = prefs.tax.map(|choice| {
         rebalancing(
             &build,
@@ -340,23 +381,30 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
         rules: &tax::RULES,
         holdings: holdings_of(&build, prices),
     });
-    let outcome = simulation::goal_outcome(
-        &backtest.curve_series,
-        &GoalInputs {
-            horizon_years: assessment.horizon_years,
-            seed_text: inputs.seed,
-            capital: prefs.capital,
-            target_amount: prefs.target_amount,
-            target_return_pct: target_return,
-            return_ceiling_pct: Some(long_run_pct),
-            monthly_sip: prefs.monthly_sip,
-            step_up_pct: prefs.step_up_pct,
-            inflation_pct: prefs.inflation_pct,
-            target_in_todays_money: prefs.target_in_todays_money,
-            after_tax: after_inputs,
-        },
-    );
-    let validation = validate_screen(universe, prices, assessment);
+    let inputs_used = GoalInputs {
+        horizon_years: assessment.horizon_years,
+        seed_text: inputs.seed,
+        capital: prefs.capital,
+        target_amount: prefs.target_amount,
+        target_return_pct: target_return,
+        return_ceiling_pct: Some(long_run_pct),
+        monthly_sip: prefs.monthly_sip,
+        step_up_pct: prefs.step_up_pct,
+        inflation_pct: prefs.inflation_pct,
+        target_in_todays_money: prefs.target_in_todays_money,
+        after_tax: after_inputs,
+    };
+    let outcome = simulation::goal_outcome(&backtest.curve_series, &inputs_used);
+    // Only an analysis made with rates has anything to move them from.
+    let scenarios = ten_year.filter(|_| outcome.is_some()).map(|_| {
+        Base {
+            curve: &backtest.curve_series,
+            positions: &build.positions,
+            inputs: inputs_used,
+        }
+        .scenarios()
+    });
+    let validation = validate_screen(universe, prices, assessment, &benchmarks.safe);
     let oos = out_of_sample(universe, prices, prefs, &benchmarks);
 
     let saved = whatif::save(
@@ -364,11 +412,16 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
         &backtest.curve_series,
         held_series(&build, prices),
         long_run_pct,
+        ten_year,
     );
     let mut positions = build.positions;
     if let Some(monthly) = prefs.monthly_sip {
         pf::split_monthly(&mut positions, monthly);
     }
+    let used_rates = inputs.rates.map(|r| UsedRates {
+        ten_year_pct: r.value(rates::Kind::TenYear),
+        debt_pct: r.debt_return_pct(assessment.horizon_years),
+    });
     let mut assessment = assessment.clone();
     let cagr = backtest.portfolio.cagr_pct;
     if let Some(target) = target_return {
@@ -421,6 +474,7 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
         assessment,
         positions,
         saved,
+        scenarios,
         summary: BacktestSummary {
             start: backtest.start,
             end: backtest.end,
@@ -437,7 +491,7 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
             out_of_sample: oos.ok(),
             rebalancing: rebalanced,
             portfolio_notes: build.notes,
-            limitations: limitations(&benchmarks, notes, prefs.tax.is_some()),
+            limitations: limitations(&benchmarks, notes, prefs.tax.is_some(), used_rates),
         },
     })
 }

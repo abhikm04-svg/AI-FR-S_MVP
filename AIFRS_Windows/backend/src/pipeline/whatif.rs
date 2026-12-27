@@ -12,6 +12,7 @@ use crate::model::{
     BacktestSummary, GoalAssessment, GoalOutcome, Mix, PortfolioPosition, Risk, UserPrefs,
 };
 use crate::pipeline::analyst::RISK_SLABS;
+use crate::rates;
 use crate::series::Series;
 use serde::{Deserialize, Serialize};
 
@@ -29,6 +30,10 @@ pub struct Saved {
     /// The portfolio's monthly returns, as the report simulated them.
     pub returns: Vec<f64>,
     pub return_ceiling_pct: f64,
+    /// The bond yield debt's assumed return was worked from; absent in analyses
+    /// made before rates were kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ten_year_pct: Option<f64>,
     pub holdings: Vec<SavedHolding>,
 }
 
@@ -181,14 +186,23 @@ impl Analysis<'_> {
                     *mix.entry(holding.asset_class.clone()).or_insert(0.0) +=
                         100.0 * weight / total;
                 }
-                let (returns, ceiling) = if as_saved {
-                    (saved.returns.clone(), saved.return_ceiling_pct)
+                // Debt's assumed return depends on how long the money stays.
+                let same_time = saved.ten_year_pct.is_none()
+                    || values.horizon_years == self.assessment.horizon_years;
+                let ceiling = if as_saved && same_time {
+                    saved.return_ceiling_pct
                 } else {
-                    let ceiling = mix
-                        .iter()
-                        .map(|(class, pct)| pct * goals::long_run_return_pct(class) / 100.0)
-                        .sum();
-                    (rebalanced_returns(&saved.holdings, &weights), ceiling)
+                    let years = values.horizon_years;
+                    mix.iter()
+                        .map(|(class, pct)| {
+                            pct * rates::expected_pct(class, saved.ten_year_pct, years) / 100.0
+                        })
+                        .sum()
+                };
+                let returns = if as_saved {
+                    saved.returns.clone()
+                } else {
+                    rebalanced_returns(&saved.holdings, &weights)
                 };
                 let holdings: Vec<Holding> = saved
                     .holdings
@@ -369,11 +383,13 @@ pub fn save(
     curve: &Series,
     holdings: Vec<(&PortfolioPosition, Holding, Series)>,
     return_ceiling_pct: f64,
+    ten_year_pct: Option<f64>,
 ) -> Saved {
     Saved {
         seed: seed.into(),
         returns: monthly_returns(curve),
         return_ceiling_pct,
+        ten_year_pct,
         holdings: holdings
             .into_iter()
             .map(|(position, holding, series)| SavedHolding {

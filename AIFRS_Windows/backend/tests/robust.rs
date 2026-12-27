@@ -81,11 +81,11 @@ fn exercise(close: &Series) {
     for s in [close, &cleaned, &adjusted] {
         let _ = (s.returns(), s.month_ends(), s.weekly(), s.last_date());
         let _ = metrics::drawdowns(&s.values);
-        let _ = metrics::compute_risk_stats(s, 0.06);
+        let _ = metrics::compute_risk_stats(s, &Default::default());
         let _ = metrics::rolling_returns(s);
         let _ = metrics::rolling_stats(s);
         let _ = metrics::calendar_year_returns(s);
-        let _ = metrics::score_inputs(s);
+        let _ = metrics::score_inputs(s, &Default::default());
         let _ = metrics::monthly_curve(s);
         let monthly = simulation::monthly_returns(s);
         let _ = simulation::annual_return_pct(&monthly);
@@ -138,11 +138,12 @@ fn whole_run(histories: Vec<Series>, prefs: &UserPrefs) {
         .map(|a| a.ticker.clone())
         .zip(histories)
         .collect();
-    let found = researcher::universe_metrics(&universe, &prices);
+    let found = researcher::universe_metrics(&universe, &prices, &Default::default());
     let screened = analyst::screen(&found, prefs, &[]);
     let assessment = screened.assessment;
     let shortlist = analyst::shortlist(&screened.eligible);
     let result = backtester::analyse(&backtester::Inputs {
+        rates: None,
         shortlist: &shortlist,
         assessment: &assessment,
         prefs,

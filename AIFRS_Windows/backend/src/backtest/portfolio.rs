@@ -7,7 +7,7 @@
 
 use crate::backtest::benchmark::{self as bm, Benchmarks};
 use crate::backtest::metrics::{
-    RISK_FREE_RATE, RiskStats, calendar_year_returns, compute_risk_stats, monthly_curve,
+    RiskStats, calendar_year_returns, compute_risk_stats, monthly_curve,
 };
 use crate::model::{
     AssetMetrics, CurvePoint, Mix, PortfolioPosition, PortfolioStats, RelativeStats, YearReturn,
@@ -372,7 +372,7 @@ pub fn attach_benchmark_stats(
             };
             let stats = match (series, prices.get(&m.ticker)) {
                 (Some(series), Some(close)) if m.ticker != index_ticker => {
-                    bm::benchmark_relative(close, series, RISK_FREE_RATE)
+                    bm::benchmark_relative(close, series, &benchmarks.safe)
                 }
                 _ => None,
             };
@@ -427,15 +427,15 @@ pub fn backtest_portfolio(
         return None;
     }
     let curve = bm::rebalanced_curve(&frame, &weights);
-    let stats = compute_risk_stats(&curve, RISK_FREE_RATE)?;
+    let stats = compute_risk_stats(&curve, &benchmarks.safe)?;
 
-    let bench = bm::policy_benchmark(target_mix, benchmarks, &frame.dates, RISK_FREE_RATE);
+    let bench = bm::policy_benchmark(target_mix, benchmarks, &frame.dates);
     let bench_stats = bench
         .as_ref()
-        .and_then(|b| compute_risk_stats(b, RISK_FREE_RATE));
+        .and_then(|b| compute_risk_stats(b, &benchmarks.safe));
     let relative = bench
         .as_ref()
-        .and_then(|b| bm::benchmark_relative(&curve, b, RISK_FREE_RATE));
+        .and_then(|b| bm::benchmark_relative(&curve, b, &benchmarks.safe));
 
     let bench_years = bench
         .as_ref()

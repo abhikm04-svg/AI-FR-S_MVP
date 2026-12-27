@@ -5,7 +5,7 @@
 //! proxies and rebalanced yearly: the Nifty 50 total return (an index fund's NAV,
 //! else the price index), GOLDBEES, and the median debt fund (else a flat accrual).
 
-use crate::backtest::metrics::{clean_prices, elapsed_years};
+use crate::backtest::metrics::{SafeRate, clean_prices, elapsed_years};
 use crate::model::Mix;
 use crate::num;
 use crate::series::{Frame, Series, add_months, days_between, outer_join};
@@ -34,9 +34,24 @@ pub struct Benchmarks {
     pub equity_key: &'static str,
     pub equity_name: &'static str,
     pub debt_name: &'static str,
+    /// What risk taken is measured against.
+    pub safe: SafeRate,
 }
 
 const ACCRUAL_NAME: &str = "6% debt accrual";
+/// The accrual's name when each year grows at its own safe return.
+const BILL_ACCRUAL_NAME: &str = "Treasury bill accrual";
+
+impl Benchmarks {
+    /// Measures risk against each year's own safe yield, and names the debt leg
+    /// after it where no debt funds stand in.
+    pub fn use_dated_safe_rate(&mut self, safe: SafeRate) {
+        self.safe = safe;
+        if self.debt.is_none() {
+            self.debt_name = BILL_ACCRUAL_NAME;
+        }
+    }
+}
 
 /// The value (base 100) of the median fund: each day's median return across the funds
 /// that have a price that day, so no fund needs to exist throughout.
@@ -97,6 +112,7 @@ pub fn select_benchmarks(
         equity_key,
         equity_name,
         debt_name,
+        safe: SafeRate::default(),
     }
 }
 
@@ -148,7 +164,7 @@ fn changes(values: &[f64]) -> Vec<f64> {
 pub fn benchmark_relative(
     asset: &Series,
     bench: &Series,
-    risk_free: f64,
+    safe: &SafeRate,
 ) -> Option<BenchmarkStats> {
     let frame = align_prices(&[asset, bench]);
     if frame.len() < MIN_ALIGNED_OBSERVATIONS {
@@ -161,10 +177,13 @@ pub fn benchmark_relative(
     let asset = changes(&frame.columns[0]);
     let bench = changes(&frame.columns[1]);
     let ppy = asset.len() as f64 / years;
-    let rf_period = (1.0 + risk_free).powf(1.0 / ppy) - 1.0;
+    let rf: Vec<f64> = frame.dates[1..]
+        .iter()
+        .map(|d| (1.0 + safe.at(*d)).powf(1.0 / ppy) - 1.0)
+        .collect();
 
-    let bench_excess: Vec<f64> = bench.iter().map(|r| r - rf_period).collect();
-    let asset_excess: Vec<f64> = asset.iter().map(|r| r - rf_period).collect();
+    let bench_excess: Vec<f64> = bench.iter().zip(&rf).map(|(r, f)| r - f).collect();
+    let asset_excess: Vec<f64> = asset.iter().zip(&rf).map(|(r, f)| r - f).collect();
     let var_b = num::variance(&bench_excess);
     if var_b < 1e-14 {
         return None;
@@ -238,10 +257,24 @@ pub fn rebalanced_curve(frame: &Frame, weights: &[f64]) -> Series {
     }
 }
 
-fn accrual(window: &[Date], rate: f64) -> Vec<Option<f64>> {
+/// Money left at the safe rate, at each date of `window`.
+fn accrual(window: &[Date], safe: &SafeRate) -> Vec<Option<f64>> {
+    let Some(&first) = window.first() else {
+        return Vec::new();
+    };
+    let (mut base, mut from, mut rate) = (100.0, first, safe.at(first));
+    let grown = |base: f64, rate: f64, from: Date, to: Date| {
+        base * (1.0 + rate).powf(days_between(from, to) as f64 / 365.0)
+    };
     window
         .iter()
-        .map(|d| Some(100.0 * (1.0 + rate).powf(days_between(window[0], *d) as f64 / 365.0)))
+        .map(|&date| {
+            if safe.at(date) != rate {
+                base = grown(base, rate, from, date);
+                (from, rate) = (date, safe.at(date));
+            }
+            Some(grown(base, rate, from, date))
+        })
         .collect()
 }
 
@@ -272,12 +305,7 @@ fn reindex_forward(series: &Series, window: &[Date]) -> Vec<Option<f64>> {
 /// The mix-weighted benchmark on the dates of `window`. A leg that could not be
 /// downloaded is dropped and its weight re-spread, so a missing gold series never
 /// silently zeroes the benchmark.
-pub fn policy_benchmark(
-    mix: &Mix,
-    benchmarks: &Benchmarks,
-    window: &[Date],
-    risk_free: f64,
-) -> Option<Series> {
+pub fn policy_benchmark(mix: &Mix, benchmarks: &Benchmarks, window: &[Date]) -> Option<Series> {
     if window.len() < MIN_ALIGNED_OBSERVATIONS {
         return None;
     }
@@ -295,7 +323,7 @@ pub fn policy_benchmark(
         }
     }
     if let (Some(weight), None) = (share("debt"), &benchmarks.debt) {
-        columns.push(accrual(window, risk_free));
+        columns.push(accrual(window, &benchmarks.safe));
         weights.push(weight);
     }
     if weights.is_empty() {
@@ -324,9 +352,54 @@ mod tests {
         };
         let flat = series(|_| 100.0);
         let moving = series(|i| 100.0 + (i % 7) as f64);
-        let stats = benchmark_relative(&flat, &moving, 0.06).unwrap();
+        let stats = benchmark_relative(&flat, &moving, &SafeRate::default()).unwrap();
         // Stored as NaN it would read back as nothing, and the run with it.
         assert_eq!(stats.correlation, None);
         assert_eq!(stats.beta, 0.0);
+    }
+}
+
+#[cfg(test)]
+mod safe_rate_tests {
+    use super::*;
+    use crate::backtest::metrics::{RISK_FREE_RATE, compute_risk_stats};
+    use jiff::civil::date;
+
+    #[test]
+    fn each_year_is_judged_by_its_own_safe_rate() {
+        let safe = SafeRate::new(vec![(date(2025, 1, 1), 0.07), (date(2024, 1, 1), 0.05)]);
+        assert_eq!(
+            safe.at(date(2023, 6, 1)),
+            0.05,
+            "before the first year known"
+        );
+        assert_eq!(safe.at(date(2024, 12, 31)), 0.05);
+        assert_eq!(safe.at(date(2026, 6, 1)), 0.07, "after the last year known");
+        assert_eq!(SafeRate::default().at(date(2024, 1, 1)), RISK_FREE_RATE);
+
+        // Money left for a year at 5% and then a year at 7%.
+        let window = [date(2024, 1, 1), date(2025, 1, 1), date(2026, 1, 1)];
+        let grown: Vec<f64> = accrual(&window, &safe).into_iter().flatten().collect();
+        let first = 100.0 * 1.05f64.powf(366.0 / 365.0);
+        assert!((grown[1] - first).abs() < 1e-9, "{grown:?}");
+        assert!((grown[2] - first * 1.07).abs() < 1e-9, "{grown:?}");
+    }
+
+    #[test]
+    fn a_higher_safe_rate_lowers_the_sharpe_ratio_of_the_same_prices() {
+        let points: Vec<_> = (0..400)
+            .map(|i| {
+                let step = if i % 2 == 0 { 1.0 } else { 0.0 };
+                let date = crate::series::from_day_number(20_000 + i);
+                (date, 100.0 + i as f64 * 0.1 + step)
+            })
+            .collect();
+        let prices = Series::from_points(points);
+        let low =
+            compute_risk_stats(&prices, &SafeRate::new(vec![(date(2000, 1, 1), 0.03)])).unwrap();
+        let high =
+            compute_risk_stats(&prices, &SafeRate::new(vec![(date(2000, 1, 1), 0.08)])).unwrap();
+        assert!(low.sharpe > high.sharpe);
+        assert_eq!(low.cagr, high.cagr);
     }
 }

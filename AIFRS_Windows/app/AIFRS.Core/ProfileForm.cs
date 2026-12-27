@@ -62,6 +62,89 @@ public sealed class ProfileForm
     public string MonthlySip { get; set; } = "";
     public string StepUp { get; set; } = "";
     public string Inflation { get; set; } = "4";
+
+    /// <summary>What the box was last filled with; anything else in it was typed by the person.</summary>
+    private string? _inflationStart = "4";
+
+    /// <summary>Puts in the rate an earlier analysis was made with, as the person's own.</summary>
+    public void KeepInflation(string value)
+    {
+        Inflation = value;
+        _inflationStart = null;
+    }
+
+    /// <summary>The years the suggested figures are asked for.</summary>
+    public double RateYears => Number(Horizon) is { } years && years is >= 0.5 and <= 50 ? Math.Min(years, LongestSimulated) : 10;
+
+    /// <summary>Fills the inflation box from the latest official figure, unless the person has changed it.</summary>
+    public bool Suggest(RatesNow rates)
+    {
+        if (Inflation != _inflationStart)
+        {
+            return false;
+        }
+
+        Inflation = _inflationStart = Math.Clamp(rates.InflationPct, 0, 20).ToString("0.##", CultureInfo.InvariantCulture);
+        return true;
+    }
+
+    /// <summary>The same, for a box that may have been typed in while the rates were loading.</summary>
+    public bool Suggest(RatesNow rates, string inBox)
+    {
+        Inflation = inBox;
+        return Suggest(rates);
+    }
+
+    /// <summary>How the suggested inflation was worked out.</summary>
+    public static string InflationBasis(RatesNow rates)
+    {
+        var latest = rates.Rates.FirstOrDefault(r => r.Kind == "inflation");
+        var from = latest is null
+            ? "the latest official figure"
+            : $"the latest figure, {Format.Pct(latest.ValuePct, 2)} ({Results.Dated(latest)}),";
+        return $"{Format.Pct(rates.InflationPct, 2)} a year over {Format.Years(rates.Years)} starts from {from} "
+            + $"and eases to the {Format.Pct(rates.TargetPct, 0)} official target (to {rates.TargetUntil}) within three years. "
+            + "It is not a forecast, and education and healthcare costs can differ. Change the rate to suit your goal.";
+    }
+
+    /// <summary>The rates as they stand, one line each.</summary>
+    public static string RateLines(RatesNow rates) => string.Join(
+        "\n",
+        rates.Rates.Select(r => $"{r.Label}: {Format.Pct(r.ValuePct, 2)}. {Results.Dated(r)}.")
+            .Append($"Debt is assumed to earn at most {Format.Pct(rates.DebtReturnPct, 2)} a year over {Format.Years(rates.Years)}, "
+                + "moving from today's bond yield to a long-run assumption."));
+
+    /// <summary>The values typed over the shipped ones, or why one cannot be read.</summary>
+    public static (IReadOnlyList<RateChange> Changes, string Error) RateChanges(
+        IReadOnlyList<(string Kind, string Text)> typed)
+    {
+        var changes = new List<RateChange>();
+        foreach (var (kind, text) in typed.Where(t => !string.IsNullOrWhiteSpace(t.Text)))
+        {
+            if (Number(text) is not { } value)
+            {
+                return ([], $"\"{text}\" is not a number.");
+            }
+
+            changes.Add(new RateChange(kind, value));
+        }
+
+        return (changes, "");
+    }
+
+    /// <summary>What a typed rate changes.</summary>
+    public const string RatesNote =
+        "Interest rates come with the app and are not downloaded. Type newer official figures here, dated today. "
+        + "The calculations use the bond yield and inflation; the repo rate and Treasury bill yield you type are only shown.";
+
+    /// <summary>The rates that can be typed over, with their names.</summary>
+    public static IReadOnlyList<(string Kind, string Label)> RateKinds { get; } =
+    [
+        ("repo", "RBI repo rate (%)"),
+        ("treasury_bill", "91-day Treasury bill (%)"),
+        ("ten_year", "10-year bond yield (%)"),
+        ("inflation", "Inflation now (%)"),
+    ];
     public bool TargetInTodaysMoney { get; set; }
     public bool ShowAfterTax { get; set; } = true;
     public string Slab { get; set; } = NoSlab;

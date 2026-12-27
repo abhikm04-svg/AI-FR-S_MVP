@@ -117,10 +117,10 @@ public sealed class WhatIfModel
             TargetAmount = Number(asked.TargetAmount),
             MonthlySip = values.MonthlySip is > 0 ? Number(values.MonthlySip) : "",
             StepUp = values.StepUpPct is > 0 ? Number(values.StepUpPct) : "",
-            Inflation = Number(asked.InflationPct),
             TargetInTodaysMoney = asked.TargetInTodaysMoney,
             ShowAfterTax = asked.Tax is not null,
         };
+        form.KeepInflation(Number(asked.InflationPct));
         form.Instruments.Clear();
         form.Instruments.AddRange(asked.Instruments);
         if (asked.Tax is { } tax)

@@ -398,6 +398,7 @@ fn case() -> Case {
 
 fn inputs(case: &Case) -> report::Inputs<'_> {
     report::Inputs {
+        ten_year_pct: None,
         portfolio: &case.portfolio,
         prices: &case.prices,
         benchmarks: &case.benchmarks,

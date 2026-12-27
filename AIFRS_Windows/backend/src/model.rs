@@ -399,3 +399,29 @@ pub struct BacktestSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rebalancing: Option<Rebalancing>,
 }
+
+/// Past returns with the rise in prices over the same years taken out.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct AfterInflation {
+    /// Yearly consumer price inflation over the backtest.
+    pub inflation_pct: f64,
+    pub portfolio_pct: f64,
+    pub benchmark_pct: Option<f64>,
+}
+
+/// The goal with one thing moved.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Scenario {
+    /// "rates" or "inflation".
+    pub about: String,
+    pub change_points: f64,
+    pub probability_of_target: Option<f64>,
+    pub p50_inr: Option<f64>,
+    pub p50_today_inr: Option<f64>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Scenarios {
+    pub list: Vec<Scenario>,
+    pub notes: Vec<String>,
+}
