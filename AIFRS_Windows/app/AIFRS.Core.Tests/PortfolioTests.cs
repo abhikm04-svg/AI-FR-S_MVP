@@ -91,6 +91,7 @@ public sealed class PortfolioTests(Engine engine, Statements statements)
         var preview = await api.AiPreview();
         Assert.DoesNotContain("ZZNAME", preview.Request, StringComparison.Ordinal);
         Assert.DoesNotContain("Invented", preview.Request, StringComparison.Ordinal);
+        Assert.Contains("Beta Flexi Cap Fund", preview.Request, StringComparison.Ordinal);
         var refused = await Assert.ThrowsAsync<ApiException>(() => api.AiCommentary(preview.Id));
         Assert.Contains("Connect an AI provider", refused.Message, StringComparison.Ordinal);
 

@@ -490,7 +490,10 @@ public class JourneyTests
             app.Press("PreviewAi");
             var request = app.Find("AiRequest").AsTextBox().Text;
             Assert.DoesNotContain("ZZNAME", request, StringComparison.Ordinal);
+            // The whole of what would be sent is shown, to its last figure.
             Assert.Contains("Beta Flexi Cap Fund", request, StringComparison.Ordinal);
+            Assert.Contains("backtest_of_todays_mix", request, StringComparison.Ordinal);
+            Assert.EndsWith("}", request.TrimEnd(), StringComparison.Ordinal);
         }
 
         // It is still there when the app is opened again, and can be deleted.

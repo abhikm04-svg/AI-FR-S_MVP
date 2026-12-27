@@ -357,14 +357,16 @@ internal sealed partial class PortfolioPage : UserControl
         var see = Ui.Button("See what would be sent", "PreviewAi", () => _shell.Do(async () =>
         {
             var preview = await _shell.Api.AiPreview();
+            // Multiple lines must be allowed before the text is set, or only
+            // the first line is kept: what is shown has to be all that is sent.
             var request = new TextBox
             {
-                Text = preview.Request,
-                IsReadOnly = true,
                 AcceptsReturn = true,
+                IsReadOnly = true,
                 TextWrapping = TextWrapping.Wrap,
                 MaxHeight = 320,
             }.Id("AiRequest");
+            request.Text = preview.Request;
             var send = Ui.Button("I agree: send exactly this", "SendAi", () => _shell.Do(async () =>
             {
                 Draw(shown, new List<Block> { new Note("Waiting for the AI provider…") });
