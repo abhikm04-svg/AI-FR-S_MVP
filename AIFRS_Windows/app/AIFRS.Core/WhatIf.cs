@@ -73,7 +73,7 @@ public sealed class WhatIfModel
         Sip = new(
             "WhatIfSip", "Monthly investment", sip, sip > 0 ? Round(sip / 10, 500) : 1000,
             0, Math.Min(Math.Max(sip * 3, 100_000), SipMax), v => Format.Inr(v));
-        StepUp = new("WhatIfStepUp", "Yearly step-up", values.StepUpPct ?? 0, 1, 0, 50, v => Format.Pct(v, 0));
+        StepUp = new("WhatIfStepUp", "Yearly step-up", values.StepUpPct ?? 0, 1, 0, 50, v => v.ToString("0.##", CultureInfo.InvariantCulture) + "%");
         Years = new(
             "WhatIfYears", "Years", values.HorizonYears, 0.5, 0.5,
             Math.Min(Math.Max(values.HorizonYears, 40), MostYears), Format.Years);
@@ -146,7 +146,8 @@ public sealed class WhatIfModel
         return form;
     }
 
-    private static string Number(double? value) => value?.ToString("0.##", CultureInfo.InvariantCulture) ?? "";
+    /// <summary>In full, so that a value nobody moved reaches the new analysis unchanged.</summary>
+    private static string Number(double? value) => value?.ToString(CultureInfo.InvariantCulture) ?? "";
 
     /// <summary>A step with one leading digit, and no smaller than <paramref name="least"/>.</summary>
     private static double Round(double amount, double least)

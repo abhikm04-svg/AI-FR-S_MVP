@@ -1032,6 +1032,11 @@ async fn what_if_answers_from_the_finished_analysis() {
     let safer = w
         .post(&path, moved(&start, &json!({"risk": "Ultra Conservative"})))
         .await;
+    assert!(
+        safer["notes"]
+            .to_string()
+            .contains("keeps three quarters of the equity for each level down")
+    );
     let equity = |answer: &Value| answer["mix"]["equity"].as_f64().unwrap();
     assert!((equity(&safer) - equity(&same) * 0.5625).abs() < 1e-6);
     let total: f64 = safer["mix"]

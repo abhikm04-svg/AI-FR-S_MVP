@@ -197,7 +197,7 @@ impl Analysis<'_> {
                 "A higher risk level keeps this mix: it is the most your goal allows. A full analysis may choose other holdings."
                     .into()
             } else {
-                "Same holdings with less in equity. A full analysis at this risk level may choose others."
+                "This estimate keeps three quarters of the equity for each level down. A full analysis applies the level's volatility limit instead, so its mix and holdings may differ."
                     .into()
             });
         }

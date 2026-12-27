@@ -30,6 +30,9 @@ public sealed class WhatIfTests(Engine engine) : IClassFixture<Engine>
         Assert.Equal("Starting amount: ₹1,23,457", model.Capital.Header);
         Assert.Equal("Risk level: Moderate", model.Risk.Header);
         Assert.Equal("Years: 7 years", model.Years.Header);
+        Assert.Equal("Yearly step-up: 7.25%", model.StepUp.Header);
+        model.StepUp.Position = 1;
+        Assert.Equal("Yearly step-up: 8.25%", model.StepUp.Header);
     }
 
     [Fact]
@@ -97,6 +100,14 @@ public sealed class WhatIfTests(Engine engine) : IClassFixture<Engine>
         Assert.Equal(("Moderate", ProfileForm.NoSlab), (plain.Risk, plain.Slab));
         var unchosen = new WhatIfModel(Start(new(1, null, null, 3, "Moderate"), tax: new(30, false, 0, 1, 0.1))).Form();
         Assert.Equal((true, ProfileForm.NoSlab), (unchosen.ShowAfterTax, unchosen.Slab));
+    }
+
+    [Fact]
+    public void Values_nobody_moved_reach_the_form_in_full()
+    {
+        var form = new WhatIfModel(Start(new(100000.125, null, 7.25, 7.125, "Moderate"), tax: new(30, true, 0, 0.004, 0.025))).Form();
+        Assert.Equal(("100000.125", "7.25", "7.125", "0.004", "0.025"), (form.Capital, form.StepUp, form.Horizon, form.ExitLoad, form.TradingCost));
+        Assert.Equal((0.004, 0.025), (form.Request().Tax!.ExitLoadPct, form.Request().Tax!.TradingCostPct));
     }
 
     [Fact]

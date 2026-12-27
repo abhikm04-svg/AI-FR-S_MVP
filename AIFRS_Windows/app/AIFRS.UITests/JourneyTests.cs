@@ -385,7 +385,7 @@ public class JourneyTests
         foreach (var expected in new[]
         {
             "What if?", "Starting amount: ₹", "Risk level: Ultra Conservative",
-            "A full analysis at this risk level may choose others.", Flat(Legal.Disclaimer),
+            "keeps three quarters of the equity for each level down", Flat(Legal.Disclaimer),
         })
         {
             // The whole screen in the message: CI is the only place this runs.
