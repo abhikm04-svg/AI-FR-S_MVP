@@ -109,6 +109,12 @@ public sealed record GoalOutcome
     public double? NeededForInr { get; init; }
     public double? NeededMonthlyInr { get; init; }
     public double? NeededMonthlyLikelyInr { get; init; }
+    public double? InflationPct { get; init; }
+    public bool TargetInTodaysMoney { get; init; }
+    public double? TargetTodayInr { get; init; }
+    [JsonPropertyName("p10_today_inr")] public double? P10TodayInr { get; init; }
+    [JsonPropertyName("p50_today_inr")] public double? P50TodayInr { get; init; }
+    [JsonPropertyName("p90_today_inr")] public double? P90TodayInr { get; init; }
 }
 
 public sealed record RuleResult
@@ -201,7 +207,9 @@ public sealed record NewSession(
     double? Capital,
     double? TargetAmount,
     double? MonthlySip = null,
-    double? StepUpPct = null);
+    double? StepUpPct = null,
+    double? InflationPct = null,
+    bool TargetInTodaysMoney = false);
 
 public static class Json
 {

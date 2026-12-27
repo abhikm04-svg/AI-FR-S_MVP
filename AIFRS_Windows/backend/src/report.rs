@@ -93,6 +93,14 @@ pub fn fact_sheet(facts: &Facts) -> Value {
             sheet["goal"][name] = json!(value);
         }
     }
+    if let Some(rate) = facts.prefs.inflation_pct {
+        sheet["goal"]["assumed_inflation_pct"] = json!(rate);
+        sheet["goal"]["target_amount_is_in"] = json!(if facts.prefs.target_in_todays_money {
+            "today's rupees"
+        } else {
+            "the rupees of the day the horizon ends"
+        });
+    }
     sheet
 }
 
@@ -120,7 +128,7 @@ Write a structured report following the EXACT format below. The app separately s
 (Max 120 words: how the asset classes fit together, and why the mix differs from a list of the highest past returns.)
 
 # **What the Backtest Shows**
-(Max 120 words: monthly amounts in the fact sheet are simulation results only; never tell the person to start, raise or make any investment. Cover the illustrative portfolio against its benchmark, the worst fall, and the simulated chance of reaching the goal if one is given. The headline backtest holds today's picks over history they were chosen from, so it flatters them. If the fact sheet has an out_of_sample result (the whole rule re-run as it would have run each past year), give those figures against their benchmark and say how many years the rule beat it; treat that as the fairer guide.)
+(Max 120 words: figures in today's rupees rest on the assumed inflation rate, so say it is an assumption. Monthly amounts in the fact sheet are simulation results only; never tell the person to start, raise or make any investment. Cover the illustrative portfolio against its benchmark, the worst fall, and the simulated chance of reaching the goal if one is given. The headline backtest holds today's picks over history they were chosen from, so it flatters them. If the fact sheet has an out_of_sample result (the whole rule re-run as it would have run each past year), give those figures against their benchmark and say how many years the rule beat it; treat that as the fairer guide.)
 
 # **Indian Market Context**
 (Max 50 words: general factors such as inflation, RBI policy and sector growth. No forecasts.)
@@ -212,6 +220,33 @@ pub fn plain(facts: &Facts, notice: &str) -> String {
                 rupees(invested),
                 g(outcome.horizon_years),
             ));
+        }
+        if let Some(rate) = outcome.inflation_pct {
+            if let (Some(today), Some(then)) = (
+                outcome.target_today_inr,
+                outcome.target_inr.or(outcome.needed_for_inr),
+            ) {
+                lines.push(format!(
+                    "At an assumed {}% inflation a year, {} in {} years is {} in today's rupees.",
+                    g(rate),
+                    rupees(then),
+                    g(outcome.horizon_years),
+                    rupees(today),
+                ));
+            }
+            if let (Some(poor), Some(typical), Some(good)) = (
+                outcome.p10_today_inr,
+                outcome.p50_today_inr,
+                outcome.p90_today_inr,
+            ) {
+                lines.push(format!(
+                    "Poor, typical and good outcomes in today's rupees, at {}% inflation: {}, {} and {}.",
+                    g(rate),
+                    rupees(poor),
+                    rupees(typical),
+                    rupees(good),
+                ));
+            }
         }
         if let (Some(target), Some(half), Some(likely)) = (
             outcome.needed_for_inr,

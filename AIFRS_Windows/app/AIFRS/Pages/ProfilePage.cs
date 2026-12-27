@@ -11,6 +11,7 @@ internal sealed partial class ProfilePage : UserControl
     private readonly TextBlock _errors = Ui.Text("").Id("FormErrors");
     private readonly Button _submit;
     private readonly List<Action> _typed = [];
+    private readonly TextBlock _inflationHint = Ui.Muted("").Id("FutureAmount");
 
     public ProfilePage(IShell shell)
     {
@@ -54,6 +55,10 @@ internal sealed partial class ProfilePage : UserControl
                 hint.Text = _form.GoalHint;
             });
 
+        var todays = new CheckBox { Content = "My target is in today's rupees", IsChecked = false }.Id("TodaysMoney");
+        todays.Checked += (_, _) => Change(() => _form.TargetInTodaysMoney = true);
+        todays.Unchecked += (_, _) => Change(() => _form.TargetInTodaysMoney = false);
+
         var data = Ui.Muted("").Id("DataStatus");
         Content = Ui.Page(Ui.Column(
             16,
@@ -75,6 +80,10 @@ internal sealed partial class ProfilePage : UserControl
                 Input("Capital to deploy (₹, optional)", "Capital", _form.Capital, v => _form.Capital = v),
                 Input("Target amount (₹, optional)", "TargetAmount", _form.TargetAmount, v => _form.TargetAmount = v)),
             Ui.Muted("Target amount: the sum you need by the end of the horizon. Used to estimate your chance of getting there, and the monthly amount that reached it in the simulations."),
+            todays,
+            Input("Inflation a year (%)", "Inflation", _form.Inflation, v => _form.Inflation = v),
+            _inflationHint,
+            Ui.Muted(ProfileForm.InflationSource),
             Ui.Row(
                 12,
                 Input("Monthly investment (₹, optional)", "MonthlySip", _form.MonthlySip, v => _form.MonthlySip = v),
@@ -119,6 +128,7 @@ internal sealed partial class ProfilePage : UserControl
         change();
         var errors = _form.Errors();
         _errors.Text = string.Join("\n", errors);
+        _inflationHint.Text = _form.InflationHint;
         _submit.IsEnabled = errors.Count == 0;
     }
 

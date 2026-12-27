@@ -224,6 +224,8 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
             return_ceiling_pct: Some(long_run_pct),
             monthly_sip: prefs.monthly_sip,
             step_up_pct: prefs.step_up_pct,
+            inflation_pct: prefs.inflation_pct,
+            target_in_todays_money: prefs.target_in_todays_money,
         },
     );
     let validation = validate_screen(universe, prices, assessment);
@@ -262,6 +264,13 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
             "The backtest figures are for a one-time investment. The simulation invests the monthly amount at the start of each month and raises it every 12 months by any step-up."
                 .into(),
         );
+    }
+
+    if let Some(rate) = prefs.inflation_pct {
+        notes.push(format!(
+            "Amounts in today's rupees assume inflation of {}% in every year. Actual inflation will differ, and some costs, such as education or healthcare, can rise faster.",
+            g(rate)
+        ));
     }
 
     Ok(Outcome {

@@ -97,6 +97,8 @@ fn prefs(target: &str, capital: Option<f64>, amount: Option<f64>, years: f64) ->
     UserPrefs {
         monthly_sip: capital.map(|c| c / 10.0),
         step_up_pct: amount.map(|_| 10.0),
+        inflation_pct: capital.map(|_| 6.0),
+        target_in_todays_money: capital.is_some() && amount.is_some(),
         instruments: vec!["Stocks".into(), "Mutual Funds/ETFs".into()],
         risk: Risk::One("Aggressive".into()),
         target_return: target.into(),

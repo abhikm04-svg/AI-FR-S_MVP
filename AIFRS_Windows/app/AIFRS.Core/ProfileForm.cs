@@ -29,6 +29,14 @@ public sealed class ProfileForm
     private const double TargetMax = 1e12;
     private const double SipMax = 1e9;
     private const double StepUpMax = 50;
+    private const double InflationMax = 20;
+    private const double LongestSimulated = 40;
+
+    /// <summary>Where the rate the form starts with comes from.</summary>
+    public const string InflationSource =
+        "4% is the Government of India's consumer price inflation target for April 2026 to March 2031 "
+        + "(notified 25 March 2026). It is a target, not a forecast: prices, education and healthcare especially, "
+        + "can rise faster. Change it to suit your goal.";
 
     public List<string> Instruments { get; } = ["Stocks", "Mutual Funds/ETFs"];
     public bool RiskIsRange { get; set; }
@@ -42,6 +50,31 @@ public sealed class ProfileForm
     public string TargetAmount { get; set; } = "";
     public string MonthlySip { get; set; } = "";
     public string StepUp { get; set; } = "";
+    public string Inflation { get; set; } = "4";
+    public bool TargetInTodaysMoney { get; set; }
+
+    /// <summary>The target in the other kind of rupees, shown before a run; empty until it can be worked out.</summary>
+    public string InflationHint
+    {
+        get
+        {
+            if (Number(TargetAmount) is not (> 0 and <= TargetMax) || Number(Horizon) is not (>= 0.5 and <= 50)
+                || Number(Inflation) is not (>= 0 and <= InflationMax))
+            {
+                return "";
+            }
+
+            var amount = Number(TargetAmount)!.Value;
+            var years = Math.Min(Number(Horizon)!.Value, LongestSimulated);
+            var rate = Number(Inflation)!.Value;
+            var factor = Math.Pow(1 + (rate / 100), years);
+            var when = $"in {Format.Years(years)}";
+            var at = $"at {rate.ToString("0.##", CultureInfo.InvariantCulture)}% inflation a year";
+            return TargetInTodaysMoney
+                ? $"{Format.Inr(amount)} in today's rupees is about {Format.Inr(amount * factor)} {when} {at}. The chance is worked out for {Format.Inr(amount * factor)}."
+                : $"{Format.Inr(amount)} {when} is worth about {Format.Inr(amount / factor)} in today's rupees {at}. If you meant today's rupees, tick the box: the target becomes about {Format.Inr(amount * factor)}.";
+        }
+    }
 
     public string GoalHint => GoalOptions.First(g => g.Value == GoalType).Hint;
 
@@ -91,6 +124,18 @@ public sealed class ProfileForm
             errors.Add("Enter a yearly step-up between 0 and 50 per cent, or leave it blank.");
         }
 
+        if (!string.IsNullOrWhiteSpace(Inflation)
+            && (Number(Inflation) is not (>= 0 and <= InflationMax)
+                || Math.Abs((Number(Inflation)!.Value * 100) - Math.Round(Number(Inflation)!.Value * 100)) > 1e-6))
+        {
+            errors.Add("Enter an inflation rate between 0 and 20 per cent, with at most two decimals, or leave it blank.");
+        }
+
+        if (TargetInTodaysMoney && (string.IsNullOrWhiteSpace(TargetAmount) || string.IsNullOrWhiteSpace(Inflation)))
+        {
+            errors.Add("Enter a target amount and an inflation rate to use today's rupees.");
+        }
+
         return errors;
     }
 
@@ -103,7 +148,9 @@ public sealed class ProfileForm
         Number(Capital),
         Number(TargetAmount),
         Number(MonthlySip),
-        Number(StepUp));
+        Number(StepUp),
+        Number(Inflation),
+        TargetInTodaysMoney);
 
     private static int IndexOf(string risk) => RiskOptions.ToList().IndexOf(risk);
 

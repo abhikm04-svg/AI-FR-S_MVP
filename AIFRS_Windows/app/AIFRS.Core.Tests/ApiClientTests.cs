@@ -62,6 +62,20 @@ public sealed class ApiClientTests(Engine engine) : IClassFixture<Engine>
     }
 
     [Fact]
+    public async Task A_target_in_todays_rupees_reaches_the_engine_and_comes_back()
+    {
+        await Api.ChangeSettings("");
+        var (id, _) = await Run(new ProfileForm { Capital = "900000", TargetAmount = "2000000", TargetInTodaysMoney = true });
+        var outcome = (await Api.Session(id)).Backtest!.GoalOutcome!;
+
+        Assert.Equal((4d, true), (outcome.InflationPct, outcome.TargetInTodaysMoney));
+        Assert.Equal(2000000, outcome.TargetTodayInr!.Value, 1);
+        Assert.Equal(2000000 * Math.Pow(1.04, 10), outcome.TargetInr!.Value, 1);
+        Assert.True(outcome.P50TodayInr < outcome.P50Inr);
+        Assert.True(outcome.P10TodayInr <= outcome.P90TodayInr);
+    }
+
+    [Fact]
     public async Task A_connected_provider_writes_the_commentary_and_the_disclaimer_stays()
     {
         var settings = await Api.ChangeSettings("gemini", new ProviderUpdate("gemini", Key: "test-key-123"));
