@@ -13,9 +13,10 @@ This is an AI-generated overview for information and education only. AIFRS compu
 
 You need 64-bit Windows 10 (1809 or later) or Windows 11. No administrator rights are needed.
 
-1. Get `setup.exe`. There is no published release yet: open the repository's **Actions** tab, choose the
-   latest successful "AIFRS Windows" run on the `aifrs-windows` branch, and download the `aifrs-setup`
-   artifact (GitHub asks you to sign in, and keeps it for 7 days).
+1. Get `setup.exe` from the repository's [Releases page](https://github.com/abhikm04-svg/AI-FR-S_MVP/releases).
+   If there is no release there, or you want a newer build, open the **Actions** tab, choose the latest
+   successful "AIFRS Windows" run on the `develop` branch, and download the `aifrs-setup` artifact (GitHub
+   asks you to sign in, and keeps it for 7 days).
 2. Run it. **`setup.exe` is not code-signed**, so Windows SmartScreen will warn that the publisher is
    unknown: choose **More info**, then **Run anyway**. Only do this for a copy you got from this
    repository.

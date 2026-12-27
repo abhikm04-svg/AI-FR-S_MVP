@@ -43,8 +43,8 @@ rates, as in the parity tests, is unchanged.
 | 7 Import your own portfolio from a CAS statement | **done** (merged 27 Dec 2026); only invented statements have been read |
 | 8 Current interest and inflation rates | **done** (merged 27 Dec 2026) |
 
-Every phase of the plan is now in `develop`. What is left is the plan's final step, **Release**, which is
-yours (see "Needs the user"), and the items listed there.
+Every phase of the plan is now in `develop`. What is left is the plan's final step, **Release** (see "Needs
+the user"), and the items listed there.
 
 The phase plan the user reviews is a Claude Doc ("AIFRS Windows: plan for features 1 to 6"); each
 phase's stories and tasks are copied here as its pull request starts.
@@ -719,7 +719,7 @@ The live probe of the data sources now gates like every other job.
 ## Working notes
 
 - Branch: `aifrs-windows`. Finished work merges into `develop` (the user's instruction, 26 Dec 2026), not
-  `main`. No Release is published.
+  `main`. This session publishes no Release; see "Release" under "Needs the user".
 - The gate is `python scripts/gate.py` (in `AIFRS_Windows/`); the `windows` stage runs in CI.
 - Coverage floors: Rust 95% of lines, `AIFRS.Core` 98%, set at what is reached. What the floors leave
   uncovered is mostly error branches that need a failing disk, database or operating system to reach
@@ -736,7 +736,9 @@ The live probe of the data sources now gates like every other job.
   put a real statement in the repository, a pull request or a chat.
 - **Try a fund house's file** you download yourself (phase 6). Apart from PPFAS's and Tata's, no house's real
   file has been tried; the app lists what it finds before using it.
-- **Release (the plan's last step).** Left to you; settle "Before publishing" below first. Its tasks:
+- **Release (the plan's last step).** The coordinating session reports that you asked for it and that it will
+  publish it; the session that built the app has not seen that request. The questions under "Before
+  publishing" below are still open and are yours to settle. Its tasks:
   - [ ] R.a Confirm that every phase is done, or that you decided to leave it out
   - [ ] R.b Build and test `setup.exe` from the final commit on `develop`, with every check green
   - [ ] R.c Publish that exact file, with its SHA-256 checksum, what is new, the known limits, the SmartScreen
