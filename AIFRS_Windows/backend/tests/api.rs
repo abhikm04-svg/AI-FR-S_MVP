@@ -945,6 +945,8 @@ async fn results_after_tax_and_costs_sit_beside_those_before() {
     assert!(written.contains("Typical outcome after tax and costs"));
     assert!(written.contains("Rules for tax year 2026-27"));
     assert!(written.contains("Yearly rebalancing:"));
+    assert!(written.contains("The amounts are before tax and costs."));
+    assert!(!report(&before).contains("The amounts are before tax and costs."));
     assert_disclaimed(&detail);
     // Asking for the view changes nothing that was there without it.
     assert!(before["backtest"]["goal_outcome"]["after_tax"].is_null());

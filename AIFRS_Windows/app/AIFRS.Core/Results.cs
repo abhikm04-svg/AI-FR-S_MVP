@@ -446,8 +446,12 @@ public static class Results
         blocks.Add(new Note(
             $"Amounts are per month{first}{besides}, invested at the start of each month{stepped}. "
             + "They come from the same simulation and are not a promise: another run draws new random futures, "
-            + "so its chance can differ by a point or two."));
+            + "so its chance can differ by a point or two." + PreTax(outcome)));
     }
+
+    /// <summary>Said beside the amounts, since an after-tax table stands just above them.</summary>
+    private static string PreTax(GoalOutcome outcome) =>
+        outcome.AfterTax is null ? "" : " The amounts are before tax and costs.";
 
     /// <summary>The target in both kinds of rupees, and the rate that links them.</summary>
     private static string? InflationNote(GoalOutcome outcome)
@@ -510,7 +514,7 @@ public static class Results
         {
             lines.Add(
                 $"- Monthly amount that reached {Format.Inr(target)} in half of the simulations: {Format.Inr(half)}; "
-                + $"in 8 of 10: {Format.Inr(likely)} (start of each month{stepped}; another run can differ by a point or two)");
+                + $"in 8 of 10: {Format.Inr(likely)} (start of each month{stepped}; another run can differ by a point or two)" + PreTax(outcome));
         }
 
         return "\n\n# **Monthly investing (simulated)**\n" + string.Join("\n", lines);

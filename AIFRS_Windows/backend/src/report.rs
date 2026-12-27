@@ -288,8 +288,13 @@ pub fn plain(facts: &Facts, notice: &str) -> String {
             let stepped = outcome.step_up_pct.map_or(String::new(), |p| {
                 format!(", stepped up {}% every 12 months", g(p))
             });
+            let pre_tax = if outcome.after_tax.is_some() {
+                " The amounts are before tax and costs."
+            } else {
+                ""
+            };
             lines.push(format!(
-                "Monthly amount that reached {} in half of the simulations: {}; in eight of ten: {}. These are invested at the start of each month{stepped}. Another run draws new random futures, so its chance can differ by a point or two.",
+                "Monthly amount that reached {} in half of the simulations: {}; in eight of ten: {}. These are invested at the start of each month{stepped}. Another run draws new random futures, so its chance can differ by a point or two.{pre_tax}",
                 rupees(target),
                 rupees(half),
                 rupees(likely),

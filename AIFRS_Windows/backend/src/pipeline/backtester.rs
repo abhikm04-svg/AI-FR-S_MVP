@@ -9,7 +9,7 @@ use crate::backtest::benchmark::{self as bm, Benchmarks};
 use crate::backtest::metrics::elapsed_years;
 use crate::backtest::oos::walk_forward_portfolio;
 use crate::backtest::portfolio::{self as pf, Prices};
-use crate::backtest::simulation::{self, AfterInputs, GoalInputs};
+use crate::backtest::simulation::{self, AfterInputs, GoalInputs, Holding};
 use crate::backtest::tax::{self, Kind, Rules};
 use crate::backtest::walkforward::walk_forward;
 use crate::model::{
@@ -211,9 +211,23 @@ fn kinds_of(build: &pf::PortfolioBuild) -> Vec<Kind> {
         .collect()
 }
 
-struct Rebalanced {
-    summary: Rebalancing,
-    yearly_keep: (f64, f64),
+/// The portfolio as the after-tax replay needs it: each holding's kind, weight
+/// and average monthly growth over the tested years.
+fn holdings_of(build: &pf::PortfolioBuild, prices: &Prices) -> Vec<Holding> {
+    let held: Vec<&Series> = build.weights.iter().map(|(t, _)| &prices[t]).collect();
+    let weights: Vec<f64> = build.weights.iter().map(|w| w.1).collect();
+    let frame = bm::align_prices(&held);
+    let months = 12.0 * elapsed_years(&bm::rebalanced_curve(&frame, &weights));
+    kinds_of(build)
+        .into_iter()
+        .zip(weights)
+        .zip(&frame.columns)
+        .map(|((kind, weight), column)| Holding {
+            kind,
+            weight,
+            growth: (column[column.len() - 1] / column[0]).powf(1.0 / months),
+        })
+        .collect()
 }
 
 /// Replays the yearly rebalancing lot by lot, with nothing to pay, with costs,
@@ -224,7 +238,7 @@ fn rebalancing(
     capital: Option<f64>,
     choice: TaxChoice,
     before_cagr_pct: f64,
-) -> Rebalanced {
+) -> Rebalancing {
     let held: Vec<&Series> = build.weights.iter().map(|(t, _)| &prices[t]).collect();
     let weights: Vec<f64> = build.weights.iter().map(|w| w.1).collect();
     let frame = bm::align_prices(&held);
@@ -250,21 +264,14 @@ fn rebalancing(
     };
     let free = value(&nothing, &no_costs, false);
     let keep = |v: f64| (v / free).powf(1.0 / years);
-    let yearly_keep = (
-        keep(value(&tax::RULES, &choice, false)),
-        keep(value(&tax::RULES, &choice, true)),
-    );
     let after = |k: f64| num::round(((1.0 + before_cagr_pct / 100.0) * k - 1.0) * 100.0, 2);
-    Rebalanced {
-        summary: Rebalancing {
-            before_cagr_pct,
-            after_costs_cagr_pct: after(yearly_keep.0),
-            after_tax_cagr_pct: after(yearly_keep.1),
-            rules_year: tax::RULES.year.into(),
-            rules_valid_to: tax::RULES.valid_to.to_string(),
-            assumptions: tax::assumptions(&tax::RULES, &choice),
-        },
-        yearly_keep,
+    Rebalancing {
+        before_cagr_pct,
+        after_costs_cagr_pct: after(keep(value(&tax::RULES, &choice, false))),
+        after_tax_cagr_pct: after(keep(value(&tax::RULES, &choice, true))),
+        rules_year: tax::RULES.year.into(),
+        rules_valid_to: tax::RULES.valid_to.to_string(),
+        assumptions: tax::assumptions(&tax::RULES, &choice),
     }
 }
 
@@ -306,18 +313,11 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
             backtest.portfolio.cagr_pct,
         )
     });
-    let after_inputs = prefs
-        .tax
-        .zip(rebalanced.as_ref())
-        .map(|(choice, r)| AfterInputs {
-            choice,
-            rules: &tax::RULES,
-            holdings: kinds_of(&build)
-                .into_iter()
-                .zip(build.weights.iter().map(|w| w.1))
-                .collect(),
-            yearly_keep: r.yearly_keep,
-        });
+    let after_inputs = prefs.tax.map(|choice| AfterInputs {
+        choice,
+        rules: &tax::RULES,
+        holdings: holdings_of(&build, prices),
+    });
     let outcome = simulation::goal_outcome(
         &backtest.curve_series,
         &GoalInputs {
@@ -406,7 +406,7 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
             goal_outcome: outcome,
             screen_validation: validation.ok(),
             out_of_sample: oos.ok(),
-            rebalancing: rebalanced.map(|r| r.summary),
+            rebalancing: rebalanced,
             portfolio_notes: build.notes,
             limitations: limitations(&benchmarks, notes, prefs.tax.is_some()),
         },

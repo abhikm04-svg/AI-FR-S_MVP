@@ -3,12 +3,13 @@
 //! A port of `backend/backtest/simulation.py`.
 
 use crate::backtest::random::Pcg64;
-use crate::backtest::tax::{self, Gains, Kind, Rules};
+use crate::backtest::tax::{self, Gains, Kind, Lot, Rules, Sale};
 use crate::model::GoalOutcome;
 use crate::model::{AfterCase, AfterTax, TaxChoice};
 use crate::num;
 use crate::series::Series;
 use sha2::{Digest, Sha256};
+use std::collections::VecDeque;
 
 pub const DEFAULT_PATHS: usize = 5000;
 const MEAN_BLOCK_MONTHS: f64 = 6.0;
@@ -58,8 +59,6 @@ struct Paths {
     lump: Vec<f64>,
     /// What instalments of one rupee a month, stepped up yearly, became.
     monthly: Vec<f64>,
-    /// The part of `monthly` paid in within the last 12 and 24 months.
-    recent: [Vec<f64>; 2],
 }
 
 fn months_of(years: f64) -> usize {
@@ -72,13 +71,9 @@ fn instalment(month: usize, step_up_pct: f64) -> f64 {
     (1.0 + step_up_pct / 100.0).powi(years)
 }
 
-/// The futures both figures are read from, so that the instalments ride the
-/// same markets as the one-time investment. Instalments go in as each month starts.
-fn draw(returns: &[f64], years: f64, step_up_pct: f64, paths: usize, seed: u32) -> Option<Paths> {
-    let n = returns.len();
-    if n < MIN_MONTHLY_RETURNS || years <= 0.0 {
-        return None;
-    }
+/// Resamples blocks of months: `each` is given, month by month, which past month
+/// every path relives.
+fn walk(n: usize, months: usize, paths: usize, seed: u32, mut each: impl FnMut(usize, &[usize])) {
     let mut rng = Pcg64::new(seed);
     let restart_probability = 1.0 / MEAN_BLOCK_MONTHS;
     let n32 = u32::try_from(n).expect("monthly returns are few");
@@ -86,23 +81,9 @@ fn draw(returns: &[f64], years: f64, step_up_pct: f64, paths: usize, seed: u32) 
     let mut index: Vec<usize> = (0..paths)
         .map(|_| rng.integer_below(n32) as usize)
         .collect();
-    let mut lump = vec![1.0f64; paths];
-    let mut monthly = vec![0.0f64; paths];
-    let mut recent = [vec![0.0f64; paths], vec![0.0f64; paths]];
     let mut restarts = vec![false; paths];
-    let months = months_of(years);
     for month in 0..months {
-        let paid = instalment(month, step_up_pct);
-        for ((value, saved), &i) in lump.iter_mut().zip(&mut monthly).zip(&index) {
-            *value *= 1.0 + returns[i];
-            *saved = (*saved + paid) * (1.0 + returns[i]);
-        }
-        for (part, window) in recent.iter_mut().zip([12, 24]) {
-            let new = if month + window >= months { paid } else { 0.0 };
-            for (saved, &i) in part.iter_mut().zip(&index) {
-                *saved = (*saved + new) * (1.0 + returns[i]);
-            }
-        }
+        each(month, &index);
         // NumPy draws every restart flag first, then a fresh start for every path.
         for flag in &mut restarts {
             *flag = rng.random() < restart_probability;
@@ -112,11 +93,25 @@ fn draw(returns: &[f64], years: f64, step_up_pct: f64, paths: usize, seed: u32) 
             *i = if restart { fresh } else { (*i + 1) % n };
         }
     }
-    Some(Paths {
-        lump,
-        monthly,
-        recent,
-    })
+}
+
+/// The futures both figures are read from, so that the instalments ride the
+/// same markets as the one-time investment. Instalments go in as each month starts.
+fn draw(returns: &[f64], years: f64, step_up_pct: f64, paths: usize, seed: u32) -> Option<Paths> {
+    let n = returns.len();
+    if n < MIN_MONTHLY_RETURNS || years <= 0.0 {
+        return None;
+    }
+    let mut lump = vec![1.0f64; paths];
+    let mut monthly = vec![0.0f64; paths];
+    walk(n, months_of(years), paths, seed, |month, index| {
+        let paid = instalment(month, step_up_pct);
+        for ((value, saved), &i) in lump.iter_mut().zip(&mut monthly).zip(index) {
+            *value *= 1.0 + returns[i];
+            *saved = (*saved + paid) * (1.0 + returns[i]);
+        }
+    });
+    Some(Paths { lump, monthly })
 }
 
 /// The percentiles and chances of a set of final values. A loss is ending below
@@ -211,10 +206,18 @@ pub struct GoalInputs<'a> {
 pub struct AfterInputs<'a> {
     pub choice: TaxChoice,
     pub rules: &'a Rules,
-    /// Each kind of holding and its share of the portfolio.
-    pub holdings: Vec<(Kind, f64)>,
-    /// What a year of rebalancing keeps, after costs and after costs and tax.
-    pub yearly_keep: (f64, f64),
+    pub holdings: Vec<Holding>,
+}
+
+/// One holding as the lot-by-lot replay of a future sees it.
+#[derive(Clone, Copy)]
+pub struct Holding {
+    pub kind: Kind,
+    /// Its share of the portfolio, on any scale.
+    pub weight: f64,
+    /// What it grew by in an average month of the tested years: only how this
+    /// compares with the other holdings' matters.
+    pub growth: f64,
 }
 
 /// Simulates the horizon. The target is the rupee amount named (which needs money
@@ -322,23 +325,18 @@ pub fn goal_outcome(curve: &Series, inputs: &GoalInputs) -> Option<GoalOutcome> 
     let p10_inr = inr(result.p10_multiple);
     let p50_inr = inr(result.p50_multiple);
     let p90_inr = inr(result.p90_multiple);
-    let after_tax = inputs
-        .after_tax
-        .as_ref()
-        .zip(money)
-        .and_then(|(after, money)| {
-            let case = Withdrawal {
-                after,
-                capital: capital.unwrap_or(0.0),
-                sip: sip.unwrap_or(0.0),
-                step_up,
-                months,
-                seed: seed_from(inputs.seed_text),
-                horizon_years: inputs.horizon_years,
-                money,
-            };
-            case.outcomes(&returns, &drawn, target, prices)
-        });
+    let after_tax = inputs.after_tax.as_ref().zip(money).map(|(after, money)| {
+        let case = Withdrawal {
+            after,
+            capital: capital.unwrap_or(0.0),
+            sip: sip.unwrap_or(0.0),
+            step_up,
+            months,
+            seed: seed_from(inputs.seed_text),
+            money,
+        };
+        case.outcomes(&returns, &drawn, target, prices)
+    });
     Some(GoalOutcome {
         after_tax,
         inflation_pct: inflation,
@@ -378,88 +376,169 @@ struct Withdrawal<'a> {
     step_up: f64,
     months: usize,
     seed: u32,
-    horizon_years: f64,
     /// Everything put in.
     money: f64,
 }
 
+/// Follows one future lot by lot: buying, rebalancing every 12 months and selling
+/// everything at the end, the oldest units first.
+struct Ledger {
+    lots: Vec<VecDeque<Lot<usize>>>,
+    prices: Vec<f64>,
+    values: Vec<f64>,
+    /// The units in each holding's lots, kept so as not to add the lots up.
+    units: Vec<f64>,
+    /// Every lot's units are this many times what it says: paying charges and
+    /// tax from all holdings alike then touches no lot.
+    scale: f64,
+}
+
+impl Ledger {
+    fn new(holdings: usize) -> Self {
+        Self {
+            lots: (0..holdings).map(|_| VecDeque::new()).collect(),
+            prices: vec![1.0; holdings],
+            values: vec![0.0; holdings],
+            units: vec![0.0; holdings],
+            scale: 1.0,
+        }
+    }
+
+    fn empty(&mut self) {
+        self.lots.iter_mut().for_each(VecDeque::clear);
+        self.prices.fill(1.0);
+        self.units.fill(0.0);
+        self.scale = 1.0;
+    }
+
+    /// Records `units` of holding `i` bought in `month` for `cost` each.
+    fn add(&mut self, i: usize, month: usize, units: f64, cost: f64) {
+        let units = units / self.scale;
+        self.units[i] += units;
+        self.lots[i].push_back(Lot {
+            bought: month,
+            units,
+            cost,
+        });
+    }
+
+    /// Values every holding and returns the total.
+    fn value(&mut self) -> f64 {
+        for ((value, units), price) in self.values.iter_mut().zip(&self.units).zip(&self.prices) {
+            *value = units * self.scale * price;
+        }
+        self.values.iter().sum()
+    }
+}
+
 impl Withdrawal<'_> {
-    /// What each future is worth once everything is sold at the end, after the
-    /// drag of yearly rebalancing and the charges, and with `taxed` the tax.
-    fn values(&self, returns: &[f64], keep: f64, taxed: bool) -> Option<Vec<f64>> {
+    /// What is left of one future whose months returned `changes`, after charges
+    /// and, with `taxed`, tax. Each month the holdings together return what the
+    /// portfolio did, shared among them as their tested returns compare.
+    fn finish(&self, ledger: &mut Ledger, changes: impl Iterator<Item = f64>, taxed: bool) -> f64 {
         let AfterInputs {
             choice,
             rules,
             holdings,
-            ..
         } = self.after;
-        // Exactly the same futures when nothing drags on them.
-        let dragged: Vec<f64> = if keep == 1.0 {
-            returns.to_vec()
-        } else {
-            let monthly = keep.powf(1.0 / 12.0);
-            returns.iter().map(|r| (1.0 + r) * monthly - 1.0).collect()
+        let total: f64 = holdings.iter().map(|h| h.weight).sum();
+        let buy = |ledger: &mut Ledger, amount: f64, month: usize| {
+            for (i, holding) in holdings.iter().enumerate() {
+                let paid = amount * holding.weight / total;
+                let units = paid * (1.0 - holding.kind.buy_cost(rules, choice)) / ledger.prices[i];
+                ledger.add(i, month, units, paid / units);
+            }
         };
-        let drawn = draw(
-            &dragged,
-            self.horizon_years,
-            self.step_up,
-            DEFAULT_PATHS,
-            self.seed,
-        )?;
-        let paid_in = |from: usize| {
-            self.sip
-                * (from..self.months)
-                    .map(|m| instalment(m, self.step_up))
-                    .sum::<f64>()
-        };
-        let cost = self.capital + paid_in(0);
-        // Bought within the window: the last instalments, and the capital too
-        // when the whole horizon is that short.
-        let lump_is_recent = [self.months <= 12, self.months <= 24];
-        let recent_cost = [0, 1].map(|w| {
-            paid_in(self.months.saturating_sub(12 * (w + 1)))
-                + if lump_is_recent[w] { self.capital } else { 0.0 }
-        });
-        let total_weight: f64 = holdings.iter().map(|h| h.1).sum();
-        let bought: f64 = holdings
-            .iter()
-            .map(|(kind, w)| w / total_weight * kind.buy_cost(rules, choice))
-            .sum();
-        let values = (0..drawn.lump.len())
-            .map(|i| {
-                let kept = 1.0 - bought;
-                let lump = self.capital * drawn.lump[i] * kept;
-                let value = lump + self.sip * drawn.monthly[i] * kept;
-                let recent = [0, 1].map(|w| {
-                    self.sip * drawn.recent[w][i] * kept
-                        + if lump_is_recent[w] { lump } else { 0.0 }
-                });
-                let mut gains = Gains::default();
-                let mut charges = 0.0;
-                for &(kind, weight) in holdings {
-                    let share = weight / total_weight;
-                    charges += share * value * kind.sell_cost(rules, choice)
-                        + share * recent[0] * kind.exit_load(choice);
-                    match kind.long_after(rules) {
-                        None => gains.add(kind, false, share * (value - cost)),
-                        Some(after) => {
-                            let w = usize::from(after > 12);
-                            let short = share * (recent[w] - recent_cost[w]);
-                            gains.add(kind, false, short);
-                            gains.add(kind, true, share * (value - cost) - short);
-                        }
-                    }
-                }
-                let tax = if taxed {
-                    tax::tax_on(gains, rules, choice, rules.equity_exemption_inr)
-                } else {
-                    0.0
-                };
-                value - charges - tax
-            })
-            .collect();
-        Some(values)
+        ledger.empty();
+        if self.capital > 0.0 {
+            buy(ledger, self.capital, 0);
+        }
+        for (month, change) in changes.enumerate() {
+            if month > 0 && month % 12 == 0 {
+                self.rebalance(ledger, month, taxed);
+            }
+            if self.sip > 0.0 {
+                buy(ledger, self.sip * instalment(month, self.step_up), month);
+            }
+            let worth = ledger.value();
+            let grown: f64 = ledger
+                .values
+                .iter()
+                .zip(holdings)
+                .map(|(value, holding)| value * holding.growth)
+                .sum();
+            for (price, holding) in ledger.prices.iter_mut().zip(holdings) {
+                *price *= (1.0 + change) * holding.growth * worth / grown;
+            }
+        }
+        ledger.value();
+        let end = self.months;
+        let mut gains = Gains::default();
+        let mut charges = 0.0;
+        let worth: f64 = ledger.values.iter().sum();
+        for (i, holding) in holdings.iter().enumerate() {
+            let sale = Sale {
+                kind: holding.kind,
+                rules,
+                choice,
+                price: ledger.prices[i],
+            };
+            charges += sale.take(
+                &mut ledger.lots[i],
+                ledger.units[i],
+                |bought, months| held_over(end - bought, months),
+                &mut gains,
+            );
+        }
+        let scale = ledger.scale;
+        worth - charges * scale - self.tax(gains.times(scale), taxed)
+    }
+
+    fn tax(&self, gains: Gains, taxed: bool) -> f64 {
+        if !taxed {
+            return 0.0;
+        }
+        let rules = self.after.rules;
+        tax::tax_on(gains, rules, &self.after.choice, rules.equity_exemption_inr)
+    }
+
+    /// Resets the holdings to their weights, paying what that costs from them.
+    fn rebalance(&self, ledger: &mut Ledger, month: usize, taxed: bool) {
+        let AfterInputs {
+            choice,
+            rules,
+            holdings,
+        } = self.after;
+        let total: f64 = holdings.iter().map(|h| h.weight).sum();
+        let worth = ledger.value();
+        let scale = ledger.scale;
+        let mut gains = Gains::default();
+        let mut charges = 0.0;
+        for (i, holding) in holdings.iter().enumerate() {
+            let price = ledger.prices[i];
+            let change = worth * holding.weight / total - ledger.values[i];
+            if change > 0.0 {
+                charges += change * holding.kind.buy_cost(rules, choice);
+                ledger.add(i, month, change / price, price);
+                continue;
+            }
+            let sale = Sale {
+                kind: holding.kind,
+                rules,
+                choice,
+                price,
+            };
+            let units = -change / price / scale;
+            ledger.units[i] -= units;
+            charges += scale
+                * sale.take(
+                    &mut ledger.lots[i],
+                    units,
+                    |bought, months| held_over(month - bought, months),
+                    &mut gains,
+                );
+        }
+        ledger.scale *= 1.0 - (charges + self.tax(gains.times(scale), taxed)) / worth;
     }
 
     fn outcomes(
@@ -468,10 +547,29 @@ impl Withdrawal<'_> {
         before: &Paths,
         target: Option<f64>,
         prices: Option<f64>,
-    ) -> Option<AfterTax> {
-        let (keep_costs, keep_all) = self.after.yearly_keep;
-        let costed = self.values(returns, keep_costs, false)?;
-        let taxed = self.values(returns, keep_all, true)?;
+    ) -> AfterTax {
+        let paths = before.lump.len();
+        // The same months as the figures before tax, path by path.
+        let mut relived = vec![0; paths * self.months];
+        walk(
+            returns.len(),
+            self.months,
+            paths,
+            self.seed,
+            |month, index| {
+                for (path, &i) in index.iter().enumerate() {
+                    relived[path * self.months + month] = i;
+                }
+            },
+        );
+        let mut ledger = Ledger::new(self.after.holdings.len());
+        let mut costed = Vec::with_capacity(paths);
+        let mut taxed = Vec::with_capacity(paths);
+        for months in relived.chunks_exact(self.months) {
+            let changes = || months.iter().map(|&i| returns[i]);
+            costed.push(self.finish(&mut ledger, changes(), false));
+            taxed.push(self.finish(&mut ledger, changes(), true));
+        }
         let before: Vec<f64> = before
             .lump
             .iter()
@@ -502,14 +600,19 @@ impl Withdrawal<'_> {
                 after_today_inr: prices.map(|factor| num::round(a / factor, 2)),
             }
         };
-        Some(AfterTax {
+        AfterTax {
             poor: case(10.0),
             typical: case(50.0),
             good: case(90.0),
             probability_of_target,
             probability_of_loss,
-        })
+        }
     }
+}
+
+/// Whether something held for `held` months has been held for more than `months`.
+fn held_over(held: usize, months: i32) -> bool {
+    usize::try_from(months).is_ok_and(|months| held > months)
 }
 
 #[cfg(test)]
@@ -775,7 +878,6 @@ mod tests {
         holdings: Vec<(Kind, f64)>,
         rules: &'static Rules,
         slab: f64,
-        yearly_keep: (f64, f64),
     ) -> Option<AfterInputs<'static>> {
         Some(AfterInputs {
             choice: TaxChoice {
@@ -786,8 +888,14 @@ mod tests {
                 trading_cost_pct: 0.0,
             },
             rules,
-            holdings,
-            yearly_keep,
+            holdings: holdings
+                .into_iter()
+                .map(|(kind, weight)| Holding {
+                    kind,
+                    weight,
+                    growth: 1.0,
+                })
+                .collect(),
         })
     }
 
@@ -805,7 +913,7 @@ mod tests {
     #[test]
     fn with_every_rate_at_zero_after_equals_before() {
         let mut asked = inputs(Some(100_000.0), Some(5000.0), 10.0, 300_000.0);
-        asked.after_tax = after(vec![(Kind::Share, 1.0)], &FREE, 0.0, (1.0, 1.0));
+        asked.after_tax = after(vec![(Kind::Share, 1.0)], &FREE, 0.0);
         let out = goal_outcome(&steady(), &asked).unwrap();
         let taxed = out.after_tax.unwrap();
         for (case, before) in [
@@ -824,7 +932,7 @@ mod tests {
     fn the_final_sale_is_taxed_on_each_instalments_age() {
         // Two years, 1% every month, ₹10,000 a month into shares.
         let mut asked = inputs(None, Some(10_000.0), 0.0, 250_000.0);
-        asked.after_tax = after(vec![(Kind::Share, 1.0)], &tax::RULES, 30.0, (1.0, 1.0));
+        asked.after_tax = after(vec![(Kind::Share, 1.0)], &tax::RULES, 30.0);
         let out = goal_outcome(&steady(), &asked).unwrap();
         let taxed = out.after_tax.unwrap();
         // Bought with 0.115% of charges (STT 0.1% and stamp 0.015%).
@@ -849,13 +957,13 @@ mod tests {
     }
 
     #[test]
-    fn debt_is_taxed_at_the_slab_and_rebalancing_drags() {
+    fn debt_is_taxed_at_the_slab() {
         let mut asked = inputs(Some(100_000.0), None, 0.0, 120_000.0);
-        asked.after_tax = after(vec![(Kind::DebtFund, 1.0)], &tax::RULES, 30.0, (1.0, 0.99));
+        asked.after_tax = after(vec![(Kind::DebtFund, 1.0)], &tax::RULES, 30.0);
         asked.inflation_pct = Some(4.0);
         let out = goal_outcome(&steady(), &asked).unwrap();
         let case = out.after_tax.as_ref().unwrap().typical.clone();
-        let value = 100_000.0 * (1.0 - 0.000_05) * 1.01f64.powi(24) * 0.99f64.powi(2);
+        let value = 100_000.0 * (1.0 - 0.000_05) * 1.01f64.powi(24);
         let after_tax = value - (value - 100_000.0) * 0.30 * 1.04;
         near(Some(case.after_inr), num::round(after_tax, 2));
         near(case.after_today_inr, num::round(after_tax / 1.0816, 2));
@@ -875,7 +983,7 @@ mod tests {
                 .collect(),
         );
         let mut asked = inputs(Some(100_000.0), None, 0.0, 120_000.0);
-        asked.after_tax = after(vec![(Kind::Share, 1.0)], &tax::RULES, 30.0, (1.0, 1.0));
+        asked.after_tax = after(vec![(Kind::Share, 1.0)], &tax::RULES, 30.0);
         let case = goal_outcome(&falling, &asked)
             .unwrap()
             .after_tax
@@ -886,5 +994,79 @@ mod tests {
 
         asked.capital = None;
         assert_eq!(goal_outcome(&falling, &asked).unwrap().after_tax, None);
+    }
+
+    /// One future replayed lot by lot, with tax.
+    fn replayed(after: &AfterInputs, capital: f64, sip: f64, returns: &[f64]) -> f64 {
+        let withdrawal = Withdrawal {
+            after,
+            capital,
+            sip,
+            step_up: 0.0,
+            months: returns.len(),
+            seed: 0,
+            money: 0.0,
+        };
+        let mut ledger = Ledger::new(after.holdings.len());
+        withdrawal.finish(&mut ledger, returns.iter().copied(), true)
+    }
+
+    #[test]
+    fn a_mix_is_taxed_once_on_each_holdings_own_gain() {
+        const NO_CHARGES: Rules = Rules {
+            equity_unit_sale_stt_pct: 0.0,
+            fund_stamp_pct: 0.0,
+            ..tax::RULES
+        };
+        // 60% in an equity fund that doubles each year, 40% in a flat debt fund.
+        let g = 2.0f64.powf(1.0 / 12.0);
+        let mut mix = after(
+            vec![(Kind::EquityFund, 0.6), (Kind::DebtFund, 0.4)],
+            &NO_CHARGES,
+            30.0,
+        )
+        .unwrap();
+        mix.holdings[0].growth = g;
+        // The portfolio's own monthly returns, as the holdings drift.
+        let mut returns = Vec::new();
+        for (mut equity, debt) in [(60.0, 40.0), (96.0, 64.0)] {
+            for _ in 0..12 {
+                returns.push((equity * g + debt) / (equity + debt) - 1.0);
+                equity *= g;
+            }
+        }
+        // Year 1: 1,60,000. Selling 24,000 of equity bought a year ago exactly
+        // realises 12,000 short-term: 20% and cess.
+        let kept = 1.0 - 12_000.0 * 0.20 * 1.04 / 160_000.0;
+        // Year 2: the 48,000 left of the first purchase is worth 1,92,000 and the
+        // debt fund has gained nothing, so only equity's long-term gain is taxed.
+        let gain = 144_000.0 * kept;
+        let expected = 256_000.0 * kept - (gain - 125_000.0) * 0.125 * 1.04;
+        let got = replayed(&mix, 100_000.0, 0.0, &returns);
+        assert!((got - expected).abs() < 1e-6, "{got} is not {expected}");
+    }
+
+    #[test]
+    fn the_final_sale_ages_gold_funds_over_two_years_and_loads_young_units() {
+        const NO_STAMP: Rules = Rules {
+            fund_stamp_pct: 0.0,
+            ..tax::RULES
+        };
+        // Flat prices for 29 months, then everything doubles in the last one.
+        let mut returns = vec![0.0; 29];
+        returns.push(1.0);
+        let gold = after(vec![(Kind::GoldFund, 1.0)], &NO_STAMP, 30.0).unwrap();
+        // 30 instalments of 1,000: the 24 no more than 24 months old are taxed at
+        // the slab, the 6 older ones at 12.5%.
+        let expected = 60_000.0 - (24_000.0 * 0.30 + 6_000.0 * 0.125) * 1.04;
+        let got = replayed(&gold, 0.0, 1000.0, &returns);
+        assert!((got - expected).abs() < 1e-6, "{got} is not {expected}");
+
+        // An equity fund's last 12 instalments pay a 1% exit load.
+        let mut fund = after(vec![(Kind::EquityFund, 1.0)], &FREE, 0.0).unwrap();
+        fund.choice.exit_load_pct = 1.0;
+        let got = replayed(&fund, 0.0, 1000.0, &returns);
+        let expected = 60_000.0 - 12.0 * 2000.0 * 0.01;
+        assert!((got - expected).abs() < 1e-6, "{got} is not {expected}");
     }
 }

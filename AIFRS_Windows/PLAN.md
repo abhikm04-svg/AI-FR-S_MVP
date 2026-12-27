@@ -138,15 +138,17 @@ secondary guides and are not verified against the Acts:
 months; trading cost 0.1% of each share or ETF trade.
 
 **How it is computed.** The backtest's rebalancing is replayed lot by lot: with nothing to pay, with
-costs, and with costs and tax. The yearly difference is applied to the backtest's return, and to the
-simulation's returns. At the end of each simulated future everything is sold: the last 12 (or 24) months'
-instalments are short-term, the rest long-term, and one exemption applies. Poor, typical and good columns
-are percentiles of each set of futures, and costs and tax are the differences between them.
+costs, and with costs and tax; the yearly difference gives the rebalancing line. Separately, each
+simulated future is followed lot by lot, first in, first out: every purchase of every holding, the yearly
+rebalancing and its tax, and the sale of everything at the end, where each lot's own age and cost decide
+its tax. Each month the holdings together return what the simulated portfolio did, shared among them as
+their returns over the tested years compare. With every rate at zero this equals the before figures.
+Poor, typical and good columns are percentiles of each set of futures, and costs and tax are the
+differences between them.
 
 **Simplifications, stated in the app:** no losses carried to later years; no low-income rebates;
-grandfathered purchases and overseas funds are not treated differently; at the final sale money is aged
-from when it was put in, and gains already taxed at a rebalancing are not added to its cost, so that tax
-leans high; without a starting capital no exemption is applied to rebalancing; the monthly amounts needed
+grandfathered purchases and overseas funds are not treated differently; holdings keep the relative
+returns they had over the tested years; without a starting capital no exemption is applied to rebalancing; the monthly amounts needed
 for a target are before tax. The backtest, benchmark and out-of-sample figures stay before tax.
 
 ### How monthly investing is computed

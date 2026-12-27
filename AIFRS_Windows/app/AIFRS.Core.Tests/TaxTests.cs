@@ -93,6 +93,24 @@ public sealed class TaxTests
     }
 
     [Fact]
+    public void Monthly_amounts_say_they_are_before_tax_beside_the_after_tax_figures()
+    {
+        var session = Session();
+        var outcome = session.Backtest!.GoalOutcome! with { NeededForInr = 100, NeededMonthlyInr = 1, NeededMonthlyLikelyInr = 2 };
+        var taxed = session with { Backtest = session.Backtest with { GoalOutcome = outcome } };
+        var plain = session with { Backtest = new() { GoalOutcome = outcome with { AfterTax = null } } };
+        const string Said = "The amounts are before tax and costs.";
+
+        Assert.Contains(Said, Notes(taxed), StringComparison.Ordinal);
+        Assert.Contains(Said, Results.Export(taxed, InYear), StringComparison.Ordinal);
+        Assert.DoesNotContain(Said, Notes(plain), StringComparison.Ordinal);
+        Assert.DoesNotContain(Said, Results.Export(plain, InYear), StringComparison.Ordinal);
+
+        static string Notes(SessionDetail of) =>
+            string.Join("\n", Results.Build(of, null, InYear).OfType<Note>().Select(n => n.Text));
+    }
+
+    [Fact]
     public void The_form_asks_for_the_view_and_assumes_the_highest_slab_until_told()
     {
         var form = new ProfileForm();

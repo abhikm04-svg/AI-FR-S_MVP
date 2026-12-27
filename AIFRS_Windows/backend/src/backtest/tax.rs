@@ -145,6 +145,16 @@ pub struct Gains {
 }
 
 impl Gains {
+    /// Every gain and loss multiplied by `factor`.
+    pub fn times(self, factor: f64) -> Self {
+        Self {
+            equity_short: self.equity_short * factor,
+            equity_long: self.equity_long * factor,
+            slab: self.slab * factor,
+            other_long: self.other_long * factor,
+        }
+    }
+
     /// Adds a gain on a holding of this kind, held long enough or not.
     pub fn add(&mut self, kind: Kind, long: bool, gain: f64) {
         let bucket = match (kind, long) {
@@ -195,10 +205,60 @@ pub fn tax_on(gains: Gains, rules: &Rules, choice: &TaxChoice, exemption: f64) -
             * with(capped)
 }
 
-struct Lot {
-    bought: Date,
-    units: f64,
-    cost: f64,
+/// Units bought together: when (a date, or a month number) and at what price each.
+pub struct Lot<T> {
+    pub bought: T,
+    pub units: f64,
+    pub cost: f64,
+}
+
+/// What one lot of sales is made at.
+#[derive(Clone, Copy)]
+pub struct Sale<'a> {
+    pub kind: Kind,
+    pub rules: &'a Rules,
+    pub choice: &'a TaxChoice,
+    pub price: f64,
+}
+
+impl Sale<'_> {
+    /// Sells up to `units`, the oldest first, adding what was gained to `gains` and
+    /// returning the charges. `held_over(bought, months)` says whether a lot has
+    /// been held for more than that many months.
+    pub fn take<T: Copy>(
+        self,
+        lots: &mut VecDeque<Lot<T>>,
+        units: f64,
+        held_over: impl Fn(T, i32) -> bool,
+        gains: &mut Gains,
+    ) -> f64 {
+        let Self {
+            kind,
+            rules,
+            choice,
+            price,
+        } = self;
+        let mut charges = units * price * kind.sell_cost(rules, choice);
+        let mut left = units;
+        while left > 0.0
+            && let Some(mut lot) = lots.pop_front()
+        {
+            let sold = left.min(lot.units);
+            let long = kind
+                .long_after(rules)
+                .is_some_and(|months| held_over(lot.bought, months));
+            gains.add(kind, long, sold * (price - lot.cost));
+            if !held_over(lot.bought, EXIT_LOAD_MONTHS) {
+                charges += sold * price * kind.exit_load(choice);
+            }
+            left -= sold;
+            lot.units -= sold;
+            if lot.units > 0.0 {
+                lots.push_front(lot);
+            }
+        }
+        charges
+    }
 }
 
 /// What 100 became, holding `weights` and resetting to them every year, once the
@@ -216,7 +276,7 @@ pub fn rebalanced_value(
 ) -> f64 {
     let total: f64 = weights.iter().sum();
     let price = |i: usize, row: usize| frame.columns[i][row];
-    let mut lots: Vec<VecDeque<Lot>> = (0..weights.len())
+    let mut lots: Vec<VecDeque<Lot<Date>>> = (0..weights.len())
         .map(|i| {
             VecDeque::from([Lot {
                 bought: frame.dates[0],
@@ -228,7 +288,7 @@ pub fn rebalanced_value(
     let exemption = capital
         .filter(|c| *c > 0.0)
         .map_or(0.0, |c| rules.equity_exemption_inr * 100.0 / c);
-    let held = |lots: &VecDeque<Lot>| lots.iter().map(|l| l.units).sum::<f64>();
+    let held = |lots: &VecDeque<Lot<Date>>| lots.iter().map(|l| l.units).sum::<f64>();
 
     for k in 1.. {
         let next = add_months(frame.dates[0], 12 * k);
@@ -256,25 +316,18 @@ pub fn rebalanced_value(
                 });
                 continue;
             }
-            let mut to_sell = -change / now;
-            charges += -change * kind.sell_cost(rules, choice);
-            while to_sell > 0.0
-                && let Some(mut lot) = lots.pop_front()
-            {
-                let sold = to_sell.min(lot.units);
-                let long = kind
-                    .long_after(rules)
-                    .is_some_and(|months| today > add_months(lot.bought, months));
-                gains.add(kind, long, sold * (now - lot.cost));
-                if today <= add_months(lot.bought, EXIT_LOAD_MONTHS) {
-                    charges += sold * now * kind.exit_load(choice);
-                }
-                to_sell -= sold;
-                lot.units -= sold;
-                if lot.units > 0.0 {
-                    lots.push_front(lot);
-                }
-            }
+            let sale = Sale {
+                kind,
+                rules,
+                choice,
+                price: now,
+            };
+            charges += sale.take(
+                lots,
+                -change / now,
+                |bought, months| today > add_months(bought, months),
+                &mut gains,
+            );
         }
         let tax = if taxed {
             tax_on(gains, rules, choice, exemption)
@@ -313,13 +366,13 @@ pub fn assumptions(rules: &Rules, choice: &TaxChoice) -> Vec<String> {
         ),
         slab,
         format!(
-            "Shares and equity funds: {}% on gains if held {} months or less; {}% on longer gains above {} a year. Source: Value Research and TaxGuru guides to tax year 2026-27.",
+            "Shares and equity funds: {}% on gains if held {} months or less; {}% on longer gains above {} a year. Source: Value Research guide to tax year 2026-27.",
             g(rules.equity_short_pct),
             rules.listed_long_months,
             g(rules.long_pct),
             crate::backtest::simulation::rupees(rules.equity_exemption_inr)
         ),
-        "Debt funds: gains are taxed at your slab rate however long they are held. Source: TaxGuru, taxation of securities.".into(),
+        "Debt funds: gains are taxed at your slab rate however long they are held. Source: TaxGuru, taxation of securities for the year before; nothing found says it has changed.".into(),
         format!(
             "Gold ETFs held over {} months and gold funds over {}: {}%; otherwise your slab rate. Source: TaxGuru, how gold is taxed in tax year 2026-27.",
             rules.listed_long_months,
@@ -327,7 +380,7 @@ pub fn assumptions(rules: &Rules, choice: &TaxChoice) -> Vec<String> {
             g(rules.long_pct)
         ),
         format!(
-            "Health and education cess {}%; surcharge {}% (at most {}% on the {}% and {}% gains). Source: TaxGuru, taxation of securities.",
+            "Health and education cess {}%; surcharge {}% (at most {}% on the {}% and {}% gains). Source: TaxGuru, taxation of securities for the year before; nothing found says it has changed.",
             g(rules.cess_pct),
             g(choice.surcharge_pct),
             g(rules.surcharge_cap_pct),
@@ -349,7 +402,7 @@ pub fn assumptions(rules: &Rules, choice: &TaxChoice) -> Vec<String> {
             "Trading costs (an assumption): {}% of each share or ETF trade, for brokerage, charges and price spread.",
             g(choice.trading_cost_pct)
         ),
-        "Not included: losses carried to later years, rebates for low incomes, older purchases' special rules and the different treatment of overseas funds. The yearly exemption is applied to rebalancing only when a starting capital is given. At the end, the age of money is counted from when you put it in, and gains already taxed at a rebalancing are not added to its cost, so the final tax leans high. Monthly amounts needed for a target are before tax and costs.".into(),
+        "Not included: losses carried to later years, rebates for low incomes, older purchases' special rules and the different treatment of overseas funds. The yearly exemption is applied to rebalancing only when a starting capital is given. In the simulations each holding is followed lot by lot, first in, first out, to the final sale, and is assumed to keep the same return relative to the others as over the tested years. Monthly amounts needed for a target are before tax and costs.".into(),
     ]
 }
 
@@ -521,5 +574,58 @@ mod tests {
             true,
         );
         near(exempt, 150.0 - charges);
+    }
+
+    #[test]
+    fn the_oldest_lot_is_sold_first_and_a_year_exactly_is_still_short() {
+        let mut lots: VecDeque<Lot<i32>> = [(0, 10.0), (1, 30.0)]
+            .map(|(bought, cost)| Lot {
+                bought,
+                units: 1.0,
+                cost,
+            })
+            .into();
+        let choice = choice();
+        let sale = Sale {
+            kind: Kind::EquityFund,
+            rules: &RULES,
+            choice: &choice,
+            price: 100.0,
+        };
+        // In month 13 the first lot is 13 months old, the second exactly 12.
+        let held_over = |bought: i32, months: i32| 13 - bought > months;
+        let mut gains = Gains::default();
+        let charges = sale.take(&mut lots, 1.5, held_over, &mut gains);
+        near(gains.equity_long, 90.0);
+        near(gains.equity_short, 35.0);
+        // The transaction tax on 150 sold, and 1% exit load on the young 50 only.
+        near(charges, 150.0 * 0.000_01 + 0.5);
+        near(lots[0].units, 0.5);
+        near(lots[0].cost, 30.0);
+        // One month later the same lot is long-term and free of the load.
+        let mut gains = Gains::default();
+        let charges = sale.take(&mut lots, 0.5, |b, m| 14 - b > m, &mut gains);
+        near(gains.equity_long, 35.0);
+        near(charges, 50.0 * 0.000_01);
+        assert!(lots.is_empty());
+    }
+
+    #[test]
+    fn rebalancing_charges_the_exit_load_only_within_a_year() {
+        let kinds = [Kind::EquityFund, Kind::DebtFund];
+        let loaded = TaxChoice {
+            exit_load_pct: 1.0,
+            trading_cost_pct: 0.0,
+            ..choice()
+        };
+        // Sold at the first anniversary that has a price: a day over a year, or,
+        // with that day brought back to the anniversary itself, exactly a year.
+        let value = |second: Date| {
+            let mut prices = frame();
+            prices.dates[1] = second;
+            rebalanced_value(&prices, &[0.5, 0.5], &kinds, &free(), &loaded, None, false)
+        };
+        near(value(date(2024, 1, 3)), 150.0);
+        near(value(date(2024, 1, 2)), 150.0 - 25.0 * 0.01);
     }
 }
