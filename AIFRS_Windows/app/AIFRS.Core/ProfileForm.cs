@@ -76,6 +76,11 @@ public sealed class ProfileForm
         Amount(Capital, CapitalMax, errors);
         Amount(TargetAmount, TargetMax, errors);
         Amount(MonthlySip, SipMax, errors);
+        if (Number(MonthlySip) is { } monthly && monthly % 1 != 0)
+        {
+            errors.Add("Enter the monthly investment in whole rupees.");
+        }
+
         if (!string.IsNullOrWhiteSpace(StepUp) && Number(StepUp) is not (>= 0 and <= StepUpMax))
         {
             errors.Add("Enter a yearly step-up between 0 and 50 per cent, or leave it blank.");

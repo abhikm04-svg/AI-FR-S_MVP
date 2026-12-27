@@ -275,6 +275,8 @@ public class JourneyTests
         Assert.Contains("Money put in", text, StringComparison.Ordinal);
         Assert.Contains("a month, rising 10.0% a year", text, StringComparison.Ordinal);
         Assert.Contains("In half of the simulations", text, StringComparison.Ordinal);
+        Assert.Contains("Monthly", text, StringComparison.Ordinal);
+        Assert.Contains("₹10,000", text, StringComparison.Ordinal);
         Assert.Contains(Flat(Legal.Disclaimer), text, StringComparison.Ordinal);
         CopyHasTheDisclaimer(app);
     }

@@ -31,7 +31,7 @@ public sealed class SipTests
         foreach (var (sip, step, expected) in new[]
         {
             ("0", "", "greater than zero"), ("2000000000", "", "too large"),
-            ("", "60", "step-up"), ("", "-1", "step-up"), ("", "ten", "step-up"),
+            ("", "60", "step-up"), ("", "-1", "step-up"), ("", "ten", "step-up"), ("100.5", "", "whole rupees"),
         })
         {
             var bad = new ProfileForm { MonthlySip = sip, StepUp = step };
@@ -66,5 +66,25 @@ public sealed class SipTests
         Assert.Contains("Starting from ₹1; target ₹2.", before, StringComparison.Ordinal);
         Assert.DoesNotContain("a month", before, StringComparison.Ordinal);
         Assert.DoesNotContain("Money put in", before, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_monthly_split_is_listed_with_its_total_and_exported()
+    {
+        var session = new SessionDetail
+        {
+            Portfolio =
+            [
+                new() { Ticker = "A", Name = "Alpha", WeightPct = 60, SipInr = 6000 },
+                new() { Ticker = "B", Name = "Beta", WeightPct = 40, SipInr = 4000 },
+            ],
+        };
+
+        var table = Results.Build(session, null).OfType<Table>().First();
+
+        Assert.Equal(["Holding", "Class", "Weight", "Monthly", "Goal fit"], table.Headers);
+        Assert.Equal(["Total", "", "", "₹10,000", ""], table.Rows[^1]);
+        Assert.Contains("Monthly", table.Help!.Keys);
+        Assert.Contains("₹6,000 a month", Results.Export(session), StringComparison.Ordinal);
     }
 }

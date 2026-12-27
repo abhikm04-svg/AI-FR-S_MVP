@@ -38,6 +38,32 @@ worked examples and closed-form results, and a run that uses none of the new inp
 | 5 Goal check-ins | not started |
 | 6 Fund overlap | not started: needs a holdings source that is reliable, free and allowed |
 
+The phase plan the user reviews is a Claude Doc ("AIFRS Windows: plan for features 1 to 6"); each
+phase's stories and tasks are copied here as its pull request starts.
+
+### Phase 1: monthly SIPs with a yearly step-up
+
+Stories: **1.1** enter a monthly SIP and yearly step-up (works with or without a starting amount, bad
+amounts explained, old analyses still open). **1.2** see the chance of the goal with the SIP (total put
+in, poor, typical and good outcomes, chance of ending below what was put in). **1.3** see the monthly
+amount a target needs, at both levels, and re-running with it gives that chance. **1.4** see how each
+month's SIP splits across the portfolio, adding up exactly.
+
+A task is ticked when done and tested; the installed-app test (1.h) runs only in Windows CI, and this
+pull request is not merged unless it passes there.
+
+- [x] 1.a Request, checks and saved session; old sessions read as "no SIP"
+- [x] 1.b Contributions on the same random paths; a run without a SIP is unchanged
+- [x] 1.c SIP needed worked out from the simulated paths
+- [x] 1.d Timing stated: start of each month, stepped up every 12 months
+- [x] 1.e Form fields, results cards and SIP split
+- [x] 1.f SIP facts in the AI prompt, basic report, copy and save
+- [x] 1.g Tests against the SIP formula, zero return, zero step-up, SIP only, longest horizon
+- [ ] 1.h SIP analysis from form to report in the installed app (written; ticked once it has passed in Windows CI)
+
+The monthly amount is in whole rupees so that the split can add up exactly; the amounts worked back are
+rounded up to the next rupee. The simulation covers at most 40 years.
+
 ### How monthly investing is computed
 
 Instalments are made at the start of each month and rise once a year by the step-up. The simulation adds

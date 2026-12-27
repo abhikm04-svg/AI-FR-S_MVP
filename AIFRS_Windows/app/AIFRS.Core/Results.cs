@@ -80,7 +80,8 @@ public static class Results
                 "\n",
                 session.Portfolio.OrderByDescending(p => p.WeightPct).Select(p =>
                     $"- {p.Name} ({p.Ticker}), {Format.AssetClass(p.AssetClass)}: {Format.Pct(p.WeightPct)}"
-                    + (p.AmountInr is null ? "" : $", {Format.Inr(p.AmountInr)}")));
+                    + (p.AmountInr is null ? "" : $", {Format.Inr(p.AmountInr)}")
+                    + (p.SipInr is null ? "" : $", {Format.Inr(p.SipInr)} a month")));
         }
 
         return Legal.WithDisclaimer(body);
@@ -133,30 +134,43 @@ public static class Results
             .GroupBy(p => p.AssetClass)
             .Select(g => (Format.AssetClass(g.Key), g.Sum(p => p.WeightPct)))
             .OrderByDescending(g => g.Item2)]));
+        // Money columns only for the money that was given.
+        var columns = new List<(string Heading, Func<Position, string> Cell, string Total)>
+        {
+            ("Holding", p => $"{p.Name} ({p.Ticker})", "Total"),
+            ("Class", p => Format.AssetClass(p.AssetClass), ""),
+            ("Weight", p => Format.Pct(p.WeightPct), ""),
+        };
         var amounts = positions.Any(p => p.AmountInr is not null);
-        var rows = positions
-            .OrderByDescending(p => p.WeightPct)
-            .Select(p => Row(
-                amounts,
-                $"{p.Name} ({p.Ticker})",
-                Format.AssetClass(p.AssetClass),
-                Format.Pct(p.WeightPct),
-                Format.Inr(p.AmountInr),
-                Format.Num(p.GoalScore, 0)))
-            .ToList();
         if (amounts)
         {
-            rows.Add(["Total", "", "", Format.Inr(positions.Sum(p => p.AmountInr ?? 0)), ""]);
+            columns.Add(("Amount", p => Format.Inr(p.AmountInr), Format.Inr(positions.Sum(p => p.AmountInr ?? 0))));
         }
 
-        blocks.Add(new Table(
-            Row(amounts, "Holding", "Class", "Weight", "Amount", "Goal fit"), rows,
-            new Dictionary<string, string> { ["Goal fit"] = GoalFitHelp }));
-    }
+        var monthly = positions.Any(p => p.SipInr is not null);
+        if (monthly)
+        {
+            columns.Add(("Monthly", p => Format.Inr(p.SipInr), Format.Inr(positions.Sum(p => p.SipInr ?? 0))));
+        }
 
-    /// <summary>The amount column is left out when no capital was given.</summary>
-    private static List<string> Row(bool amounts, string a, string b, string c, string amount, string d) =>
-        amounts ? [a, b, c, amount, d] : [a, b, c, d];
+        columns.Add(("Goal fit", p => Format.Num(p.GoalScore, 0), ""));
+        var rows = positions
+            .OrderByDescending(p => p.WeightPct)
+            .Select(p => (IReadOnlyList<string>)[.. columns.Select(c => c.Cell(p))])
+            .ToList();
+        if (amounts || monthly)
+        {
+            rows.Add([.. columns.Select(c => c.Total)]);
+        }
+
+        var help = new Dictionary<string, string> { ["Goal fit"] = GoalFitHelp };
+        if (monthly)
+        {
+            help["Monthly"] = "Each holding's share of the first year's monthly amount";
+        }
+
+        blocks.Add(new Table([.. columns.Select(c => c.Heading)], rows, help));
+    }
 
     private static readonly (string Label, Func<PortfolioStats, string> Value)[] StatRows =
     [
@@ -287,6 +301,7 @@ public static class Results
             var rising = outcome.StepUpPct is { } step ? $", rising {Format.Num(step, 1)}% a year" : "";
             var aim = outcome.TargetInr is { } goal ? $" Target {Format.Inr(goal)}." : "";
             blocks.Add(new Note($"Simulated: {now}{Format.Inr(sip)} a month{rising}.{aim}"));
+            blocks.Add(new Note("The monthly amount is invested at the start of each month and stepped up every 12 months."));
         }
         else if (outcome is { TargetInr: { } target, StartValueInr: { } start })
         {

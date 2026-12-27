@@ -229,6 +229,10 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
     let validation = validate_screen(universe, prices, assessment);
     let oos = out_of_sample(universe, prices, prefs, &benchmarks);
 
+    let mut positions = build.positions;
+    if let Some(monthly) = prefs.monthly_sip {
+        pf::split_monthly(&mut positions, monthly);
+    }
     let mut assessment = assessment.clone();
     let cagr = backtest.portfolio.cagr_pct;
     if let Some(target) = target_return {
@@ -255,7 +259,7 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
         .collect();
     if prefs.monthly_sip.is_some() {
         notes.push(
-            "The backtest figures are for a one-time investment; monthly instalments are applied only in the simulation."
+            "The backtest figures are for a one-time investment. The simulation invests the monthly amount at the start of each month and raises it every 12 months by any step-up."
                 .into(),
         );
     }
@@ -263,7 +267,7 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
     Ok(Outcome {
         shortlist,
         assessment,
-        positions: build.positions,
+        positions,
         summary: BacktestSummary {
             start: backtest.start,
             end: backtest.end,

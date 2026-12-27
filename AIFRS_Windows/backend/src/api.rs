@@ -204,6 +204,9 @@ fn preferences(new: NewSession) -> Result<UserPrefs, String> {
             return Err("Enter an amount greater than zero, or leave it blank.".into());
         }
     }
+    if new.monthly_sip.is_some_and(|s| s.fract() != 0.0) {
+        return Err("Enter the monthly investment in whole rupees.".into());
+    }
     if new.step_up_pct.is_some_and(|p| !within(p, 0.0, 50.0)) {
         return Err("Enter a yearly step-up between 0 and 50 per cent.".into());
     }

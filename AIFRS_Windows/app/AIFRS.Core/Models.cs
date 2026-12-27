@@ -54,6 +54,7 @@ public sealed record Position
     public double WeightPct { get; init; }
     public double? GoalScore { get; init; }
     public double? AmountInr { get; init; }
+    public double? SipInr { get; init; }
 }
 
 public sealed record PortfolioStats

@@ -363,6 +363,7 @@ async fn requests_are_checked() {
         ("horizon_years", json!("ten")),
         ("monthly_sip", json!(0)),
         ("monthly_sip", json!(2e9)),
+        ("monthly_sip", json!(100.5)),
         ("step_up_pct", json!(-1)),
         ("step_up_pct", json!(60)),
     ] {
@@ -774,7 +775,30 @@ async fn monthly_investing_is_simulated_and_reported() {
     assert!(
         detail["backtest"]["limitations"]
             .to_string()
-            .contains("monthly instalments are applied only in the simulation")
+            .contains("invests the monthly amount at the start of each month")
     );
+    let split: f64 = detail["portfolio"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["sip_inr"].as_f64().unwrap())
+        .sum();
+    assert_eq!(split, 10_000.0);
     assert_disclaimed(&detail);
+}
+
+#[test]
+fn sessions_saved_before_monthly_investing_still_read() {
+    let prefs: aifrs_backend::model::UserPrefs = serde_json::from_value(json!({
+        "instruments": ["Stocks"], "risk": "Moderate", "target_return": "12",
+        "horizon": "10 years", "goal": "Wealth creation"
+    }))
+    .unwrap();
+    assert_eq!((prefs.monthly_sip, prefs.step_up_pct), (None, None));
+    let position: aifrs_backend::model::PortfolioPosition = serde_json::from_value(json!({
+        "ticker": "A", "name": "A", "instrument_type": "Stocks", "asset_class": "equity",
+        "weight_pct": 100.0, "goal_score": null, "amount_inr": null
+    }))
+    .unwrap();
+    assert_eq!(position.sip_inr, None);
 }

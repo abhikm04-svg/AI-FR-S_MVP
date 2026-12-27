@@ -143,6 +143,9 @@ pub struct PortfolioPosition {
     pub weight_pct: f64,
     pub goal_score: Option<f64>,
     pub amount_inr: Option<f64>,
+    /// This holding's share of the first year's monthly amount.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sip_inr: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

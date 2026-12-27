@@ -134,6 +134,12 @@ pub fn simulate(
     Some(summarise(drawn.lump, 1.0, target_multiple))
 }
 
+/// Up to the next whole rupee, so that investing the figure shown still reaches
+/// the target; a whole figure blurred by rounding error stays itself.
+fn whole_rupees(amount: f64) -> f64 {
+    (amount - 1e-6).ceil().max(0.0)
+}
+
 /// The monthly amounts that reach `target` in half and in eight of ten of the
 /// futures. A path's final value rises in a straight line with the instalment, so
 /// each path has one smallest instalment that reaches it, and the percentiles of
@@ -288,8 +294,8 @@ pub fn goal_outcome(curve: &Series, inputs: &GoalInputs) -> Option<GoalOutcome> 
         step_up_pct: (step_up > 0.0).then_some(step_up),
         invested_inr: put_in.and_then(finite),
         needed_for_inr: target_amount,
-        needed_monthly_inr: needed.and_then(|n| finite(n.0)),
-        needed_monthly_likely_inr: needed.and_then(|n| finite(n.1)),
+        needed_monthly_inr: needed.and_then(|n| finite(whole_rupees(n.0))),
+        needed_monthly_likely_inr: needed.and_then(|n| finite(whole_rupees(n.1))),
     })
 }
 
@@ -356,10 +362,13 @@ mod tests {
             "Reach ₹500,000 with ₹10,000 a month"
         );
         // Worked back: the instalment whose annuity is the target.
-        near(out.needed_monthly_inr, 500_000.0 / annuity_due(0.01, 24));
+        near(
+            out.needed_monthly_inr,
+            (500_000.0 / annuity_due(0.01, 24)).ceil(),
+        );
         near(
             out.needed_monthly_likely_inr,
-            500_000.0 / annuity_due(0.01, 24),
+            (500_000.0 / annuity_due(0.01, 24)).ceil(),
         );
     }
 
@@ -379,7 +388,7 @@ mod tests {
         assert_eq!(out.probability_of_target, Some(0.0));
         near(
             out.needed_monthly_inr,
-            (100_000.0 - 50_000.0 * 1.01f64.powi(24)) / (saved / 1000.0),
+            ((100_000.0 - 50_000.0 * 1.01f64.powi(24)) / (saved / 1000.0)).ceil(),
         );
     }
 
@@ -393,7 +402,10 @@ mod tests {
         // Only a target: nothing to test it against, but it can be worked back.
         let bare = goal_outcome(&steady(), &inputs(None, None, 0.0, 500_000.0)).unwrap();
         assert_eq!(bare.probability_of_target, None);
-        near(bare.needed_monthly_inr, 500_000.0 / annuity_due(0.01, 24));
+        near(
+            bare.needed_monthly_inr,
+            (500_000.0 / annuity_due(0.01, 24)).ceil(),
+        );
     }
 
     #[test]
@@ -414,5 +426,49 @@ mod tests {
                 .probability_of_target,
             Some(0.0)
         );
+    }
+
+    #[test]
+    fn with_no_return_the_money_is_only_what_was_put_in() {
+        let flat = Series::from_points(steady().dates.iter().map(|d| (*d, 100.0)).collect());
+        let out = goal_outcome(&flat, &inputs(None, Some(1000.0), 0.0, 24_000.0)).unwrap();
+        near(out.p50_inr, 24_000.0);
+        assert_eq!(out.probability_of_loss, 0.0);
+        assert_eq!(out.probability_of_target, Some(1.0));
+        near(out.needed_monthly_inr, 1000.0);
+    }
+
+    #[test]
+    fn the_longest_horizon_is_forty_years() {
+        let mut long = inputs(None, Some(1000.0), 10.0, 1.0);
+        long.horizon_years = 50.0;
+        let out = goal_outcome(&steady(), &long).unwrap();
+        assert_eq!(out.horizon_years, 40.0);
+        let invested: f64 = (0..40).map(|y| 12_000.0 * 1.1f64.powi(y)).sum();
+        assert!((out.invested_inr.unwrap() / invested - 1.0).abs() < 1e-9);
+        assert!(out.p50_inr.unwrap().is_finite() && out.needed_monthly_inr == Some(1.0));
+    }
+
+    #[test]
+    fn investing_the_amount_shown_gives_the_chance_shown() {
+        // Months that swing, so the futures differ from one another.
+        let mut day = date(2021, 1, 31);
+        let mut value = 100.0;
+        let mut points = Vec::new();
+        for i in 0..60 {
+            points.push((day, value));
+            value *= 1.0 + 0.04 * f64::from(i * 7 % 11 - 5) / 5.0 + 0.005;
+            day = add_days(day, 1).last_of_month();
+        }
+        let curve = Series::from_points(points);
+        let asked = goal_outcome(&curve, &inputs(Some(10_000.0), None, 5.0, 300_000.0)).unwrap();
+        for (amount, chance) in [
+            (asked.needed_monthly_inr, 0.5),
+            (asked.needed_monthly_likely_inr, 0.8),
+        ] {
+            let again = goal_outcome(&curve, &inputs(Some(10_000.0), amount, 5.0, 300_000.0));
+            let reached = again.unwrap().probability_of_target.unwrap();
+            assert!(reached >= chance && reached < chance + 0.01, "{reached}");
+        }
     }
 }
