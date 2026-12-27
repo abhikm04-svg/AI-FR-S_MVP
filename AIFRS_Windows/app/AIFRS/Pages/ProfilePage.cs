@@ -10,6 +10,7 @@ internal sealed partial class ProfilePage : UserControl
     private readonly ProfileForm _form = new();
     private readonly TextBlock _errors = Ui.Text("").Id("FormErrors");
     private readonly Button _submit;
+    private readonly List<Action> _typed = [];
 
     public ProfilePage(IShell shell)
     {
@@ -138,11 +139,14 @@ internal sealed partial class ProfilePage : UserControl
     {
         var box = new TextBox { Header = header, Text = value, Width = 260 }.Id(id);
         box.TextChanged += (_, _) => Change(() => set(box.Text));
+        _typed.Add(() => set(box.Text));
         return box;
     }
 
     private void Submit()
     {
+        // TextChanged is raised late, so the last thing typed may not have arrived yet.
+        Change(() => _typed.ForEach(read => read()));
         if (_form.Errors().Count > 0)
         {
             return;

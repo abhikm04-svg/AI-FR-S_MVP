@@ -302,7 +302,8 @@ public static class Results
             var rising = outcome.StepUpPct is { } step ? $", rising {StepUp(step)}% a year" : "";
             var aim = outcome.TargetInr is { } goal ? $" Target {Format.Inr(goal)}." : "";
             blocks.Add(new Note($"Simulated: {now}{Format.Inr(sip)} a month{rising}.{aim}"));
-            blocks.Add(new Note("The monthly amount is invested at the start of each month and stepped up every 12 months."));
+            var yearly = outcome.StepUpPct is null ? "" : " and stepped up every 12 months";
+            blocks.Add(new Note($"The monthly amount is invested at the start of each month{yearly}."));
         }
         else if (outcome is { TargetInr: { } target, StartValueInr: { } start })
         {

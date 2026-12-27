@@ -278,12 +278,16 @@ public class JourneyTests
         Submit(app);
 
         var text = Check(app, "results-with-sip");
-        Assert.Contains("Money put in", text, StringComparison.Ordinal);
-        Assert.Contains("a month, rising 10% a year", text, StringComparison.Ordinal);
-        Assert.Contains("In half of the simulations", text, StringComparison.Ordinal);
-        Assert.Contains("Monthly", text, StringComparison.Ordinal);
-        Assert.Contains("₹10,000", text, StringComparison.Ordinal);
-        Assert.Contains(Flat(Legal.Disclaimer), text, StringComparison.Ordinal);
+        foreach (var expected in new[]
+        {
+            "Money put in", "a month, rising 10% a year", "Target ₹50,00,000.", "In half of the simulations",
+            "Monthly", "₹10,000", Flat(Legal.Disclaimer),
+        })
+        {
+            // The whole screen in the message: CI is the only place this runs.
+            Assert.True(text.Contains(expected, StringComparison.Ordinal), $"No '{expected}' in: {text}");
+        }
+
         CopyHasTheDisclaimer(app);
     }
 

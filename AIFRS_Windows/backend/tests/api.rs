@@ -805,3 +805,18 @@ fn sessions_saved_before_monthly_investing_still_read() {
     .unwrap();
     assert_eq!(position.sip_inr, None);
 }
+
+#[tokio::test]
+async fn a_step_up_of_nothing_is_never_called_stepped_up() {
+    let w = world().await;
+    w.ingest().await;
+    let mut wanted = request();
+    wanted["monthly_sip"] = json!(10_000);
+    wanted["step_up_pct"] = json!(0);
+    wanted["target_amount"] = json!(5_000_000);
+    let detail = w.analyse(wanted).await;
+    assert_eq!(detail["status"], "completed", "{detail}");
+    assert!(detail["backtest"]["goal_outcome"]["step_up_pct"].is_null());
+    let written = report(&detail);
+    assert!(!written.contains("stepped up") && !written.contains("rising 0%"));
+}

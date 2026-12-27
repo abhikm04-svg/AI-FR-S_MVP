@@ -227,7 +227,8 @@ fn preferences(new: NewSession) -> Result<UserPrefs, String> {
         horizon_years: Some(new.horizon_years),
         target_amount: new.target_amount,
         monthly_sip: new.monthly_sip,
-        step_up_pct: new.step_up_pct,
+        // A step-up of nothing is no step-up, so nothing says it is stepped up.
+        step_up_pct: new.step_up_pct.filter(|p| *p > 0.0),
     })
 }
 

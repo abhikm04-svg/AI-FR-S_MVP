@@ -146,4 +146,18 @@ public sealed class SipTests
         Assert.DoesNotContain("Money put in", Results.Export(target), StringComparison.Ordinal);
         Assert.DoesNotContain("Monthly investing", Results.Export(new SessionDetail { Backtest = new() { GoalOutcome = new() } }), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void A_level_monthly_amount_is_never_called_stepped_up()
+    {
+        var outcome = new GoalOutcome
+        {
+            HorizonYears = 5, MonthlySipInr = 100, NeededForInr = 1000, NeededMonthlyInr = 10, NeededMonthlyLikelyInr = 12,
+        };
+        var session = new SessionDetail { Backtest = new() { GoalOutcome = outcome } };
+
+        Assert.DoesNotContain("stepped up", Words(Screen(outcome)), StringComparison.Ordinal);
+        Assert.Contains("invested at the start of each month.", Words(Screen(outcome)), StringComparison.Ordinal);
+        Assert.DoesNotContain("stepped up", Results.Export(session), StringComparison.Ordinal);
+    }
 }
