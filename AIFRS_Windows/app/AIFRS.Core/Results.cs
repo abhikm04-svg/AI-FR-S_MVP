@@ -919,14 +919,19 @@ public static class Results
         var cards = new List<(string, string, string)>();
         if (session.Backtest?.GoalOutcome is { } outcome)
         {
-            if (outcome.ProbabilityOfTarget is { } chance)
+            // Where tax and costs were worked out, the first figures met are the ones after them.
+            var after = outcome.AfterTax;
+            var basis = after is null ? "before tax and costs" : "after tax and costs";
+            if ((after is null ? outcome.ProbabilityOfTarget : after.ProbabilityOfTarget) is { } chance)
             {
-                cards.Add(("Chance of reaching the goal", Format.FractionPct(chance), "in the simulations"));
+                cards.Add(("Chance of reaching the goal", Format.FractionPct(chance), "in the simulations, " + basis));
             }
 
-            cards.Add(outcome.P50Inr is { } typical
-                ? ("Typical outcome", Format.Inr(typical), $"the median after {Format.Years(outcome.HorizonYears)}")
-                : ("Typical outcome", Format.Num(outcome.P50Multiple) + "×", $"the median after {Format.Years(outcome.HorizonYears)}"));
+            var typical = after?.Typical.AfterInr ?? outcome.P50Inr;
+            cards.Add((
+                "Typical outcome",
+                typical is { } rupees ? Format.Inr(rupees) : Format.Num(outcome.P50Multiple) + "×",
+                $"the median after {Format.Years(outcome.HorizonYears)}, {basis}"));
         }
 
         var mix = session.Portfolio

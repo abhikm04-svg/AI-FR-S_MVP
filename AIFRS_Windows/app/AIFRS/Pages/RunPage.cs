@@ -82,13 +82,13 @@ internal sealed partial class RunPage : UserControl
                 {
                     var why = progress.ErrorMessage ?? "The analysis could not be completed.";
                     Stopped(
-                        why, Failures.NextStep(why),
+                        "The analysis stopped", why, Failures.NextStep(why),
                         Ui.Button("Adjust your profile and try again", "TryAgain", () => _shell.Go(new ProfilePage(_shell)), accent: true));
                 }
                 else if (progress.SessionStatus == Follower.Lost)
                 {
                     Stopped(
-                        progress.ErrorMessage!, "The run may still finish.",
+                        "Lost touch with the analysis", progress.ErrorMessage!, "The run may still finish.",
                         Ui.Button("Check again", "CheckAgain", () => _shell.Go(new RunPage(_shell, _id)), accent: true));
                 }
             }
@@ -100,12 +100,16 @@ internal sealed partial class RunPage : UserControl
     }
 
     /// <summary>Why the run stopped and what to do, where it cannot be missed.</summary>
-    private void Stopped(string why, string next, Button action)
+    private void Stopped(string heading, string why, string next, Button action)
     {
+        // A red cross only for a run that did stop.
+        var failed = heading == "The analysis stopped";
         var title = Ui.Row(
-            8, new FontIcon { Glyph = "\uEA39", Foreground = Theme.Loss, FontSize = 18 }, Ui.Heading("The analysis stopped", 16));
+            8,
+            new FontIcon { Glyph = failed ? "\uEA39" : "\uE7BA", Foreground = failed ? Theme.Loss : Theme.Muted, FontSize = 18 },
+            Ui.Heading(heading, 16).Id("RunHeading"));
         var card = Ui.Card(Ui.Column(8, title, Ui.Text(why).Id("RunError"), Ui.Text(next).Id("RunNext"), action));
-        card.BorderBrush = Theme.Loss;
+        card.BorderBrush = failed ? Theme.Loss : Theme.Line;
         _end.Children.Clear();
         _end.Children.Add(card);
     }

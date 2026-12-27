@@ -44,16 +44,20 @@ public sealed class LookTests
         Assert.Equal([false, true, true, false, false], Enumerable.Range(0, 5).Select(c => Look.Figures(rows, c)));
     }
 
-    [Fact]
-    public void A_stopped_run_says_what_to_do()
-    {
-        Assert.StartsWith("Check your internet", Failures.NextStep("NSE equity list failed: could not connect"), StringComparison.Ordinal);
-        Assert.StartsWith("Change your goal", Failures.NextStep("Nothing passed the screen."), StringComparison.Ordinal);
-        foreach (var engine in new[] { "The analysis took too long and was stopped. Please try again.", "The analysis failed unexpectedly. Please try again." })
-        {
-            Assert.StartsWith("Start it again", Failures.NextStep(engine), StringComparison.Ordinal);
-        }
-    }
+    /// <summary>Every message the engine sends for a stopped run (engine.rs, backtester.rs, scoring.rs
+    /// and the data sources).</summary>
+    [Theory]
+    [InlineData("The analysis failed unexpectedly. Please try again.", "This is a fault in the app")]
+    [InlineData("The analysis took too long and was stopped. Please try again.", "Start it again")]
+    [InlineData("NSE equity list failed: could not connect", "Check your internet")]
+    [InlineData("Yahoo Finance sign-on timed out", "Check your internet")]
+    [InlineData("No candidate assets were found for the selected instruments.", "Check your internet")]
+    [InlineData("No price history could be loaded for the selected instruments.", "Check your internet")]
+    [InlineData("No assets met the limits for a 5-year wealth goal (volatility up to 20%, drawdown no worse than -30%, at least 3 year(s) of history). Try adding Mutual Funds/ETFs to the instruments, loosening the risk band, or lengthening the horizon.", "Change your goal")]
+    [InlineData("None of the shortlisted assets have enough price history to build a portfolio from.", "Change your goal")]
+    [InlineData("The illustrative portfolio's holdings do not share enough overlapping price history to backtest.", "Change your goal")]
+    public void A_stopped_run_is_told_what_to_do(string message, string advice) =>
+        Assert.StartsWith(advice, Failures.NextStep(message), StringComparison.Ordinal);
 
     [Fact]
     public void The_numbers_of_dots_that_crowd_each_other_stay_apart()
@@ -86,6 +90,14 @@ public sealed class LookTests
         var glance = Results.Build(session, null).OfType<Cards>().First();
         Assert.Equal(["Chance of reaching the goal", "Typical outcome", "Mix"], glance.Items.Select(i => i.Title));
         Assert.Equal("75 / 25", glance.Items[2].Big);
+        Assert.All(glance.Items.Take(2), i => Assert.EndsWith("before tax and costs", i.Small, StringComparison.Ordinal));
+        var outcome = session.Backtest.GoalOutcome! with
+        {
+            AfterTax = new() { ProbabilityOfTarget = 0.6, Typical = new(900000, 20000, 80000, 800000) },
+        };
+        var taxed = Results.Build(session with { Backtest = new() { GoalOutcome = outcome } }, null).OfType<Cards>().First();
+        Assert.Equal(("60%", "₹8,00,000"), (taxed.Items[0].Big, taxed.Items[1].Big));
+        Assert.All(taxed.Items.Take(2), i => Assert.EndsWith("after tax and costs", i.Small, StringComparison.Ordinal));
         var multiple = Results.Build(session with { Backtest = new() { GoalOutcome = new() { P50Multiple = 2 } } }, null);
         Assert.Equal("2.00×", multiple.OfType<Cards>().First().Items[0].Big);
     }
