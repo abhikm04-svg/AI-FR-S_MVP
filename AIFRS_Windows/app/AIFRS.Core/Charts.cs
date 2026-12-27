@@ -117,6 +117,8 @@ public static class Charts
         }
 
         var (xLow, xHigh) = Range(assets.Select(a => a.VolatilityPct).Append(0));
+        // Volatility is never negative, so its axis starts at nothing.
+        xLow = 0;
         var (yLow, yHigh) = Range(assets.Select(a => a.Return1yPct));
         double X(double v) => (v - xLow) / (xHigh - xLow) * width;
         double Y(double v) => height - (v - yLow) / (yHigh - yLow) * height;

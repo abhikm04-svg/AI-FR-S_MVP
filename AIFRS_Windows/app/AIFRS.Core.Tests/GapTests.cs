@@ -93,6 +93,40 @@ public sealed class GapTests
     }
 
     [Fact]
+    public void A_target_within_the_money_put_in_is_pointed_out()
+    {
+        var form = new ProfileForm { TargetAmount = "300000", Capital = "100000", MonthlySip = "30000", Horizon = "10" };
+        Assert.StartsWith("Your target, ₹3,00,000, is no more than the ₹37,00,000", form.TargetNote, StringComparison.Ordinal);
+        (form.MonthlySip, form.StepUp) = ("1000", "10");
+        // 1,00,000 now and 1,000 a month, a tenth more each year, is 2,91,245.
+        Assert.Equal("", form.TargetNote);
+        (form.TargetInTodaysMoney, form.Inflation, form.Capital) = (true, "4", "400000");
+        Assert.StartsWith("Your target, ₹4,44,073", form.TargetNote, StringComparison.Ordinal);
+        form.TargetAmount = "";
+        Assert.Equal("", form.TargetNote);
+
+        var blocks = new List<Block>();
+        Results.Outcome(blocks, new GoalOutcome { TargetInr = 300000, InvestedInr = 3700000 });
+        Assert.Contains(blocks, b => b is Warning w && w.Text.Contains("needs no growth", StringComparison.Ordinal));
+        blocks.Clear();
+        Results.Outcome(blocks, new GoalOutcome { TargetInr = 5000000, InvestedInr = 3700000 });
+        Assert.DoesNotContain(blocks, b => b is Warning);
+    }
+
+    [Fact]
+    public void Small_things_read_properly()
+    {
+        Assert.Equal(("0.0%", "0", "-0.1%"), (Format.Pct(-0.0001), Format.Num(-0.4, 0), Format.Pct(-0.06)));
+        Assert.True(Markdown.Numbered("12. twelfth"));
+        Assert.False(Markdown.Numbered("2026 was a year"));
+        Assert.False(Markdown.Numbered(""));
+        Assert.Equal(LineKind.Paragraph, Markdown.Parse("- 1. first")[0].Kind);
+        Assert.Equal(LineKind.Bullet, Markdown.Parse("- first")[0].Kind);
+        var scatter = Charts.Scatter([new() { Name = "A", VolatilityPct = 10, Return1yPct = 5 }], 100, 100);
+        Assert.Equal("0%", scatter.X[0].Label);
+    }
+
+    [Fact]
     public void A_chart_can_be_read_at_any_point()
     {
         (string, IReadOnlyList<PricePoint>)[] series =

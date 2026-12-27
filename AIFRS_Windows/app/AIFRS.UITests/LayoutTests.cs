@@ -48,6 +48,35 @@ public partial class JourneyTests
         }
     }
 
+    private static readonly ControlType[] Controls =
+    [
+        ControlType.Button, ControlType.Edit, ControlType.ComboBox, ControlType.CheckBox, ControlType.Hyperlink,
+        ControlType.Slider, ControlType.Text, ControlType.Custom,
+    ];
+
+    /// <summary>A page keeps a margin of 32 at its right side. UI Automation trims what is cut off to
+    /// what shows, so anything that reaches into the margin has run out of room.</summary>
+    private static void PastTheMargin(AutomationElement element, System.Drawing.Rectangle view, List<string> found)
+    {
+        foreach (var child in element.FindAllChildren())
+        {
+            var type = child.Properties.ControlType.ValueOrDefault;
+            if (type == ControlType.ScrollBar || child.Patterns.Scroll.PatternOrDefault is { HorizontallyScrollable.Value: true })
+            {
+                continue;
+            }
+
+            var box = child.BoundingRectangle;
+            if (Controls.Contains(type) && box.Width > 0 && box.Height > 0 && box.Right > view.Right - 16)
+            {
+                found.Add($"{type} '{child.Properties.Name.ValueOrDefault}' {child.Properties.AutomationId.ValueOrDefault} "
+                    + $"ends at {box.Right}, the page at {view.Right}");
+            }
+
+            PastTheMargin(child, view, found);
+        }
+    }
+
     /// <summary>Checks the screen from its top to its bottom.</summary>
     private static void Fits(InstalledApp app, string where, List<string> found)
     {
@@ -58,6 +87,10 @@ public partial class JourneyTests
             Thread.Sleep(200);
             var here = new List<string>();
             Outside(app.Window, app.Window.BoundingRectangle, here);
+            if (page is not null)
+            {
+                PastTheMargin(page, page.BoundingRectangle, here);
+            }
             found.AddRange(here.Select(h => $"{where}: {h}"));
         }
 
@@ -117,6 +150,37 @@ public partial class JourneyTests
         }
 
         Assert.True(found.Count == 0, string.Join("\n", found.Distinct().Take(40)));
+    }
+
+    [Fact]
+    public void TheProgressPageFollowsTheWindowAndTheMenuCollapsesToIcons()
+    {
+        // Nothing listens here, so the run fails and its page stays open.
+        IsolatedData.Fresh(IsolatedData.Nowhere);
+        using var app = InstalledApp.Launch();
+        app.Press("Acknowledge");
+        app.WaitForText("BackendStatus", "is running");
+        Resize(app, 1000, 700);
+        app.Press("Submit");
+        Assert.True(Retry.WhileFalse(() => app.Has("RunError"), TimeSpan.FromMinutes(3)).Success, app.ScreenText());
+
+        var found = new List<string>();
+        Maximise(app);
+        InstalledApp.Shot(app, "progress-maximised");
+        Fits(app, "progress, maximised while open", found);
+        var view = Page(app)?.BoundingRectangle ?? app.Window.BoundingRectangle;
+        var error = app.Find("RunError").BoundingRectangle;
+        Assert.True(error.Left < view.Left + 64, $"the page starts at the left: {error} in {view}");
+        app.Window.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Normal);
+        Thread.Sleep(800);
+        Fits(app, "progress, restored while open", found);
+        Assert.True(found.Count == 0, string.Join("\n", found.Distinct().Take(40)));
+
+        var before = app.Find("Nav-history").BoundingRectangle.Width;
+        app.Press("TogglePaneButton");
+        Thread.Sleep(800);
+        InstalledApp.Shot(app, "menu-collapsed");
+        Assert.True(app.Find("Nav-history").BoundingRectangle.Width < before / 2, "the menu is icons only");
     }
 
     [Fact]

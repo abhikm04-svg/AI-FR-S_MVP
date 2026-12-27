@@ -31,7 +31,7 @@ internal static class BlockView
         Subheading s => Ui.Heading(s.Text, 15),
         Note n => Ui.Text(n.Text),
         Warning w => new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Warning, Message = w.Text },
-        Bullets b => Ui.Column(4, [.. b.Items.Select(i => Ui.Text("• " + i))]),
+        Bullets b => Ui.Column(4, [.. b.Items.Select(i => Ui.Text(AIFRS.Core.Markdown.Numbered(i) ? i : "• " + i))]),
         Table t => Table(t),
         PriceSection p => Ui.Column(10, [.. p.Blocks.Select(Draw)]),
         Facts f => Table(new Table(new[] { "", "" }, f.Items.Select(i => (IReadOnlyList<string>)new[] { i.Label, i.Value }).ToArray()), header: false),
@@ -107,6 +107,7 @@ internal static class BlockView
         }
 
         var rows = header ? table.Rows.Prepend(table.Headers).ToList() : [.. table.Rows];
+        var names = new List<TranslateTransform>();
         for (var row = 0; row < rows.Count; row++)
         {
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -124,13 +125,23 @@ internal static class BlockView
                     }
                 }
 
-                Grid.SetRow(cell, row);
-                Grid.SetColumn(cell, column);
-                grid.Children.Add(cell);
+                FrameworkElement placed = cell;
+                if (column == 0)
+                {
+                    // The names stay where they are while the rest scrolls under them.
+                    var stays = new TranslateTransform();
+                    names.Add(stays);
+                    placed = new Border { Child = cell, Background = Ui.PageColour, RenderTransform = stays };
+                    Canvas.SetZIndex(placed, 1);
+                }
+
+                Grid.SetRow(placed, row);
+                Grid.SetColumn(placed, column);
+                grid.Children.Add(placed);
             }
         }
 
-        return new ScrollViewer
+        var sideways = new ScrollViewer
         {
             Content = grid,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -139,6 +150,8 @@ internal static class BlockView
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Padding = new Thickness(0, 0, 0, 12),
         };
+        sideways.ViewChanging += (_, args) => names.ForEach(n => n.X = args.NextView.HorizontalOffset);
+        return sideways;
     }
 
     /// <summary>As many cards across as the width holds.</summary>

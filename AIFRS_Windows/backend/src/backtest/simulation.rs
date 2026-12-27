@@ -247,17 +247,23 @@ fn needed_monthly(drawn: &Paths, target: f64, capital: f64) -> (f64, f64) {
     )
 }
 
-/// `₹1,234,567`, with the thousands grouping of Python's `{:,.0f}`.
+/// `₹12,34,567`: Indian grouping, where the Python backend groups in thousands.
 pub fn rupees(amount: f64) -> String {
     let digits = format!("{amount:.0}");
+    let (sign, digits) = match digits.strip_prefix('-') {
+        Some(rest) => ("-", rest),
+        None => ("", digits.as_str()),
+    };
+    // The last three digits together, then pairs: 37,00,000.
     let mut grouped = String::new();
     for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        let left = digits.len() - i;
+        if i > 0 && (left == 3 || (left > 3 && left % 2 == 1)) {
             grouped.push(',');
         }
         grouped.push(c);
     }
-    format!("₹{grouped}")
+    format!("₹{sign}{grouped}")
 }
 
 pub struct GoalInputs<'a> {
@@ -808,6 +814,20 @@ mod tests {
     }
 
     #[test]
+    fn rupees_are_grouped_the_indian_way() {
+        for (amount, said) in [
+            (0.0, "₹0"),
+            (999.0, "₹999"),
+            (17500.0, "₹17,500"),
+            (300000.0, "₹3,00,000"),
+            (37000000.0, "₹3,70,00,000"),
+            (-125000.4, "₹-1,25,000"),
+        ] {
+            assert_eq!(rupees(amount), said);
+        }
+    }
+
+    #[test]
     fn a_level_instalment_grows_as_the_annuity_formula_says() {
         let out = goal_outcome(&steady(), &inputs(None, Some(10_000.0), 0.0, 500_000.0)).unwrap();
         let expected = 10_000.0 * annuity_due(0.01, 24);
@@ -822,7 +842,7 @@ mod tests {
         assert_eq!(out.probability_of_target, Some(0.0));
         assert_eq!(
             out.target_description,
-            "Reach ₹500,000 with ₹10,000 a month"
+            "Reach ₹5,00,000 with ₹10,000 a month"
         );
         // Worked back: the instalment whose annuity is the target.
         near(
@@ -959,7 +979,7 @@ mod tests {
         );
         near(out.p50_today_inr, out.p50_inr.unwrap() / 1.1236);
         assert!(out.target_in_todays_money);
-        assert!(out.target_description.starts_with("Reach ₹112,360"));
+        assert!(out.target_description.starts_with("Reach ₹1,12,360"));
     }
 
     #[test]

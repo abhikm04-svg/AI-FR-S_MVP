@@ -66,6 +66,18 @@ public sealed class WhatIfTests(Engine engine) : IClassFixture<Engine>
     }
 
     [Fact]
+    public void A_risk_level_that_changes_nothing_says_why()
+    {
+        var model = new WhatIfModel(Start(new(1, null, null, 5, "Moderate")));
+        var own = new WhatIfAnswer { Mix = new Dictionary<string, double> { ["equity"] = 75, ["debt"] = 25 } };
+        Assert.Null(model.SameMix(own));
+        model.Risk.Position = 1;
+        Assert.StartsWith("Aggressive gives the same mix as Moderate here", model.SameMix(own), StringComparison.Ordinal);
+        Assert.Null(model.SameMix(own with { Mix = new Dictionary<string, double> { ["equity"] = 60, ["debt"] = 40 } }));
+        Assert.Null(model.SameMix(own with { Mix = new Dictionary<string, double> { ["equity"] = 75 } }));
+    }
+
+    [Fact]
     public void Only_the_latest_question_counts()
     {
         var model = new WhatIfModel(Start(new(1, null, null, 5, "Moderate")));

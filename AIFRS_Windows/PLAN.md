@@ -772,6 +772,8 @@ The live probe of the data sources now gates like every other job.
 ## Deliberate differences from the web app
 
 - SQLite instead of Postgres; no Docker.
+- Rupee amounts are grouped the Indian way (₹37,00,000) everywhere; the Python backend groups in thousands.
+  The parity checks compare numbers, not this text.
 - Risk is measured against each year's 91-day Treasury bill yield instead of a flat 6%, debt's assumed
   return follows today's bond yield, and inflation starts from the latest official figure. Sharpe and Sortino
   ratios, the scores built on them and the chance of reaching a goal can differ from the web app's.

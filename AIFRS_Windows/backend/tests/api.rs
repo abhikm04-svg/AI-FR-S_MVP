@@ -799,7 +799,7 @@ async fn monthly_investing_is_simulated_and_reported() {
     assert!(likely >= half, "{likely} {half}");
     let written = report(&detail);
     assert!(written.contains("The simulation invests ₹10,000 a month, rising 10% a year"));
-    assert!(written.contains("Monthly amount that reached ₹5,000,000"));
+    assert!(written.contains("Monthly amount that reached ₹50,00,000"));
     assert!(written.contains("at the start of each month, stepped up 10% every 12 months"));
     assert!(written.contains("can differ by a point or two"));
     assert!(
