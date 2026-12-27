@@ -104,6 +104,22 @@ public sealed class LookTests
     }
 
     [Fact]
+    public void A_fund_that_barely_moves_is_given_no_ratio_and_every_figure_says_its_period()
+    {
+        var liquid = new AssetMetrics { Name = "Liquid", VolatilityPct = 0, VolHistPct = 0.2, SharpeRatio = 3487.2, SharpeHist = 900, SortinoRatio = 5000, GoalScore = 90, InstrumentType = "Stocks", AssetClass = "equity" };
+        Assert.Equal(("n/a", "n/a", "n/a"), (liquid.Sharpe1Y, liquid.Sharpe, liquid.Sortino));
+        var share = new AssetMetrics { Name = "Share", VolatilityPct = 20, VolHistPct = 22, SharpeRatio = 1.36, SharpeHist = 0.21, GoalScore = 50, InstrumentType = "Stocks", AssetClass = "equity", CagrPct = 9 };
+        var blocks = Results.Build(new SessionDetail { Status = "completed", AnalyzedMetrics = [liquid, share] }, null);
+        var table = blocks.OfType<Table>().Single(t => t.Headers.Contains("Sharpe (history)"));
+        var row = table.Rows.Single(r => r[0] == "Share");
+        // The list and the table give the same ratio.
+        Assert.Equal("0.21", row[table.Headers.ToList().IndexOf("Sharpe (history)")]);
+        Assert.Contains(blocks.OfType<Note>(), n => n.Text == AssetMetrics.FloorNote);
+        var lists = string.Join("\n", blocks.OfType<Bullets>().SelectMany(b => b.Items));
+        Assert.Contains("Sharpe 0.21 (history)", lists, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_results_open_with_what_a_person_looks_for()
     {
         var session = new SessionDetail

@@ -135,6 +135,7 @@ pub fn fact_sheet(facts: &Facts) -> Value {
     if let Some(real) = facts.after_inflation {
         sheet["backtest_after_inflation"] = json!(real);
     }
+    drop_meaningless_ratios(&mut sheet["highest_scoring_in_screen"]);
     format_figures(&mut sheet);
     if facts
         .backtest
@@ -152,6 +153,26 @@ pub fn fact_sheet(facts: &Facts) -> Value {
 }
 
 const NEEDS_NO_GROWTH: &str = "needs no growth: the target is no more than the money put in";
+
+/// Below this many per cent of swings a year, a ratio of return to swings means nothing.
+const RATIO_FLOOR_PCT: f64 = 1.0;
+
+/// The model is not given a ratio that the screen itself shows as "n/a".
+fn drop_meaningless_ratios(rows: &mut Value) {
+    for row in rows.as_array_mut().into_iter().flatten() {
+        let below = |name: &str| row[name].as_f64().is_some_and(|v| v < RATIO_FLOOR_PCT);
+        let (lately, history) = (below("volatility_pct"), below("vol_hist_pct"));
+        for (name, still) in [
+            ("sharpe_ratio", lately),
+            ("sharpe_hist", history),
+            ("sortino_ratio", history),
+        ] {
+            if still && let Some(map) = row.as_object_mut() {
+                map.remove(name);
+            }
+        }
+    }
+}
 
 /// Rupee amounts and chances are written out as they are to be quoted, so that the model
 /// does not write them its own way.
@@ -559,6 +580,13 @@ mod tests {
             "100%"
         );
         assert_eq!(sheet["illustrative_portfolio"][0]["last_price_inr"], 98.75);
+    }
+
+    #[test]
+    fn a_still_funds_ratios_are_not_sent() {
+        let mut rows = json!([{"volatility_pct": 0.0, "vol_hist_pct": 0.2, "sharpe_ratio": 3487.2, "sharpe_hist": 900.0, "sortino_ratio": 5000.0}]);
+        drop_meaningless_ratios(&mut rows);
+        assert_eq!(rows, json!([{"volatility_pct": 0.0, "vol_hist_pct": 0.2}]));
     }
 
     #[test]

@@ -26,6 +26,25 @@ public sealed record AssetMetrics
     public double? MaxDrawdownPct { get; init; }
     public double? AlphaPct { get; init; }
     public double? GoalScore { get; init; }
+    public double? VolHistPct { get; init; }
+
+    /// <summary>Below this many per cent of swings a year, a ratio of return to swings means nothing.</summary>
+    public const double RatioFloorPct = 1;
+
+    public const string FloorNote =
+        "n/a: no ratio is shown where a price moves less than 1% a year, as dividing by almost nothing gives a meaningless number.";
+
+    [JsonIgnore] private bool StillLately => VolatilityPct < RatioFloorPct;
+
+    [JsonIgnore] private bool StillOverHistory => (VolHistPct ?? VolatilityPct) < RatioFloorPct;
+
+    /// <summary>Over the last year.</summary>
+    [JsonIgnore] public string Sharpe1Y => StillLately ? "n/a" : Format.Num(SharpeRatio);
+
+    /// <summary>Over the whole price history, the one the lists and tables give.</summary>
+    [JsonIgnore] public string Sharpe => StillOverHistory ? "n/a" : Format.Num(SharpeHist ?? SharpeRatio);
+
+    [JsonIgnore] public string Sortino => StillOverHistory ? "n/a" : Format.Num(SortinoRatio);
 }
 
 public sealed record GoalAssessment

@@ -7,7 +7,7 @@ public static class Results
 {
     private const int MinPeriodsForVerdict = 3;
     private const int TopPerGroup = 3;
-    private const string HistoryNote = "CAGR, drawdown and Sortino use the full price history available.";
+    private const string HistoryNote = "Figures marked (history) use the full price history available; those marked (1Y) the last year.";
     private const string GoalFitHelp = "0-100 fit with your goal, within the asset class";
     public const string LoadingPrices = "Loading price history…";
     public const string NoPrices = "No price history available for the top picks yet.";
@@ -832,21 +832,21 @@ public static class Results
     {
         if (m.GoalScore is null)
         {
-            return $"Sharpe {Format.Num(m.SharpeRatio)} · {m.Trend} trend · {Format.Pct(m.Return1yPct)} 1Y return";
+            return $"Sharpe {m.Sharpe1Y} (1Y) · {m.Trend} trend · {Format.Pct(m.Return1yPct)} 1Y return";
         }
 
         var parts = new List<string> { $"Goal fit {Format.Num(m.GoalScore, 0)}/100" };
         if (m.CagrPct is not null)
         {
-            parts.Add($"{Format.Pct(m.CagrPct)} CAGR");
+            parts.Add($"{Format.Pct(m.CagrPct)} CAGR (history)");
         }
 
         if (m.MaxDrawdownPct is not null)
         {
-            parts.Add($"{Format.Pct(m.MaxDrawdownPct)} max drawdown");
+            parts.Add($"{Format.Pct(m.MaxDrawdownPct)} max drawdown (history)");
         }
 
-        parts.Add($"Sharpe {Format.Num(m.SharpeHist ?? m.SharpeRatio)}");
+        parts.Add($"Sharpe {m.Sharpe} (history)");
         return string.Join(" · ", parts);
     }
 
@@ -885,7 +885,7 @@ public static class Results
         {
             blocks.Add(new Section(label, $"Top selected {items.Count}. {HistoryNote}"));
             blocks.Add(new Table(
-                ["Name", "Price", "1Y Return", "CAGR", "Volatility", "Max DD", "Sharpe", "Sortino", "Alpha", "Goal Fit", "Trend", "P/E", "ROE"],
+                ["Name", "Price", "Return (1Y)", "CAGR (history)", "Volatility (1Y)", "Max DD (history)", "Sharpe (history)", "Sortino (history)", "Alpha", "Goal Fit", "Trend", "P/E", "ROE"],
                 [.. items.Select(m => (IReadOnlyList<string>)
                 [
                     m.Name,
@@ -894,8 +894,8 @@ public static class Results
                     Format.Pct(m.CagrPct),
                     Format.Pct(m.VolatilityPct, 2),
                     Format.Pct(m.MaxDrawdownPct),
-                    Format.Num(m.SharpeRatio),
-                    Format.Num(m.SortinoRatio),
+                    m.Sharpe,
+                    m.Sortino,
                     Format.SignedPct(m.AlphaPct),
                     Format.Num(m.GoalScore, 0),
                     m.Trend,
@@ -904,12 +904,17 @@ public static class Results
                 ])],
                 new Dictionary<string, string>
                 {
-                    ["CAGR"] = HistoryNote,
-                    ["Max DD"] = HistoryNote,
-                    ["Sortino"] = HistoryNote,
+                    ["CAGR (history)"] = HistoryNote,
+                    ["Max DD (history)"] = HistoryNote,
+                    ["Sharpe (history)"] = AssetMetrics.FloorNote,
+                    ["Sortino (history)"] = HistoryNote,
                     ["Alpha"] = "Annualised excess return over the benchmark",
                     ["Goal Fit"] = GoalFitHelp,
                 }));
+            if (items.Any(m => m.Sharpe == "n/a"))
+            {
+                blocks.Add(new Note(AssetMetrics.FloorNote));
+            }
         }
     }
 
