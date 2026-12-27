@@ -35,8 +35,8 @@ worked examples and closed-form results, and a run that uses none of the new inp
 | 2 Inflation-adjusted goals | **done** (merged 27 Dec 2026, CI on develop green) |
 | 3 Tax, exit loads and trading costs | **done** (merged 27 Dec 2026) |
 | 4 "What if" sliders | **done** (merged 27 Dec 2026) |
-| 5 Goal check-ins | in review |
-| 6 Fund overlap | not started: needs a holdings source that is reliable, free and allowed |
+| 5 Goal check-ins | **done** (merged 27 Dec 2026) |
+| 6 Fund overlap | step 1 done; **waiting for your choice of source** (see "Needs the user") |
 | 7 Import your own portfolio from a CAS statement | not started (added 27 Dec 2026; details in the plan doc) |
 
 The phase plan the user reviews is a Claude Doc ("AIFRS Windows: plan for features 1 to 6"); each
@@ -194,7 +194,7 @@ which can be turned off.
 - [x] 5.e Plans list, entry form, progress chart and reminder
 - [x] 5.f Wording checked against the no-advice rule; disclaimer shown
 - [x] 5.g Each side of the rule, a passed goal date, several entries on one day, upgrade from the old database
-- [ ] 5.h Save a plan, add two check-ins and reopen the installed app (ticked when CI has passed)
+- [x] 5.h Save a plan, add two check-ins and reopen the installed app
 
 **The rule.** On track when the chance from the latest value is within 5 percentage points of the chance the
 plan started with (decision 5); ahead above that, behind below it. The plan is silent on "ahead", so it
@@ -206,6 +206,38 @@ costs, because an entry says nothing about purchase dates; the plan's range ends
 poor, typical and good figures; an entry cannot be dated before the analysis or after today. An entered
 value is taken to include that month's investment, so it is not added again (the screen says so); the running
 month's growth is still counted in full. A goal date passed with no entry since says so.
+
+### Phase 6: fund overlap, step 1 (sources)
+
+- [x] 6.a Possible sources listed
+- [ ] 6.b Terms, coverage, format, frequency and failures recorded for each: **only in part**, see below
+- [ ] 6.c A sample checked against a factsheet: **not done**. The terms could not be read, and the sites are
+  blocked from the build sessions
+- [x] 6.d Options recorded; stopped for your decision
+
+Read on 27 December 2026 as **search results only**. The network of the build sessions refuses AMFI's, the
+fund houses' and the holdings services' sites, so no terms page below was read in full. Only the GitHub
+project's own page was opened.
+
+What is established: the rules require each fund house to publish every scheme's month-end portfolio, with
+ISINs, as a spreadsheet on its own site and AMFI's within 10 days
+([SBI MF's scheme document](https://portal.amfiindia.com/spages/9144.pdf) and fund-house notices citing
+SEBI's master circular of 20 March 2026). AMFI's page is reported to link to each fund house's site rather
+than hold the files.
+
+| Source | Terms, as far as seen | Coverage, format, updates | How it fails |
+|---|---|---|---|
+| Fund houses' files, downloaded by the app | Differ per house; none read in full. SBI MF's reportedly allows personal downloads and bars other reuse without written permission; nothing found either way on automated access | All schemes; one Excel layout per house (40 or more); monthly | A site or layout changes and that house's funds go unknown |
+| AMFI's site | [Terms](https://www.amfiindia.com/terms-of-use): limited personal, non-commercial access; other use needs written agreement | Links only | Same as above |
+| [mfdata.in](https://mfdata.in/) | No terms found. Unknown operator | Says free, no key, holdings by fund family and month | May stop or be wrong without notice; it also learns which funds you look up |
+| mfforecast.com, Punji, API Ninjas | Need a key or an account | Holdings by scheme | Ruled out: the app ships no keys and asks for no account |
+| [fund-disclosures](https://github.com/subscriptionmanager26-png/fund-disclosures) (a person's project, hosted copy) | Code says MIT; nothing covers the data | Parsed from fund-house files, fortnightly and monthly, JSON | A personal server; a third party republishing the data |
+| **You download the files and open them in the app** | Ordinary use of a public disclosure by you; nothing automated or republished | The funds you hold; parsing per layout; as fresh as your download | Work for you; an unknown layout is reported, never guessed |
+| Do not build it | None | None | No overlap figures |
+
+**Recommendation:** you download the files and open them in the app, or leave the feature out. Both avoid
+automating sites whose terms have not been read and telling a third party what you hold. If you prefer
+automatic download, read the terms of the fund houses you care about first.
 
 ### How monthly investing is computed
 
@@ -431,6 +463,8 @@ The live probe of the data sources now gates like every other job.
 
 ## Needs the user
 
+- **Choose a source for fund overlap (phase 6).** The options are in "Phase 6: fund overlap, step 1". Nothing
+  is built until you choose; the recommendation is to open downloaded files yourself, or to leave it out.
 - Optional: open the gazette notification of 25 March 2026 and confirm the 4% inflation target; it was read
   only through search results (see phase 2).
 
