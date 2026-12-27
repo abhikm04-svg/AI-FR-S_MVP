@@ -38,7 +38,7 @@ public class InstallTests
     public async Task TheAppStartsItsBackendAndStopsItOnExit()
     {
         using var app = InstalledApp.Launch();
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
         InstalledApp.Screenshot("running");
 
         var backend = Backend();
@@ -59,7 +59,7 @@ public class InstallTests
     public void OpeningItAgainKeepsToOneWindowAndOneEngine()
     {
         using var app = InstalledApp.Launch();
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
         var backend = Backend();
 
         var window = app.Window.Patterns.Window.Pattern;
@@ -77,7 +77,7 @@ public class InstallTests
     public void AnEngineThatStopsIsStartedAgain()
     {
         using var app = InstalledApp.Launch();
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
         var first = Backend();
 
         first.Kill();
@@ -88,14 +88,14 @@ public class InstallTests
                 () => Process.GetProcessesByName(InstalledApp.BackendName).Any(p => p.Id != first.Id),
                 TimeSpan.FromSeconds(30)).Success,
             "another engine started");
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
     }
 
     [Fact]
     public void TheBackendDoesNotOutliveAKilledApp()
     {
         using var app = InstalledApp.Launch();
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
         var backend = Backend();
 
         app.Application.Kill();

@@ -187,6 +187,16 @@ public sealed class LookTests
     }
 
     [Fact]
+    public void A_small_chance_is_not_shown_as_none_and_none_comes_with_what_to_try()
+    {
+        Assert.Equal(("less than 1%", "0%"), (Format.FractionPct(0.004), Format.FractionPct(0)));
+        var never = new SessionDetail { Backtest = new() { GoalOutcome = new() { ProbabilityOfTarget = 0 } } };
+        var card = Results.Build(never, null).OfType<Cards>().First().Items[0];
+        Assert.Equal("0%", card.Big);
+        Assert.Contains("What if", card.Small, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_suggested_portfolio_comes_first_grouped_with_subtotals_and_says_what_it_lacks()
     {
         var session = new SessionDetail

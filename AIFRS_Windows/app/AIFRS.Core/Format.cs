@@ -36,10 +36,17 @@ public static class Format
             : Missing;
 
     /// <summary>A fraction (a probability, a capture ratio) as a whole percentage.</summary>
-    public static string FractionPct(double? value) =>
-        value is { } v && double.IsFinite(v)
-            ? Math.Round(v * 100, MidpointRounding.AwayFromZero).ToString("F0", Plain) + "%"
-            : Missing;
+    public static string FractionPct(double? value)
+    {
+        if (value is not { } v || !double.IsFinite(v))
+        {
+            return Missing;
+        }
+
+        var whole = Math.Round(v * 100, MidpointRounding.AwayFromZero);
+        // Something that can happen is never shown as never.
+        return whole == 0 && v > 0 ? "less than 1%" : whole.ToString("F0", Plain) + "%";
+    }
 
     public static string AssetClass(string value) => value switch
     {

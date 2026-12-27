@@ -86,6 +86,15 @@ internal sealed class InstalledApp : IDisposable
             Patience).Result
         ?? throw new InvalidOperationException($"No element '{automationId}'.");
 
+    /// <summary>The bottom line speaks of the engine only until it runs.</summary>
+    public void WaitUntilReady()
+    {
+        Find("ShortNotice");
+        Assert.True(
+            Retry.WhileTrue(() => Has("BackendStatus"), Patience).Success,
+            "the engine is running: " + ScreenText());
+    }
+
     public void WaitForText(string automationId, string expected)
     {
         // An element with no text yet has no name at all.

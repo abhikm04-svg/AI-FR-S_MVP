@@ -40,7 +40,7 @@ public partial class JourneyTests
             Maximise(app);
             InstalledApp.Shot(app, $"{theme}-first-run");
             app.Press("Acknowledge");
-            app.WaitForText("BackendStatus", "is running");
+            app.WaitUntilReady();
             var seen = Lightness(app);
             Assert.True(light == 1 ? seen > 180 : seen < 90, $"{theme} is {seen:0} light");
 

@@ -179,7 +179,7 @@ public partial class JourneyTests
         app.Find("Acknowledge");
         Fits(app, "first run", found);
         app.Press("Acknowledge");
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
         RunAnalysis(app);
 
         var widest = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -230,7 +230,7 @@ public partial class JourneyTests
         IsolatedData.Fresh(IsolatedData.Nowhere);
         using var app = InstalledApp.Launch();
         app.Press("Acknowledge");
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
         Resize(app, 1000, 700);
         app.Press("Submit");
         Assert.True(Retry.WhileFalse(() => app.Has("RunError"), TimeSpan.FromMinutes(3)).Success, app.ScreenText());
@@ -262,7 +262,7 @@ public partial class JourneyTests
         IsolatedData.Fresh(fakes.Address);
         using var app = InstalledApp.Launch();
         app.Press("Acknowledge");
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
         RunAnalysis(app);
         Maximise(app);
         app.Window.SetForeground();

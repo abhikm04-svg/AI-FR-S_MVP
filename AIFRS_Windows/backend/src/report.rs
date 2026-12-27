@@ -182,6 +182,16 @@ fn drop_meaningless_ratios(value: &mut Value) {
     }
 }
 
+/// A chance as a whole percentage, never "0%" for something that can happen.
+fn percent_of(share: f64) -> String {
+    let written = format!("{:.0}%", share * 100.0);
+    if written == "0%" && share > 0.0 {
+        "less than 1%".into()
+    } else {
+        written
+    }
+}
+
 /// A target no larger than the money put in: certain ones need no growth, the
 /// others keep their chance, as money can be lost.
 fn chance_words(chance: &str) -> String {
@@ -212,7 +222,7 @@ fn format_figures(value: &mut Value) {
                         *item = json!(rupees(amount));
                     }
                     Some(share) if name.starts_with("probability_") => {
-                        *item = json!(format!("{:.0}%", share * 100.0));
+                        *item = json!(percent_of(share));
                     }
                     _ => format_figures(item),
                 }
@@ -322,7 +332,7 @@ pub fn plain(facts: &Facts, notice: &str) -> String {
     if let Some(outcome) = &backtest.goal_outcome
         && let Some(probability) = outcome.probability_of_target
     {
-        let mut chance = format!("{:.0}%", probability * 100.0);
+        let mut chance = percent_of(probability);
         if outcome.needs_no_growth() {
             chance = chance_words(&chance);
         }
@@ -381,7 +391,7 @@ pub fn plain(facts: &Facts, notice: &str) -> String {
                 rupees(after.good.after_inr),
             ));
             if let Some(chance) = after.probability_of_target {
-                let mut chance = format!("{:.0}%", chance * 100.0);
+                let mut chance = percent_of(chance);
                 if outcome.needs_no_growth() {
                     chance = chance_words(&chance);
                 }
@@ -629,6 +639,13 @@ mod tests {
             whole,
             json!({"portfolio": {"volatility_pct": 0.2}, "benchmark": {"volatility_pct": 12.0, "sharpe_ratio": 0.5}})
         );
+    }
+
+    #[test]
+    fn a_small_chance_is_not_shown_as_none() {
+        assert_eq!(percent_of(0.004), "less than 1%");
+        assert_eq!(percent_of(0.0), "0%");
+        assert_eq!(percent_of(0.62), "62%");
     }
 
     #[test]

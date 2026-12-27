@@ -95,7 +95,7 @@ public partial class JourneyTests
         IsolatedData.Fresh(fakes.Address);
         using var app = InstalledApp.Launch();
         app.Press("Acknowledge");
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
 
         RunAnalysis(app);
         var report = Check(app, "results-without-ai");
@@ -189,7 +189,7 @@ public partial class JourneyTests
         IsolatedData.Fresh(fakes.Address);
         using var app = InstalledApp.Launch();
         app.Press("Acknowledge");
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
         RunAnalysis(app);
 
         // Another program holds the clipboard, as clipboard managers do.
@@ -216,7 +216,7 @@ public partial class JourneyTests
         IsolatedData.Fresh(fakes.Address);
         using var app = InstalledApp.Launch();
         app.Press("Acknowledge");
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
 
         app.Find("StepUp").AsTextBox().Text = "99";
         app.WaitForText("FormErrors", "Enter a yearly step-up between 0 and 50 per cent");
@@ -246,7 +246,7 @@ public partial class JourneyTests
         IsolatedData.Fresh(fakes.Address);
         using var app = InstalledApp.Launch();
         app.Press("Acknowledge");
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
 
         // Inflation starts from the latest official figure; this journey types its own.
         app.WaitForText("InflationBasis", "a year over 10 years starts from");
@@ -281,7 +281,7 @@ public partial class JourneyTests
         using (var app = InstalledApp.Launch())
         {
             app.Press("Acknowledge");
-            app.WaitForText("BackendStatus", "is running");
+            app.WaitUntilReady();
             app.Find("Rates").Patterns.ExpandCollapse.Pattern.Expand();
             app.Find("Rate_repo").AsTextBox().Text = "6.25";
             app.Press("UseRates");
@@ -293,7 +293,7 @@ public partial class JourneyTests
         // Every outside service is now out of reach.
         fakes.Dispose();
         using var again = InstalledApp.Launch();
-        again.WaitForText("BackendStatus", "is running");
+        again.WaitUntilReady();
         again.Find("Instrument-Stocks").AsCheckBox().IsChecked = false;
         Submit(again);
 
@@ -311,7 +311,7 @@ public partial class JourneyTests
         IsolatedData.Fresh(fakes.Address);
         using var app = InstalledApp.Launch();
         app.Press("Acknowledge");
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
 
         app.Find("ExitLoad").AsTextBox().Text = "9";
         app.WaitForText("FormErrors", "Enter an exit load between 0 and 5 per cent");
@@ -343,7 +343,7 @@ public partial class JourneyTests
         IsolatedData.Fresh(fakes.Address);
         using var app = InstalledApp.Launch();
         app.Press("Acknowledge");
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
 
         app.Find("Capital").AsTextBox().Text = "500000";
         app.Find("TargetAmount").AsTextBox().Text = "3000000";
@@ -388,7 +388,7 @@ public partial class JourneyTests
         using (var app = InstalledApp.Launch())
         {
             app.Press("Acknowledge");
-            app.WaitForText("BackendStatus", "is running");
+            app.WaitUntilReady();
             app.Press("Nav-plans");
             app.Find("NoPlans");
 
@@ -425,7 +425,7 @@ public partial class JourneyTests
         }
 
         using var again = InstalledApp.Launch();
-        again.WaitForText("BackendStatus", "is running");
+        again.WaitUntilReady();
         again.Press("Nav-plans");
         again.Press(again.Named("Open"));
         again.WaitForText("PlanSummary", "Chance of reaching the target");
@@ -443,7 +443,7 @@ public partial class JourneyTests
 
         using var app = InstalledApp.Launch();
         app.Press("Acknowledge");
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
         RunAnalysis(app);
         // The link is shown with its full address; it is not opened here.
         Assert.Equal("https://www.amfiindia.com/", app.Find("OverlapLink_0").Name);
@@ -471,7 +471,7 @@ public partial class JourneyTests
         app.Window.Close();
         Assert.True(Retry.WhileFalse(() => app.Application.HasExited, TimeSpan.FromSeconds(30)).Success);
         using var again = InstalledApp.Launch();
-        again.WaitForText("BackendStatus", "is running");
+        again.WaitUntilReady();
         again.Press("Nav-fundfiles");
         again.Find("FundFiles");
         Assert.Contains("Beta Flexi Cap Fund, as on", again.ScreenText(), StringComparison.Ordinal);
@@ -546,7 +546,7 @@ public partial class JourneyTests
         using (var app = InstalledApp.Launch())
         {
             app.Press("Acknowledge");
-            app.WaitForText("BackendStatus", "is running");
+            app.WaitUntilReady();
             app.Press("Nav-portfolio");
             app.Find("NoPortfolio");
             app.Find("StatementPath").AsTextBox().Text = Path.Combine(folder, "detailed.pdf");
@@ -579,7 +579,7 @@ public partial class JourneyTests
 
         // It is still there when the app is opened again, and can be deleted.
         using var again = InstalledApp.Launch();
-        again.WaitForText("BackendStatus", "is running");
+        again.WaitUntilReady();
         again.Press("Nav-portfolio");
         again.WaitForText("PortfolioSummary", "in 2 holdings");
         again.Press("DeletePortfolio");
@@ -622,7 +622,7 @@ public partial class JourneyTests
         IsolatedData.Fresh(IsolatedData.Nowhere);
         using var app = InstalledApp.Launch();
         app.Press("Acknowledge");
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
 
         var horizon = app.Find("Horizon").AsTextBox();
         horizon.Text = "99";

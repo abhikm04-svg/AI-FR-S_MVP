@@ -5,6 +5,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace AIFRS;
@@ -30,6 +31,8 @@ public sealed partial class MainWindow : Window, IShell
     public MainWindow()
     {
         Title = "AIFRS";
+        Fit();
+        _page.ContentTransitions = [new EntranceThemeTransition()];
         Theme.Use(Application.Current.RequestedTheme == ApplicationTheme.Dark);
         _root.ActualThemeChanged += (root, _) => Theme.Use(root.ActualTheme == ElementTheme.Dark);
         // Mica behind the title bar and the menu, where this Windows has it.
@@ -83,6 +86,27 @@ public sealed partial class MainWindow : Window, IShell
         _ = StartBackendAsync();
     }
 
+    /// <summary>A first size that shows the results without scrolling where the screen allows, and a
+    /// least size below which the screens are not laid out.</summary>
+    private void Fit()
+    {
+        var scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0;
+        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+        var width = Math.Min((int)(1280 * scale), area.Width);
+        var height = Math.Min((int)(880 * scale), area.Height);
+        AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(
+            area.X + ((area.Width - width) / 2), area.Y + ((area.Height - height) / 2), width, height));
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.PreferredMinimumWidth = Math.Min((int)(800 * scale), area.Width);
+            presenter.PreferredMinimumHeight = Math.Min((int)(560 * scale), area.Height);
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    [System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.System32)]
+    private static extern uint GetDpiForWindow(IntPtr window);
+
     public ApiClient Api => _api ?? throw new ApiException($"The analysis engine is not ready. {_status.Text}");
 
     public string? EngineGone { get; private set; }
@@ -122,6 +146,7 @@ public sealed partial class MainWindow : Window, IShell
         _body.Children.Add(Ui.Page(Ui.Column(
             16,
             Ui.Heading("Before you use AIFRS", 28),
+            Ui.Text("AIFRS looks at Indian shares, funds and ETFs for a goal you describe, and shows an illustrative portfolio and how it would have done. It works it all out on this PC."),
             Ui.Card(Ui.Text(Legal.Disclaimer).Id("FirstRunDisclaimer")),
             accept)));
     }
@@ -132,7 +157,10 @@ public sealed partial class MainWindow : Window, IShell
         {
             IsSettingsVisible = false,
             IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed,
-            PaneDisplayMode = NavigationViewPaneDisplayMode.Left,
+            // Full beside a wide page, icons beside a narrow one, and never hidden altogether.
+            PaneDisplayMode = NavigationViewPaneDisplayMode.Auto,
+            CompactModeThresholdWidth = 0,
+            ExpandedModeThresholdWidth = 900,
             OpenPaneLength = 200,
         };
         foreach (var (tag, label, icon) in new[]
@@ -185,6 +213,8 @@ public sealed partial class MainWindow : Window, IShell
             {
                 _api = backend is null ? null : new ApiClient(backend.Client, AppData.UserId(folder));
                 _status.Text = status;
+                // The bottom line speaks of the engine only while it starts or when something is wrong.
+                _status.Visibility = backend is null ? Visibility.Visible : Visibility.Collapsed;
                 EngineGone = backend is null && status != BackendSupervisor.Restarting ? status : null;
                 log.Write(status);
                 if (backend is not null && !_reminded && _acknowledgement.IsGiven)

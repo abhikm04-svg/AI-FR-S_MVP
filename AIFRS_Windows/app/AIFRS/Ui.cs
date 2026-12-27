@@ -81,12 +81,19 @@ internal static class Ui
         Child = content,
     };
 
-    /// <summary>A page: one scrolling column as wide as the window gives it.</summary>
-    public static ScrollViewer Page(UIElement content) => new ScrollViewer
+    /// <summary>A line of text is not read well much wider than this.</summary>
+    private const double ReadingWidth = 1160;
+
+    /// <summary>A page: one scrolling column as wide as the window gives it, up to a readable width.</summary>
+    public static ScrollViewer Page(UIElement content)
     {
-        Background = Theme.Page,
-        Content = new Border { Padding = new Thickness(32, 24, 32, 32), Child = content },
-    }.Id("Page");
+        var around = new Border { Padding = new Thickness(32, 24, 32, 32), Child = content };
+        var page = new ScrollViewer { Background = Theme.Page, Content = around };
+        // The room past the reading width is left at the right, so the page still starts by the menu.
+        page.SizeChanged += (_, args) =>
+            around.Padding = new Thickness(32, 24, Math.Max(32, args.NewSize.Width - ReadingWidth), 32);
+        return page.Id("Page");
+    }
 
     /// <summary>Two groups side by side where there is room for both, and one above the other where
     /// there is not.</summary>

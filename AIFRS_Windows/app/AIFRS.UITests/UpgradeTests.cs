@@ -117,7 +117,7 @@ public partial class JourneyTests
             Assert.NotEqual(was, Version());
 
             using var again = InstalledApp.Launch();
-            again.WaitForText("BackendStatus", "is running");
+            again.WaitUntilReady();
             Assert.False(again.Has("Acknowledge"), "the disclaimer was already acknowledged");
             again.Press("Nav-settings");
             again.WaitForText("ProviderStatus", "Gemini");

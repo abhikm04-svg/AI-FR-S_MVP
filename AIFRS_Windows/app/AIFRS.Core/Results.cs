@@ -996,7 +996,9 @@ public static class Results
                     "Chance of reaching the goal",
                     written,
                     // A number always says what it is of.
-                    written == GoalOutcome.NoGrowthNeeded ? "the target is no more than the money put in" : "in the simulations, " + basis));
+                    written == GoalOutcome.NoGrowthNeeded ? "the target is no more than the money put in"
+                        : written == "0%" ? "no simulation reached it, " + basis + ". Try a longer horizon or more each month under What if, below"
+                        : "in the simulations, " + basis));
             }
 
             var typical = after?.Typical.AfterInr ?? outcome.P50Inr;

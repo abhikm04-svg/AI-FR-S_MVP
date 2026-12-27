@@ -813,3 +813,24 @@ Changing that changes which funds are picked. Ranking is by order, so a huge rat
 than a slightly larger one.
 
 Differences from the Python app, on purpose: the sentence for gold that was not ticked.
+
+### Windows 11 look (in progress)
+
+The user asked for a modern Windows 11 look and, at the top of the results, a clearly readable
+portfolio table. It is titled "Suggested portfolio", not "Recommended", with "illustrative" and
+"not financial advice" in the line under it, to keep to the SEBI wording rules. The "75 / 25" card is
+gone: the coloured bar straight under the cards says the same with labels. Points 6 to 15 are the
+ones agreed from the live test.
+
+- [x] Suggested portfolio first, grouped with subtotals; copied and saved reports start with it
+- [x] One colour each for equity, debt and gold; high contrast; summary cards with icon and edge
+- [x] Menu that adapts, minimum and first window size, reading width, quieter bottom bar
+- [x] Small chances read "less than 1%"; "0%" says what to try
+- [ ] 6: goal form order, one "Assumptions" line, messages under their fields, last values kept
+- [ ] Progress: time passed, step of 4, typical length, Cancel that stops the run
+- [ ] 8, 15: report after the table without repeating it; sources folded; chart line colours
+- [ ] 10: history shows horizon, risk, target and mix; whole row opens; filter
+- [ ] 11 to 13: empty states, one AI setup offer, fund file search and order
+- [ ] Narrow tables keep name, share and amount; risk chart read-out near a dot
+- [ ] First-time walk-through test with a picture after each step
+

@@ -179,7 +179,12 @@ internal static class BlockView
                 figure.Foreground = Theme.Of(tone);
             }
 
-            var card = Ui.Card(Ui.Column(2, Ui.Muted(title), figure, Ui.Muted(small)));
+            // An icon and a coloured edge to find a card by; its title says what it is.
+            var accent = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
+            var icon = new FontIcon { Glyph = title.StartsWith("Chance", StringComparison.Ordinal) ? "\uE7C1" : "\uE9D2", FontSize = 14, Foreground = accent };
+            var card = Ui.Card(Ui.Column(2, Ui.Row(8, icon, Ui.Muted(title)), figure, Ui.Muted(small)));
+            card.BorderThickness = new Thickness(4, 1, 1, 1);
+            card.BorderBrush = accent;
             made.Add(card);
             grid.Children.Add(card);
         }

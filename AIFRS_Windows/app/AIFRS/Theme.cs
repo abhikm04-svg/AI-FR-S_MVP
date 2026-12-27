@@ -39,6 +39,12 @@ internal static class Theme
 
     public static void Use(bool dark)
     {
+        if (new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast)
+        {
+            UseSystemColours();
+            return;
+        }
+
         var colours = dark ? Look.Dark : Look.Light;
         static Windows.UI.Color Of(int rgb) =>
             Windows.UI.Color.FromArgb(255, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
@@ -54,6 +60,24 @@ internal static class Theme
         for (var i = 0; i < Series.Length; i++)
         {
             Series[i].Color = Of(colours.Series[i]);
+        }
+    }
+
+    /// <summary>High contrast: the colours the person chose in Windows, and nothing else. Every mark
+    /// is also named or shaped, so none is lost.</summary>
+    private static void UseSystemColours()
+    {
+        static Windows.UI.Color System(string name) =>
+            (Windows.UI.Color)Microsoft.UI.Xaml.Application.Current.Resources[$"SystemColor{name}Color"];
+        Page.Color = Card.Color = System("Window");
+        var text = System("WindowText");
+        Line.Color = Muted.Color = Gain.Color = Loss.Color = text;
+        Equity.Color = System("Highlight");
+        Debt.Color = text;
+        Gold.Color = System("Hotlight");
+        for (var i = 0; i < Series.Length; i++)
+        {
+            Series[i].Color = (i % 3) switch { 0 => System("Highlight"), 1 => text, _ => System("Hotlight") };
         }
     }
 
