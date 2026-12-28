@@ -31,8 +31,9 @@ pub struct Rules {
     pub exchange_stamp_pct: f64,
 }
 
-/// Tax year 2026-27. Read through web search results on 27 December 2026. [`MEMORANDA`] are
-/// cited beside them for income tax.
+/// Tax year 2026-27, read on 27 December 2026: the rates on gains, the exemption, the holding
+/// periods, cess and the surcharge limit in the memoranda to the Finance Bills; the rest
+/// through web search results.
 pub const RULES: Rules = Rules {
     year: "2026-27",
     valid_to: date(2027, 3, 31),
@@ -49,12 +50,16 @@ pub const RULES: Rules = Rules {
     exchange_stamp_pct: 0.015,
 };
 
-/// The memoranda to the Finance Bills, which explain what each Bill proposed. They are not the
-/// Acts as passed.
-const MEMORANDA: [&str; 2] = [
+/// The memoranda to the Finance Bills explain what each Bill proposed; they are not the Acts
+/// as passed. Each is named with its year, as the first address names none.
+const MEMO_2026: (&str, &str) = (
+    "the memorandum to the Finance Bill, 2026",
     "https://www.indiabudget.gov.in/doc/memo.pdf",
+);
+const MEMO_2024: (&str, &str) = (
+    "the memorandum to the Finance (No. 2) Bill, 2024",
     "https://www.indiabudget.gov.in/budget2024-25/doc/memo.pdf",
-];
+);
 
 /// The months within which an exit load is assumed to apply.
 const EXIT_LOAD_MONTHS: i32 = 12;
@@ -369,38 +374,42 @@ pub fn assumptions(rules: &Rules, choice: &TaxChoice) -> Vec<String> {
     };
     vec![
         format!(
-            "Rules for tax year {}, read on 27 December 2026 from the sources named below, through web search results; the official texts could not be opened.",
+            "Rules for tax year {}, read on 27 December 2026 from the sources named below: the memoranda to two Finance Bills directly, the others through web search results. The Acts as passed were not read.",
             rules.year
         ),
         format!(
-            "Also a source for the income tax rules: the memoranda to the Finance Bills, {} and {}. They are memoranda to the Bills, not the Acts as passed.",
-            MEMORANDA[0], MEMORANDA[1]
+            "The memoranda are to the Bills, not the Acts as passed: {}, {} (that address names no year and may later show a newer one), and {}, {}.",
+            MEMO_2026.0, MEMO_2026.1, MEMO_2024.0, MEMO_2024.1
         ),
         slab,
         format!(
-            "Shares and equity funds: {}% on gains if held {} months or less; {}% on longer gains above {} a year. Source: Value Research guide to tax year 2026-27.",
+            "Shares and equity funds: {}% on gains if held {} months or less; {}% on longer gains above {} a year. Source: {}; {} proposes no change to the rates for this tax year.",
             g(rules.equity_short_pct),
             rules.listed_long_months,
             g(rules.long_pct),
-            crate::backtest::simulation::rupees(rules.equity_exemption_inr)
+            crate::backtest::simulation::rupees(rules.equity_exemption_inr),
+            MEMO_2024.0,
+            MEMO_2026.0
         ),
-        "Debt funds: gains are taxed at your slab rate however long they are held. Source: TaxGuru, taxation of securities for the year before; nothing found says it has changed.".into(),
+        "Debt funds: gains are taxed at your slab rate however long they are held. Source: TaxGuru, taxation of securities for the year before; nothing found says it has changed. The memorandum to the Finance (No. 2) Bill, 2024 redefines which funds this covers.".into(),
         format!(
-            "Gold ETFs held over {} months and gold funds over {}: {}%; otherwise your slab rate. Source: TaxGuru, how gold is taxed in tax year 2026-27.",
+            "Gold ETFs held over {} months and gold funds over {}: {}%; otherwise your slab rate. Source: {}.",
             rules.listed_long_months,
             rules.gold_fund_long_months,
-            g(rules.long_pct)
+            g(rules.long_pct),
+            MEMO_2024.0
         ),
         format!(
-            "Health and education cess {}%; surcharge {}% (at most {}% on the {}% and {}% gains). Source: TaxGuru, taxation of securities for the year before; nothing found says it has changed.",
+            "Health and education cess {}%; surcharge {}% (at most {}% on the {}% and {}% gains). Source: {}.",
             g(rules.cess_pct),
             g(choice.surcharge_pct),
             g(rules.surcharge_cap_pct),
             g(rules.long_pct),
-            g(rules.equity_short_pct)
+            g(rules.equity_short_pct),
+            MEMO_2026.0
         ),
         format!(
-            "Securities transaction tax: shares {}% buying and selling; equity funds and ETFs {}% selling. Stamp duty on buying: funds {}%, shares and ETFs {}%. Sources: Bajaj Finserv (transaction tax and fund stamp duty) and NSE (delivery stamp duty).",
+            "Securities transaction tax: shares {}% buying and selling; equity funds and ETFs {}% selling. Stamp duty on buying: funds {}%, shares and ETFs {}%. Sources: Bajaj Finserv (transaction tax and fund stamp duty) and NSE (delivery stamp duty); the memoranda do not state these rates.",
             g(rules.share_stt_pct),
             num::round(rules.equity_unit_sale_stt_pct, 3),
             rules.fund_stamp_pct,
@@ -447,12 +456,20 @@ mod tests {
     }
 
     #[test]
-    fn the_budget_memoranda_are_cited_as_memoranda_and_not_as_the_law() {
+    fn the_budget_memoranda_are_cited_by_year_and_not_as_the_law() {
         let said = assumptions(&RULES, &choice());
-        let cited = said.iter().find(|line| line.contains(MEMORANDA[0]));
+        let cited = said.iter().find(|line| line.contains(MEMO_2026.1));
         let cited = cited.expect("no line cites the memoranda");
-        assert!(cited.contains(MEMORANDA[1]));
         assert!(cited.contains("not the Acts as passed"));
+        // Each address has its year beside it, so it is still right if the address moves.
+        for (name, address) in [MEMO_2026, MEMO_2024] {
+            assert!(name.ends_with("2026") || name.ends_with("2024"), "{name}");
+            assert!(cited.contains(&format!("{name}, {address}")), "{cited}");
+        }
+        // The rates they cover are sourced to them, and not to a secondary guide.
+        let all = said.join(" ");
+        assert!(!all.contains("Value Research"), "{all}");
+        assert!(all.contains("the memoranda do not state these rates"));
     }
 
     #[test]
