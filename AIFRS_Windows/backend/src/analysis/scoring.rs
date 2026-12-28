@@ -388,26 +388,11 @@ pub fn screen_for_goal(
 
     let mut rows: Vec<_> = eligible.iter().map(metric_row).collect();
     let groups: Vec<&str> = eligible.iter().map(|m| m.asset_class.as_str()).collect();
-    if risk.is_some() {
-        // A ratio over almost no swing would decide the score of the calmest funds.
-        for (row, m) in rows.iter_mut().zip(&eligible) {
-            let swing = m.vol_hist_pct.unwrap_or(m.volatility_pct);
-            if m.asset_class == DEBT && swing < selection::DEBT_SWING_FLOOR_PCT {
-                for ratio in ["sharpe_hist", "sortino_ratio", "calmar_ratio"] {
-                    row.remove(ratio);
-                }
-            }
-        }
-    }
-    let mut scores = score_rows(&rows, &groups, &weights);
-    if risk.is_some() {
-        let safety = score_rows(&rows, &groups, &goals::defensive_weights());
-        for ((score, safe), group) in scores.iter_mut().zip(safety).zip(&groups) {
-            if *group == DEBT {
-                *score = safe;
-            }
-        }
-    }
+    let scores = if risk.is_some() {
+        score_with_safety(&mut rows, &groups, &weights)
+    } else {
+        score_rows(&rows, &groups, &weights)
+    };
     for (m, score) in eligible.iter_mut().zip(scores) {
         m.goal_score = score.map(|s| num::round(s, 1));
     }
@@ -464,6 +449,11 @@ pub fn screen_for_goal(
     }
     if let Some(limit) = equity_limit {
         constraints.push(format!("Equity at most {}% of the portfolio", g(limit)));
+    }
+    if let Some(risk) = risk {
+        constraints.push(format!(
+            "Selected at the {risk} level: a range counts as its higher level. No shares are held for money needed within a year, and no sector or theme funds under five years"
+        ));
     }
     for (why, count) in left_out {
         constraints.push(format!("Left out {count} {why}"));
@@ -559,6 +549,33 @@ pub fn screen_for_goal(
     }
 }
 
+/// `score_rows` by this app's rules: debt is scored for safety, and a debt fund that
+/// hardly moves gets no ratios over its swing, which would otherwise decide its score.
+pub fn score_with_safety(
+    rows: &mut [BTreeMap<&str, f64>],
+    groups: &[&str],
+    weights: &BTreeMap<String, f64>,
+) -> Vec<Option<f64>> {
+    for (row, group) in rows.iter_mut().zip(groups) {
+        let swing = row
+            .get("vol_hist_pct")
+            .or_else(|| row.get("volatility_pct"));
+        if *group == DEBT && swing.is_some_and(|s| *s < selection::DEBT_SWING_FLOOR_PCT) {
+            for ratio in ["sharpe_hist", "sortino_ratio", "calmar_ratio"] {
+                row.remove(ratio);
+            }
+        }
+    }
+    let mut scores = score_rows(rows, groups, weights);
+    let safety = score_rows(rows, groups, &goals::defensive_weights());
+    for ((score, safe), group) in scores.iter_mut().zip(safety).zip(groups) {
+        if *group == DEBT {
+            *score = safe;
+        }
+    }
+    scores
+}
+
 /// Why a holding is not considered at all at this horizon and risk level.
 fn not_held(m: &AssetMetrics, years: f64, risk: &str) -> Option<&'static str> {
     let category = m.category.as_deref();
@@ -643,5 +660,17 @@ mod tests {
                 Some(Rejection::History)
             ));
         }
+    }
+
+    #[test]
+    fn a_debt_fund_that_hardly_moves_is_not_scored_by_its_ratios() {
+        let row = |swing: f64, sharpe: f64| {
+            BTreeMap::from([("vol_hist_pct", swing), ("sharpe_hist", sharpe)])
+        };
+        let weights = BTreeMap::from([("sharpe_hist".to_string(), 1.0)]);
+        let mut rows = [row(0.2, 9.0), row(3.0, 1.0), row(15.0, 2.0), row(16.0, 1.0)];
+        score_with_safety(&mut rows, &[DEBT, DEBT, EQUITY, EQUITY], &weights);
+        assert!(!rows[0].contains_key("sharpe_hist"));
+        assert!(rows[1].contains_key("sharpe_hist") && rows[2].contains_key("sharpe_hist"));
     }
 }

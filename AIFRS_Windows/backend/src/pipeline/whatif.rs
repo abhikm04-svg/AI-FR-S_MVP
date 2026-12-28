@@ -4,6 +4,7 @@
 
 use crate::analysis::goals::{self, DEBT, EQUITY, GOLD};
 use crate::analysis::scoring::g;
+use crate::analysis::selection;
 use crate::backtest::simulation::{
     self, AfterInputs, GoalInputs, Holding, MAX_HORIZON_YEARS, monthly_returns,
 };
@@ -16,8 +17,6 @@ use crate::rates;
 use crate::series::Series;
 use serde::{Deserialize, Serialize};
 
-/// Each step below the analysis's risk level keeps this much of the equity.
-const EQUITY_KEPT_PER_STEP: f64 = 0.75;
 const MONTHS_BETWEEN_REBALANCES: usize = 12;
 const CAPITAL_MAX: f64 = 1e11;
 const SIP_MAX: f64 = 1e9;
@@ -173,13 +172,24 @@ impl Analysis<'_> {
         let prefs = self.prefs;
         let mut notes = Vec::new();
         let unchanged = *values == self.values();
+        let mut moved = false;
         let (returns, ceiling, holdings, mix) = match self.saved {
             Some(saved) => {
-                let weights = weights_at(&saved.holdings, self.risk(), &values.risk);
+                let goal = goals::resolve_goal(prefs);
+                let years = self.assessment.horizon_years;
+                let goal_equity = goal.profile.ideal_mix(years).get(EQUITY).copied();
+                let weights = weights_at(
+                    &saved.holdings,
+                    self.risk(),
+                    &values.risk,
+                    goal_equity.unwrap_or(0.0),
+                    years,
+                );
                 let as_saved = weights
                     .iter()
                     .zip(&saved.holdings)
                     .all(|(w, h)| *w == h.weight);
+                moved = !as_saved;
                 let total: f64 = weights.iter().sum();
                 let mut mix = Mix::new();
                 for (weight, holding) in weights.iter().zip(&saved.holdings) {
@@ -232,13 +242,16 @@ impl Analysis<'_> {
             }
         };
         if values.risk != self.risk() {
-            notes.push(if level(&values.risk) > level(self.risk()) {
-                "A higher risk level keeps this mix: it is the most your goal allows. A full analysis may choose other holdings."
-                    .into()
-            } else {
-                "This estimate keeps three quarters of the equity for each level down. A full analysis applies the level's volatility limit instead, so its mix and holdings may differ."
-                    .into()
-            });
+            notes.push(
+                if !moved {
+                    "This level keeps the same mix: the equity in it is as much as both the level and your goal allow."
+                } else if level(&values.risk) > level(self.risk()) {
+                    "A higher level moves money into equity, up to that level's limit and your goal's. A full analysis may choose other holdings and company sizes."
+                } else {
+                    "A lower level holds no more equity than its limit, from the same holdings. A full analysis may choose other holdings and company sizes."
+                }
+                .into(),
+            );
         }
         if values.horizon_years != self.assessment.horizon_years {
             notes.push(format!(
@@ -299,18 +312,23 @@ fn movable(holdings: &[SavedHolding]) -> bool {
     holds(EQUITY) && (holds(DEBT) || holds(GOLD))
 }
 
-/// The weights at risk level `to` of an analysis made at `from`: below it, equity
-/// moves to debt (else gold). Above it the goal's mix stays, the most it allows.
-fn weights_at(holdings: &[SavedHolding], from: &str, to: &str) -> Vec<f64> {
+/// The weights at risk level `to` of an analysis made at `from`. Equity goes to the new
+/// level's limit, never past the goal's own share, and debt (else gold) takes or gives
+/// the difference.
+fn weights_at(
+    holdings: &[SavedHolding],
+    from: &str,
+    to: &str,
+    goal_equity: f64,
+    years: f64,
+) -> Vec<f64> {
     let mut weights: Vec<f64> = holdings.iter().map(|h| h.weight).collect();
-    let (Some(from), Some(to)) = (level(from), level(to)) else {
+    let (Some(before), Some(after)) = (level(from), level(to)) else {
         return weights;
     };
-    if to >= from || !movable(holdings) {
+    if before == after || !movable(holdings) {
         return weights;
     }
-    let steps = i32::try_from(from - to).expect("there are six levels");
-    let kept = EQUITY_KEPT_PER_STEP.powi(steps);
     let into = if holdings.iter().any(|h| h.asset_class == DEBT) {
         DEBT
     } else {
@@ -323,8 +341,20 @@ fn weights_at(holdings: &[SavedHolding], from: &str, to: &str) -> Vec<f64> {
             .map(|h| h.weight)
             .sum::<f64>()
     };
-    let moved = of(EQUITY) * (1.0 - kept);
-    let grown = 1.0 + moved / of(into);
+    let total: f64 = weights.iter().sum();
+    let (equity, other) = (of(EQUITY), of(into));
+    let limit = selection::equity_limit_pct(years, to);
+    let wanted = total * limit.min(goal_equity) / 100.0;
+    let held = if after < before {
+        equity.min(total * limit / 100.0)
+    } else {
+        wanted.max(equity).min(equity + other)
+    };
+    if (held - equity).abs() < 1e-9 {
+        return weights;
+    }
+    let kept = held / equity;
+    let grown = (other + equity - held) / other;
     for (weight, holding) in weights.iter_mut().zip(holdings) {
         if holding.asset_class == EQUITY {
             *weight *= kept;
@@ -437,18 +467,28 @@ mod tests {
     }
 
     #[test]
-    fn lower_risk_moves_equity_to_debt_else_gold_else_nowhere() {
+    fn a_risk_level_moves_equity_to_its_limit_and_no_past_the_goal() {
         let of = |classes: [&str; 2]| classes.map(|c| holding(c, 50.0, Vec::new()));
-        let at = |classes, to| weights_at(&of(classes), "Aggressive", to);
-        // One step down keeps three quarters of the equity, two keep nine sixteenths.
-        assert_eq!(at([EQUITY, DEBT], "Moderate"), [37.5, 62.5]);
-        assert_eq!(at([EQUITY, DEBT], "Conservative"), [28.125, 71.875]);
-        assert_eq!(at([EQUITY, GOLD], "Moderate"), [37.5, 62.5]);
-        assert_eq!(at([EQUITY, DEBT], "Very Aggressive"), [50.0, 50.0]);
-        assert_eq!(at([EQUITY, DEBT], "Unheard of"), [50.0, 50.0]);
+        // A goal that would hold 85% equity, analysed at Conservative's 40 and held at 50.
+        let at = |classes, from, to| weights_at(&of(classes), from, to, 85.0, 12.0);
+        assert_eq!(at([EQUITY, DEBT], "Moderate", "Conservative"), [40.0, 60.0]);
+        assert_eq!(
+            at([EQUITY, DEBT], "Moderate", "Ultra Conservative"),
+            [20.0, 80.0]
+        );
+        assert_eq!(at([EQUITY, GOLD], "Moderate", "Conservative"), [40.0, 60.0]);
+        // Up: to the level's limit, then no further than the goal's own share.
+        assert_eq!(at([EQUITY, DEBT], "Conservative", "Moderate"), [75.0, 25.0]);
+        assert_eq!(
+            at([EQUITY, DEBT], "Moderate", "Very Aggressive"),
+            [85.0, 15.0]
+        );
+        assert_eq!(at([EQUITY, DEBT], "Moderate", "Unheard of"), [50.0, 50.0]);
+        // A step that stays above what is held changes nothing.
+        assert_eq!(at([EQUITY, DEBT], "Aggressive", "Moderate"), [50.0, 50.0]);
         for stuck in [[EQUITY, EQUITY], [DEBT, GOLD]] {
             assert!(!movable(&of(stuck)));
-            assert_eq!(at(stuck, "Moderate"), [50.0, 50.0]);
+            assert_eq!(at(stuck, "Aggressive", "Conservative"), [50.0, 50.0]);
         }
     }
 }

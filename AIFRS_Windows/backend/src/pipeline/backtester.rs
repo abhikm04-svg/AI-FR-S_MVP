@@ -4,7 +4,7 @@
 //! comes from here.
 
 use crate::analysis::goals::{self, resolve_goal};
-use crate::analysis::scoring::{g, score_rows, screen_for_goal};
+use crate::analysis::scoring::{g, score_rows, score_with_safety, screen_for_goal};
 use crate::analysis::selection;
 use crate::backtest::benchmark::{self as bm, Benchmarks};
 use crate::backtest::metrics::SafeRate;
@@ -127,19 +127,28 @@ pub struct Outcome {
 }
 
 /// The analyst's rule as it would have run at a past date: the same gates and score
-/// weights, on the trailing year only.
+/// weights, on the trailing year only. `current` is this app's rules, not the web app's.
 fn goal_scores(
     assessment: &GoalAssessment,
     rows: &[BTreeMap<&str, f64>],
     groups: &[&str],
+    current: bool,
 ) -> Vec<Option<f64>> {
-    score_rows(rows, groups, &assessment.score_weights)
+    let scores = if current {
+        score_with_safety(&mut rows.to_vec(), groups, &assessment.score_weights)
+    } else {
+        score_rows(rows, groups, &assessment.score_weights)
+    };
+    scores
         .into_iter()
-        .zip(rows)
-        .map(|(score, row)| {
-            let too_volatile = row
-                .get("vol_hist_pct")
-                .is_some_and(|v| *v > assessment.effective_max_volatility_pct);
+        .zip(rows.iter().zip(groups))
+        .map(|(score, (row, group))| {
+            let limit = if current && *group == goals::GOLD {
+                selection::GOLD_SWING_LIMIT_PCT
+            } else {
+                assessment.effective_max_volatility_pct
+            };
+            let too_volatile = row.get("vol_hist_pct").is_some_and(|v| *v > limit);
             let too_deep = row
                 .get("max_drawdown_pct")
                 .is_some_and(|v| *v < assessment.max_drawdown_limit_pct);
@@ -153,22 +162,29 @@ fn validate_screen(
     universe_prices: &Prices,
     assessment: &GoalAssessment,
     safe: &SafeRate,
+    risk: Option<&str>,
 ) -> Result<ScreenValidation, &'static str> {
     let groups: Vec<(String, String)> = universe
         .iter()
         .filter(|a| universe_prices.contains_key(&a.ticker))
         .filter_map(|a| {
             let class = asset_class_of(a);
-            assessment
-                .target_mix
-                .contains_key(class)
+            // What these rules never hold is not ranked either.
+            let never = risk.is_some_and(|risk| {
+                (class == goals::GOLD
+                    && selection::is_silver(&a.ticker, &a.name, a.category.as_deref()))
+                    || (class == goals::DEBT
+                        && !selection::is_aggressive(risk)
+                        && selection::is_credit_risk(&a.name, a.category.as_deref()))
+            });
+            (!never && assessment.target_mix.contains_key(class))
                 .then(|| (a.ticker.clone(), class.to_string()))
         })
         .collect();
     walk_forward(
         universe_prices,
         &groups,
-        &|rows, labels| goal_scores(assessment, rows, labels),
+        &|rows, labels| goal_scores(assessment, rows, labels, risk.is_some()),
         safe,
     )
     .ok_or("Screen validation was skipped: too few assets had enough history to test the screen.")
@@ -186,7 +202,8 @@ pub fn debt_peer_curve(universe: &[AssetRef], universe_prices: &Prices) -> Optio
 
 /// Runs the whole rule (gates, goal score, shortlist, portfolio) on the history known
 /// at each past year-end and holds the result for a year.
-fn out_of_sample(
+/// The whole rule as it would have run at each past year-end.
+pub fn out_of_sample(
     universe: &[AssetRef],
     universe_prices: &Prices,
     prefs: &UserPrefs,
@@ -424,7 +441,13 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
         }
         .scenarios()
     });
-    let validation = validate_screen(universe, prices, assessment, &benchmarks.safe);
+    let validation = validate_screen(
+        universe,
+        prices,
+        assessment,
+        &benchmarks.safe,
+        selection::risk_level(prefs),
+    );
     let oos = out_of_sample(universe, prices, prefs, &benchmarks);
 
     let saved = whatif::save(

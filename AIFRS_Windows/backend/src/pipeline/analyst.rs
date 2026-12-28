@@ -224,6 +224,71 @@ mod gold_tests {
     }
 
     #[test]
+    fn a_higher_target_return_never_brings_riskier_holdings() {
+        let shortlist = [
+            metrics("Calm fund", "equity", 12.0),
+            metrics("Wild fund", "equity", 45.0),
+            metrics("Liquid fund", "debt", 2.0),
+        ];
+        let chosen = |target: &str| {
+            let mut wanted = prefs(&["Mutual Funds/ETFs"]);
+            wanted.target_return = target.into();
+            let screened = screen(&shortlist, &wanted, &[]);
+            let names: Vec<_> = screened.eligible.iter().map(|m| m.name.clone()).collect();
+            (names, screened.assessment.target_mix)
+        };
+        assert_eq!(chosen("40"), chosen("6"));
+        assert!(!chosen("40").0.contains(&"Wild fund".to_string()));
+    }
+
+    #[test]
+    fn retirement_at_moderate_risk_holds_gold_and_spread_debt_and_no_credit_risk() {
+        let fund = |name: &str, class: &str, category: &str, swing: f64| {
+            let mut m = metrics(name, class, swing);
+            m.category = Some(category.into());
+            m.history_years = Some(9.0);
+            m
+        };
+        let funds = [
+            fund("Nifty 50 index", "equity", "Index Funds", 14.0),
+            fund("Big fund", "equity", "Large Cap Fund", 15.0),
+            fund("Mid fund", "equity", "Mid Cap Fund", 17.0),
+            fund("Small fund", "equity", "Small Cap Fund", 19.0),
+            fund("XYZ Credit Risk Fund", "debt", "Credit Risk Fund", 1.5),
+            fund("Liquid fund", "debt", "Liquid Fund", 0.2),
+            fund("Gilt fund", "debt", "Gilt Fund", 4.0),
+            fund("Gold ETF", "gold", "Gold ETF", 15.0),
+        ];
+        let mut wanted = prefs(&["Mutual Funds/ETFs", "Gold/Commodities"]);
+        wanted.goal = "Retirement".into();
+        wanted.goal_type = Some("retirement".into());
+        wanted.horizon_years = Some(25.0);
+        wanted.capital = Some(1_000_000.0);
+        wanted.monthly_sip = Some(30_000.0);
+        let screened = screen(&funds, &wanted, &[]);
+        let held = shortlist(&screened.eligible, true);
+        let prices = held
+            .iter()
+            .map(|m| (m.ticker.clone(), Default::default()))
+            .collect();
+        let split = selection::split_for(&wanted, 25.0).expect("this app's rules");
+        let (picked, notes) =
+            construct::fill(&held, &prices, &screened.assessment.target_mix, split);
+        let of = |class: &str| {
+            picked
+                .iter()
+                .filter(|p| p.asset.asset_class == class)
+                .count()
+        };
+        assert_eq!(of("gold"), 1, "{notes:?}");
+        assert!(of("debt") > 1, "{notes:?}");
+        assert!(picked.iter().all(|p| !p.asset.name.contains("Credit Risk")));
+        assert!(picked.iter().all(|p| p.weight <= 25.0), "{notes:?}");
+        let total: f64 = picked.iter().map(|p| p.weight).sum();
+        assert!((total - 100.0).abs() < 1e-6, "{total} {notes:?}");
+    }
+
+    #[test]
     fn gold_does_not_take_the_share_of_a_class_with_nothing_to_hold() {
         let shortlist = [
             metrics("Liquid fund", "debt", 2.0),

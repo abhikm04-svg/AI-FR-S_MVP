@@ -142,5 +142,9 @@ pub fn walk_forward_portfolio(
         portfolio: pf::portfolio_stats(&stats),
         benchmark: bench_stats.as_ref().map(pf::portfolio_stats),
         periods_beating_benchmark: beating,
+        yearly_pct: periods
+            .iter()
+            .map(|(p, _)| num::round((growth(p) - 1.0) * 100.0, 2))
+            .collect(),
     })
 }

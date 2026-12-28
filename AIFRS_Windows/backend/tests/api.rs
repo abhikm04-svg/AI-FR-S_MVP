@@ -1103,10 +1103,11 @@ async fn what_if_answers_from_the_finished_analysis() {
     assert!(
         safer["notes"]
             .to_string()
-            .contains("keeps three quarters of the equity for each level down")
+            .contains("holds no more equity than its limit")
     );
     let equity = |answer: &Value| answer["mix"]["equity"].as_f64().unwrap();
-    assert!((equity(&safer) - equity(&same) * 0.5625).abs() < 1e-6);
+    // The level's limit: a fifth.
+    assert!((equity(&safer) - 20.0).abs() < 1e-6, "{}", safer["mix"]);
     let total: f64 = safer["mix"]
         .as_object()
         .unwrap()
@@ -1123,11 +1124,7 @@ async fn what_if_answers_from_the_finished_analysis() {
         .post(&path, moved(&start, &json!({"risk": "Very Aggressive"})))
         .await;
     assert_eq!(bolder["goal_outcome"], same["goal_outcome"]);
-    assert!(
-        bolder["notes"]
-            .to_string()
-            .contains("the most your goal allows")
-    );
+    assert!(bolder["notes"].to_string().contains("keeps the same mix"));
 
     // Each slider has limits, and a question needs every value.
     for bad in [

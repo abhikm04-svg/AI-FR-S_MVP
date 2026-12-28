@@ -391,6 +391,9 @@ pub struct OutOfSampleResult {
     pub portfolio: PortfolioStats,
     pub benchmark: Option<PortfolioStats>,
     pub periods_beating_benchmark: usize,
+    /// Each year's return, oldest first, for comparing sets of rules. Not stored.
+    #[serde(skip)]
+    pub yearly_pct: Vec<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

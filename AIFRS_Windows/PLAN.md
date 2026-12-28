@@ -183,6 +183,9 @@ differently. The half-second is for usual horizons: the after-tax replay is shar
 threads, and 40 years with a monthly amount can take longer on a slow PC. The gate times a 25-year answer
 with eight holdings in an optimised build.
 
+Phase 9 replaced the three-quarters rule: a risk level now has its own equity limit, and the slider moves
+equity to it, never past the goal's own share.
+
 Analyses made before this phase have no saved returns: their other sliders use the rounded curve stored
 with the report (close, not exact), and after-tax figures are not recomputed for them.
 
@@ -507,9 +510,9 @@ shown, not used in the calculations.
 years; inflation eases from the latest figure to 4% in equal steps over three years; a debt fund's price sensitivity to rates is
 taken from the kind of fund in its name, as the app has no history of yields to measure each fund's own.
 
-### Phase 9: fund selection (proposal; nothing built)
+### Phase 9: fund selection
 
-The user decided: "Use all three rules". Building starts after the Windows 11 look is merged. Every
+The user decided: "Use all three rules". Built after the Windows 11 look was merged. Every
 number below is a judgement call by the builder, not advice or a finding from data, and the app's notes
 will say so. `backend/` and `UI/` (the web app) do not change.
 
@@ -926,6 +929,10 @@ The live probe of the data sources now gates like every other job.
   again, showing 0.49% as 49%.
 - AI text that reads as advice (a buy/sell/hold call, a price target, a promised return) is discarded and
   the plain report used instead.
+- Funds are selected by this app's own rules (Phase 9): an equity limit for each risk level, a split by
+  company size, a 20% limit on any one equity fund category, spread and safety rules for debt, no shares
+  within a year, no themes under five years, gold judged on its whole history with silver left out. The
+  parity tests run the web app's rules, which the engine keeps for comparison.
 - Where the Python code's order of equal-ranked items was arbitrary (sets, unstable sorts), the Rust
   order is deterministic.
 
