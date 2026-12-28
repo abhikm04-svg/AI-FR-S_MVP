@@ -151,19 +151,20 @@ public partial class JourneyTests
         Shows(app, Results.PortfolioTitle);
         Step(app, "results-top");
 
+        // By each link's full name: the menu has a "Portfolio" of its own.
         foreach (var (label, heading) in new[]
         {
             ("Backtest", "Backtest: portfolio and benchmark"), ("Portfolio", Results.PortfolioTitle),
         })
         {
-            Click(app.Named(label));
+            Click(app.Named("Go to " + heading));
             Assert.True(
                 Retry.WhileTrue(() => app.Named(heading).IsOffscreen, TimeSpan.FromSeconds(10)).Success,
                 $"the link '{label}' brings '{heading}' into view");
             Step(app, "jump-" + label.ToLowerInvariant());
         }
 
-        Click(app.Named("Backtest"));
+        Click(app.Named("Go to Backtest: portfolio and benchmark"));
         var chart = app.Find("Chart");
         chart.Patterns.ScrollItem.PatternOrDefault?.ScrollIntoView();
         Thread.Sleep(500);

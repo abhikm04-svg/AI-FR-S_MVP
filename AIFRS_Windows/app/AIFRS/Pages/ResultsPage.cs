@@ -69,6 +69,8 @@ internal sealed partial class ResultsPage : UserControl
                 else if (block is AIFRS.Core.Section heading && Look.Jump(heading.Text) is { } label)
                 {
                     var jump = new HyperlinkButton { Content = label }.Id($"Jump-{jumps.Children.Count}");
+                    // "Portfolio" alone is also the menu's own item; this says where the link goes.
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(jump, "Go to " + heading.Text);
                     jump.Click += (_, _) => drawn.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0 });
                     jumps.Children.Add(jump);
                 }
