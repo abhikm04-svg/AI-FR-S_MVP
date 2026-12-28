@@ -112,7 +112,8 @@ public partial class JourneyTests
         Assert.True(
             Retry.WhileFalse(() => accept.Properties.HasKeyboardFocus.ValueOrDefault, TimeSpan.FromSeconds(10)).Success,
             "the button takes the keyboard");
-        Keyboard.Press(VirtualKeyShort.ENTER);
+        // Down and up again: Press alone leaves the key held.
+        Keyboard.Type(VirtualKeyShort.ENTER);
         Assert.True(
             Retry.WhileTrue(() => app.Has("FirstRunDisclaimer"), TimeSpan.FromSeconds(30)).Success,
             "Enter answers the first screen");
