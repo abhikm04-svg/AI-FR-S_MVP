@@ -251,7 +251,7 @@ public static class Portfolios
         {
             new Facts(
             [
-                ("Value", Format.Inr(report.TotalValue)), ("Statement dated", report.AsOf ?? "Unknown"),
+                ("Value", Format.Inr(report.TotalValue)), ("Statement dated", report.AsOf is { } dated ? Format.Day(dated) : "Unknown"),
                 ("Holdings", report.Holdings.Count.ToString(CultureInfo.InvariantCulture)),
             ]),
             new Section("Your holdings", "How each one has performed"),
@@ -270,7 +270,7 @@ public static class Portfolios
 
             if (holding.ValueFromStatement)
             {
-                notes.Add(holding.Value is null ? "No value is known." : $"The value is the statement's own, of {holding.ValueDate ?? "its date"}.");
+                notes.Add(holding.Value is null ? "No value is known." : $"The value is the statement's own, of {(holding.ValueDate is { } day ? Format.Day(day) : "its date")}.");
             }
 
             if (holding.Record is { } record)
@@ -289,7 +289,7 @@ public static class Portfolios
         blocks.Add(new Allocation([.. report.Mix.Select(m => (Format.AssetClass(m.Key), m.Value))]));
         if (report.Backtest is { } backtest)
         {
-            blocks.Add(new Section("Backtest of today's mix", $"{backtest.Start} to {backtest.End}, rebalanced yearly, against {backtest.BenchmarkLabel}"));
+            blocks.Add(new Section("Backtest of today's mix", $"{Format.Day(backtest.Start)} to {Format.Day(backtest.End)}, rebalanced yearly, against {backtest.BenchmarkLabel}"));
             blocks.Add(new Table(
                 ["Measure", "Today's mix", "Benchmark"],
                 [.. Measures.Select(m => (IReadOnlyList<string>)

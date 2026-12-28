@@ -119,6 +119,12 @@ public partial class JourneyTests
         app.WaitUntilReady();
         app.Find("Submit");
         Step(app, "goal-form");
+        // The folded line names the rate the run will use, without the fold being opened.
+        Assert.True(
+            Retry.WhileFalse(
+                () => app.Find("Assumptions").Name.Contains("4.43%", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(30)).Success,
+            app.Find("Assumptions").Name);
 
         Choose(app, "Goal", ProfileForm.GoalOptions.First(g => g.Value == "retirement").Label);
         TypeInto(app, "Horizon", "25");

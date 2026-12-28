@@ -318,6 +318,9 @@ internal sealed partial class ProfilePage : UserControl
                     _inflation.Text = _form.Inflation;
                 }
 
+                // Said here, not left to the box's own event: a box in a folded section raises none.
+                Change(() => { });
+
                 return;
             }
             catch (ApiException)

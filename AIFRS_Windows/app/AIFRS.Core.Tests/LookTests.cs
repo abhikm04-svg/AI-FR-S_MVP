@@ -273,6 +273,32 @@ public sealed class LookTests
     }
 
     [Fact]
+    public void No_screen_writes_a_date_as_year_month_day()
+    {
+        var (start, end) = ("2021-01-04", "2026-12-28");
+        var session = new SessionDetail
+        {
+            Backtest = new() { Start = start, End = end, OutOfSample = new() { Periods = 2, Start = start, End = end } },
+        };
+        var held = new HoldingsReport
+        {
+            AsOf = end,
+            Holdings = [new HoldingReport { Name = "A fund", AssetClass = "equity", ValueFromStatement = true, Value = 5, ValueDate = end }],
+            Backtest = new HeldBacktest { Start = start, End = end, BenchmarkLabel = "Nifty" },
+        };
+        var words = Results.Build(session, null).Concat(Portfolios.Build(held)).SelectMany(block => block switch
+        {
+            Section s => [s.Subtitle ?? ""],
+            Note n => [n.Text],
+            Facts f => f.Items.Select(i => i.Value),
+            Bullets b => b.Items,
+            _ => Array.Empty<string>(),
+        }).ToList();
+        Assert.Contains(words, w => w.Contains("28 Dec 2026", StringComparison.Ordinal));
+        Assert.All(words, w => Assert.DoesNotMatch(@"\d{4}-\d{2}-\d{2}", w));
+    }
+
+    [Fact]
     public void A_past_run_says_the_return_it_asked_for()
     {
         string Line(string? rate, double? amount = null) => History.Asked(new SessionSummary("a", "Wealth", "completed", default) { TargetReturn = rate, TargetInr = amount });

@@ -457,7 +457,7 @@ public static class Results
     {
         blocks.Add(new Section(
             "Backtest: portfolio and benchmark",
-            $"Growth of ₹100 from {backtest.Start} to {backtest.End}, rebalanced {(backtest.Rebalance == "Annual" ? "once a year" : backtest.Rebalance.ToLowerInvariant())}, against {backtest.BenchmarkLabel}. Hypothetical: past performance does not guarantee future results."));
+            $"Growth of ₹100 from {Format.Day(backtest.Start)} to {Format.Day(backtest.End)}, rebalanced {(backtest.Rebalance == "Annual" ? "once a year" : backtest.Rebalance.ToLowerInvariant())}, against {backtest.BenchmarkLabel}. Hypothetical: past performance does not guarantee future results."));
         var series = new List<(string, IReadOnlyList<PricePoint>)>
         {
             ("Illustrative portfolio", [.. backtest.Curve.Select(p => new PricePoint(p.Date, p.Portfolio))]),
@@ -471,7 +471,7 @@ public static class Results
         blocks.Add(new LineChart("Backtest: illustrative portfolio against its benchmark", series));
         blocks.Add(new Section(
             "Backtest results",
-            $"{Format.Num(backtest.Years, 1)} years of history, {backtest.Start} to {backtest.End}"));
+            $"{Format.Num(backtest.Years, 1)} years of history, {Format.Day(backtest.Start)} to {Format.Day(backtest.End)}"));
         blocks.Add(Compare("Portfolio", StatRows, backtest.Portfolio, backtest.Benchmark));
         if (new[] { backtest.Portfolio, backtest.Benchmark }.Any(s => s?.VolatilityPct < AssetMetrics.RatioFloorPct))
         {
@@ -849,7 +849,7 @@ public static class Results
     {
         blocks.Add(new Section(
             "Would this rule have worked? (out of sample)",
-            $"Each year from {result.Start} to {result.End} the whole rule (screen, goal score, shortlist and weights) was run on only the history known that day, and the portfolio it chose was held for 12 months. Benchmark: {benchmarkLabel}."));
+            $"Each year from {Format.Day(result.Start)} to {Format.Day(result.End)} the whole rule (screen, goal score, shortlist and weights) was run on only the history known that day, and the portfolio it chose was held for 12 months. Benchmark: {benchmarkLabel}."));
         var rows = new (string, Func<PortfolioStats, string>)[]
         {
             ("CAGR", s => Format.Pct(s.CagrPct)),

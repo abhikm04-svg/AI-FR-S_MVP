@@ -30,7 +30,7 @@ internal sealed partial class PlansPage : UserControl
         foreach (var plan in list.Plans)
         {
             var id = plan.Id;
-            var note = plan.Due ? "Check-in due" : plan.LastEntry is { } last ? $"Last entry {last}" : "No entries yet";
+            var note = plan.Due ? "Check-in due" : plan.LastEntry is { } last ? $"Last entry {Format.Day(last)}" : "No entries yet";
             column.Children.Add(Ui.Card(Ui.Row(
                 24,
                 new TextBlock { Text = plan.Name, Width = 240, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center },
