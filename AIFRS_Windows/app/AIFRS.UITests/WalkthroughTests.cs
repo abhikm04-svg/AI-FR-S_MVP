@@ -41,7 +41,7 @@ public partial class JourneyTests
         Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_A);
         if (text.Length == 0)
         {
-            Keyboard.Press(VirtualKeyShort.DELETE);
+            Keyboard.Type(VirtualKeyShort.DELETE);
         }
         else
         {
@@ -178,7 +178,7 @@ public partial class JourneyTests
         app.WaitForText("WhatIfSummary", "Typical case: ₹");
         var answer = app.Find("WhatIfSummary").Name;
         app.Find("WhatIfYears").Focus();
-        Keyboard.Press(VirtualKeyShort.RIGHT);
+        Keyboard.Type(VirtualKeyShort.RIGHT);
         Assert.True(
             Retry.WhileTrue(() => app.Find("WhatIfSummary").Name == answer, TimeSpan.FromSeconds(20)).Success,
             "a longer horizon changes the answer");

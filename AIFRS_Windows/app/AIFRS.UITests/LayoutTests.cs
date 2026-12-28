@@ -312,11 +312,11 @@ public partial class JourneyTests
 
         var pointed = app.Find("ChartReadOut").Name;
         app.Find("Chart").Focus();
-        Keyboard.Press(VirtualKeyShort.RIGHT);
+        Keyboard.Type(VirtualKeyShort.RIGHT);
         Assert.True(
             Retry.WhileFalse(() => app.Find("ChartReadOut").Name != pointed, TimeSpan.FromSeconds(10)).Success,
             "the right arrow moves to the next date");
-        Keyboard.Press(VirtualKeyShort.ESCAPE);
+        Keyboard.Type(VirtualKeyShort.ESCAPE);
         Assert.True(Retry.WhileTrue(() => app.Has("ChartReadOut"), TimeSpan.FromSeconds(10)).Success, "escape hides it");
 
         for (var percent = 0.0; percent <= 100 && !Whole("Scatter"); percent += 1)
@@ -346,7 +346,7 @@ public partial class JourneyTests
         Assert.True(onDot, $"pointing at a dot shows its values: beside {one}");
 
         app.Find("Scatter").Focus();
-        Keyboard.Press(VirtualKeyShort.RIGHT);
+        Keyboard.Type(VirtualKeyShort.RIGHT);
         Assert.Contains("volatility", app.Find("ScatterReadOut").Name, StringComparison.Ordinal);
         InstalledApp.Shot(app, "scatter-keyboard");
     }
