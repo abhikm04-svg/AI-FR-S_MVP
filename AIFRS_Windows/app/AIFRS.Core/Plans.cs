@@ -81,19 +81,19 @@ public static class Plans
             ("Poor", Line(plan.Range.Select(p => (p.Date, p.Poor)))),
             ("Your values", Line(plan.Entries.Select(e => (e.Date, e.Value)))),
         ];
-        blocks.Add(new LineChart("Your values against the plan's range", series, Dotted: "Your values"));
+        blocks.Add(new LineChart("Your values against the plan's range", series, Dotted: "Your values", Rupees: true));
 
         // The same as text: the range a year apart, and every entry.
         var years = plan.Range.Where((_, month) => month % 12 == 11 || month == plan.Range.Count - 1);
         blocks.Add(new Table(
             ["By", "Poor", "Typical", "Good"],
-            [.. years.Select(p => (IReadOnlyList<string>)[p.Date, Format.Inr(p.Poor), Format.Inr(p.Typical), Format.Inr(p.Good)])]));
+            [.. years.Select(p => (IReadOnlyList<string>)[Format.Day(p.Date), Format.Inr(p.Poor), Format.Inr(p.Typical), Format.Inr(p.Good)])]));
         if (plan.Entries.Count > 0)
         {
             blocks.Add(new Table(
                 ["Date", "Worth", "Put in", "Gain"],
                 [.. plan.Entries.Select(e => (IReadOnlyList<string>)
-                    [e.Date, Format.Inr(e.Value), Format.Inr(e.Invested), Format.Inr(e.Value - e.Invested)])]));
+                    [Format.Day(e.Date), Format.Inr(e.Value), Format.Inr(e.Invested), Format.Inr(e.Value - e.Invested)])]));
         }
 
         blocks.Add(new Note("Simulated outcomes are not forecasts, and are before tax and costs."));

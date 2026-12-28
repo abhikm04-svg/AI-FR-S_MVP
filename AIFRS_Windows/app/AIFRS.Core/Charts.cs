@@ -25,7 +25,7 @@ public static class Charts
 
     public static LineLayout Lines(
         IReadOnlyList<(string Name, IReadOnlyList<PricePoint> Points)> series, double width, double height,
-        string? dotted = null)
+        string? dotted = null, bool rupees = false)
     {
         var all = series.SelectMany(s => s.Points).ToList();
         if (all.Count == 0)
@@ -35,7 +35,7 @@ public static class Charts
 
         var days = all.Select(p => Day(p.Date)).ToList();
         var (from, to) = (days.Min(), days.Max());
-        var (low, high) = Range(all.Select(p => p.Value));
+        var (low, high) = LineRange(all.Select(p => p.Value));
         double X(string date) => to == from ? width / 2 : (Day(date) - from) / (double)(to - from) * width;
         double Y(double value) => height - (value - low) / (high - low) * height;
 
@@ -50,7 +50,7 @@ public static class Charts
             .Select(d => new Tick(X(d), Format.Day(d)));
         return new(
             lines,
-            Ticks(low, high, v => Y(v), v => v.ToString("0", CultureInfo.InvariantCulture)),
+            Ticks(low, high, v => Y(v), v => rupees ? Format.Inr(v) : v.ToString("0", CultureInfo.InvariantCulture)),
             [.. dates]);
     }
 
@@ -68,12 +68,12 @@ public static class Charts
     }
 
     public static DayRead Read(
-        IReadOnlyList<(string Name, IReadOnlyList<PricePoint> Points)> series, int place, double width, double height)
+        IReadOnlyList<(string Name, IReadOnlyList<PricePoint> Points)> series, int place, double width, double height, bool rupees = false)
     {
         var days = Days(series);
         var date = days[place];
         var (from, to) = (Day(days[0]), Day(days[^1]));
-        var (low, high) = Range(series.SelectMany(s => s.Points).Select(p => p.Value));
+        var (low, high) = LineRange(series.SelectMany(s => s.Points).Select(p => p.Value));
         var x = to == from ? width / 2 : (Day(date) - from) / (double)(to - from) * width;
         var marks = new List<(int, double)>();
         var lines = new List<string> { Format.Day(date) };
@@ -83,7 +83,7 @@ public static class Charts
             if (drawn[i].Points.FirstOrDefault(p => p.Date == date) is { } point)
             {
                 marks.Add((i, height - (point.Value - low) / (high - low) * height));
-                lines.Add($"{drawn[i].Name}: {Format.Num(point.Value)}");
+                lines.Add($"{drawn[i].Name}: {(rupees ? Format.Inr(point.Value) : Format.Num(point.Value))}");
             }
         }
 
@@ -167,6 +167,15 @@ public static class Charts
     }
 
     private static int Day(string date) => DateOnly.ParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture).DayNumber;
+
+    /// <summary>As <see cref="Range"/>, but the margin below does not take the axis under zero
+    /// when nothing drawn is under it: money and prices cannot be.</summary>
+    private static (double Low, double High) LineRange(IEnumerable<double> values)
+    {
+        var list = values.ToList();
+        var (low, high) = Range(list);
+        return (list.Min() >= 0 ? Math.Max(0, low) : low, high);
+    }
 
     private static (double Low, double High) Range(IEnumerable<double> values)
     {

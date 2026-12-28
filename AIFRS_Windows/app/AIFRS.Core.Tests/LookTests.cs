@@ -286,8 +286,16 @@ public sealed class LookTests
             Holdings = [new HoldingReport { Name = "A fund", AssetClass = "equity", ValueFromStatement = true, Value = 5, ValueDate = end }],
             Backtest = new HeldBacktest { Start = start, End = end, BenchmarkLabel = "Nifty" },
         };
-        var words = Results.Build(session, null).Concat(Portfolios.Build(held)).SelectMany(block => block switch
+        var plan = new Plan
         {
+            GoalDate = end,
+            Start = start,
+            Range = [new PlanPoint(end, 1, 2, 3)],
+            Entries = [new PlanEntry(1, start, 5, 4)],
+        };
+        var words = Results.Build(session, null).Concat(Portfolios.Build(held)).Concat(Plans.Build(plan)).SelectMany(block => block switch
+        {
+            Table t => t.Rows.SelectMany(row => row),
             Section s => [s.Subtitle ?? ""],
             Note n => [n.Text],
             Facts f => f.Items.Select(i => i.Value),
@@ -296,6 +304,19 @@ public sealed class LookTests
         }).ToList();
         Assert.Contains(words, w => w.Contains("28 Dec 2026", StringComparison.Ordinal));
         Assert.All(words, w => Assert.DoesNotMatch(@"\d{4}-\d{2}-\d{2}", w));
+    }
+
+    [Fact]
+    public void A_chart_of_rupees_says_rupees_and_starts_no_lower_than_nothing()
+    {
+        IReadOnlyList<(string, IReadOnlyList<PricePoint>)> series =
+            [("Typical", [new PricePoint("2027-01-28", 30000), new PricePoint("2051-12-28", 51896564)])];
+        var layout = Charts.Lines(series, 500, 300, rupees: true);
+        Assert.Equal("₹0", layout.Y[0].Label);
+        Assert.All(layout.Y, tick => Assert.StartsWith("₹", tick.Label, StringComparison.Ordinal));
+        Assert.Equal("28 Dec 2051\nTypical: ₹5,18,96,564", Charts.Read(series, 1, 500, 300, rupees: true).Text);
+        // A chart of something else is written as it was.
+        Assert.DoesNotContain("₹", Charts.Lines(series, 500, 300).Y[0].Label, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -41,7 +41,7 @@ public sealed class PlansTests(Engine engine) : IClassFixture<Engine>
         Assert.Equal(("Your values", 1), (marked.Name, marked.Points.Count));
         var tables = blocks.OfType<Table>().Where(t => t.Headers.Count == 4).ToList();
         Assert.Equal(10, tables[0].Rows.Count);
-        Assert.Equal([Today, "₹5,10,000", "₹5,00,000", "₹10,000"], tables[1].Rows.Single());
+        Assert.Equal([Format.Day(Today), "₹5,10,000", "₹5,00,000", "₹10,000"], tables[1].Rows.Single());
 
         var list = await api.Plans();
         Assert.True(list.Reminders);

@@ -19,7 +19,8 @@ internal sealed record ChartReading(Point At, string Text, List<(Point At, Brush
 /// values beside the place.</summary>
 internal abstract partial class ChartView : UserControl
 {
-    protected const double AxisRoom = 56;
+    /// <summary>The width left of the plot for the axis's figures; amounts in rupees need more.</summary>
+    protected double AxisRoom { get; init; } = 56;
     private const double RightRoom = 40;
     private const double FootRoom = 32;
     private const double PlotHeight = 300;
@@ -100,7 +101,7 @@ internal abstract partial class ChartView : UserControl
 
     protected override AutomationPeer OnCreateAutomationPeer() => new ChartPeer(this);
 
-    protected static void Axes(Canvas canvas, IReadOnlyList<Tick> y, IReadOnlyList<Tick> x, double width)
+    protected void Axes(Canvas canvas, IReadOnlyList<Tick> y, IReadOnlyList<Tick> x, double width)
     {
         foreach (var tick in y)
         {
@@ -207,6 +208,7 @@ internal sealed partial class LineChartView : ChartView
     public LineChartView(LineChart chart, Brush[] palette)
         : base(chart.Description, "Chart", "ChartReadOut")
     {
+        AxisRoom = chart.Rupees ? 104 : AxisRoom;
         _chart = chart;
         _palette = palette;
     }
@@ -215,7 +217,7 @@ internal sealed partial class LineChartView : ChartView
 
     protected override void Draw(Canvas canvas)
     {
-        var layout = Charts.Lines(_chart.Series, PlotWidth, Tall, _chart.Dotted);
+        var layout = Charts.Lines(_chart.Series, PlotWidth, Tall, _chart.Dotted, _chart.Rupees);
         Axes(canvas, layout.Y, layout.X, PlotWidth);
         for (var i = 0; i < layout.Lines.Count; i++)
         {
@@ -238,7 +240,7 @@ internal sealed partial class LineChartView : ChartView
 
     protected override ChartReading Read(int place)
     {
-        var day = Charts.Read(_chart.Series, place, PlotWidth, Tall);
+        var day = Charts.Read(_chart.Series, place, PlotWidth, Tall, _chart.Rupees);
         var marks = new List<(Windows.Foundation.Point, Brush)>();
         foreach (var (series, height) in day.Marks)
         {
