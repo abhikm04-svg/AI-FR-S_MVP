@@ -51,7 +51,7 @@ fn profile_line(facts: &Facts) -> String {
 }
 
 fn date_line(date: Date) -> String {
-    format!("**Date:** {}", date.strftime("%B %d, %Y"))
+    format!("**Date:** {}", date.strftime("%-d %b %Y"))
 }
 
 /// Drops absent values, so the model is not told about them.
