@@ -1,3 +1,4 @@
+using AIFRS.Core;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -36,6 +37,22 @@ internal static class Ui
         }
 
         return panel;
+    }
+
+    /// <summary>An amount's box with the amount written out under it as it is typed, so that a
+    /// nought too many is seen. Every box that takes rupees is shown through this.</summary>
+    public static StackPanel Written(TextBox box)
+    {
+        var line = Muted("").Id("Echo-" + AutomationProperties.GetAutomationId(box));
+        void Write()
+        {
+            line.Text = ProfileForm.Echo(box.Text);
+            line.Visibility = line.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        box.TextChanged += (_, _) => Write();
+        Write();
+        return Column(4, box, line);
     }
 
     public static TextBlock Text(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };

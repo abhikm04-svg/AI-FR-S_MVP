@@ -24,6 +24,7 @@ public sealed record Plan
     public string GoalDate { get; init; } = "";
     public double TargetInr { get; init; }
     public double StartChance { get; init; }
+    public double? StartChanceAfterTax { get; init; }
     public bool NeedsNoGrowth { get; init; }
     public double MonthlySip { get; init; }
     public double StepUpPct { get; init; }
@@ -52,7 +53,7 @@ public static class Plans
         ? "Enter what your investments are worth to see where this plan stands."
         : standing.Chance is { } chance
             ? $"{Status(standing.Status)}. Chance of reaching the target from the value of {Format.Day(standing.AsOf)}: "
-                + $"{Format.FractionPct(chance)}, with {Format.Years(Math.Round(standing.YearsLeft, 2))} left from that date."
+                + $"{Format.FractionPct(chance)} before tax and costs, with {Format.Years(Math.Round(standing.YearsLeft, 2))} left from that date."
             : standing.Status == "passed"
                 ? $"{Status(standing.Status)}. The last value entered is from {Format.Day(standing.AsOf)}: "
                     + "enter one dated on or after the goal date to see whether the target was met."
@@ -63,13 +64,21 @@ public static class Plans
         var sip = plan.MonthlySip > 0
             ? Format.Inr(plan.MonthlySip) + (plan.StepUpPct > 0 ? $", rising {Format.Pct(plan.StepUpPct, 2)} a year" : "")
             : "None";
+        List<(string, string)> facts =
+        [
+            ("Target", Format.Inr(plan.TargetInr)), ("Goal date", Format.Day(plan.GoalDate)), ("Plan started", Format.Day(plan.Start)),
+            ("Monthly investment in the plan", sip),
+            ("Chance when the plan started, before tax and costs", GoalOutcome.Chance(plan.StartChance, plan.NeedsNoGrowth)),
+        ];
+        // The figure the report led with, so that the two are not taken to disagree.
+        if (plan.StartChanceAfterTax is { } taxed)
+        {
+            facts.Add(("The same after tax and costs, as the report showed", GoalOutcome.Chance(taxed, plan.NeedsNoGrowth)));
+        }
+
         var blocks = new List<Block>
         {
-            new Facts(
-            [
-                ("Target", Format.Inr(plan.TargetInr)), ("Goal date", Format.Day(plan.GoalDate)), ("Plan started", Format.Day(plan.Start)),
-                ("Monthly investment in the plan", sip), ("Chance when the plan started", GoalOutcome.Chance(plan.StartChance, plan.NeedsNoGrowth)),
-            ]),
+            new Facts(facts),
             new Note(plan.Rule),
             new Section("Progress", "Your values against the plan's simulated poor, typical and good outcomes"),
         };
@@ -96,7 +105,7 @@ public static class Plans
                     [Format.Day(e.Date), Format.Inr(e.Value), Format.Inr(e.Invested), Format.Inr(e.Value - e.Invested)])]));
         }
 
-        blocks.Add(new Note("Simulated outcomes are not forecasts, and are before tax and costs."));
+        blocks.Add(new Note("Simulated outcomes are not forecasts."));
         blocks.Add(new Note(Legal.Disclaimer));
         return blocks;
     }
@@ -113,13 +122,14 @@ public static class Plans
     /// <summary>Reads what was typed, or says what is wrong with it.</summary>
     public static (EntryValues? Entry, string? Error) Entry(string date, string value, string invested)
     {
-        if (!DateOnly.TryParseExact(date.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+        // As the screens write it, or as the engine does.
+        if (!DateOnly.TryParseExact(date.Trim(), ["d MMM yyyy", "yyyy-MM-dd"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
         {
-            return (null, "Enter the date as year-month-day, for example 2027-03-31.");
+            return (null, "Enter the date like 31 Mar 2027.");
         }
 
         return ProfileForm.Number(value) is { } worth && ProfileForm.Number(invested) is { } put
-            ? (new EntryValues(date.Trim(), worth, put), null)
+            ? (new EntryValues(day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), worth, put), null)
             : (null, "Enter what your investments are worth and what you have put in, in rupees.");
     }
 

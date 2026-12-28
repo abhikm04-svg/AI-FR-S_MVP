@@ -576,6 +576,7 @@ public partial class JourneyTests
             }
 
             app.Find("HeldTarget").AsTextBox().Text = "200000";
+            app.WaitForText("Echo-HeldTarget", "₹2,00,000");
             app.Press("TestGoal");
             app.WaitForText("HeldGoalSummary", "Chance of reaching the target");
             Check(app, "portfolio-goal");

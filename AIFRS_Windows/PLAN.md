@@ -632,6 +632,14 @@ swing, including where the new rules do worse. The numbers above are fixed befor
 not adjusted to it. It needs real price history; if that cannot be fetched here, the pull request says
 it was not run.
 
+### Saved plan, after the first pictures with amounts
+
+Decided overnight: a plan's check-ins stay before tax and costs and say so beside the figure. Tax turns on
+when each purchase was made, and an entry records only what the investments are worth and what was put in,
+so an after-tax check-in would rest on invented dates. The plan also carries the report's after-tax chance
+at the start, labelled, so that the two screens are not taken to disagree. To undo: drop
+`start_chance_after_tax`.
+
 ## Architecture
 
 ```

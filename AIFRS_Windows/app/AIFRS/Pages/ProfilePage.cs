@@ -129,8 +129,8 @@ internal sealed partial class ProfilePage : UserControl
                     hint,
                     Ui.Row(
                         12,
-                        Ui.Column(4, Input("Capital to deploy (₹, optional)", "Capital", _form.Capital, v => _form.Capital = v), Under("Capital")),
-                        Ui.Column(4, Input("Target amount (₹, optional)", "TargetAmount", _form.TargetAmount, v => _form.TargetAmount = v), Under("TargetAmount"))),
+                        Ui.Column(4, Ui.Written(Input("Capital to deploy (₹, optional)", "Capital", _form.Capital, v => _form.Capital = v)), Under("Capital")),
+                        Ui.Column(4, Ui.Written(Input("Target amount (₹, optional)", "TargetAmount", _form.TargetAmount, v => _form.TargetAmount = v)), Under("TargetAmount"))),
                     Ui.Muted("Target amount: the sum you need by the end of the horizon. Used to estimate your chance of getting there, and the monthly amount that reached it in the simulations."),
                     todays,
                     Under("TodaysMoney"),
@@ -138,7 +138,7 @@ internal sealed partial class ProfilePage : UserControl
                     _targetNote,
                     Ui.Row(
                         12,
-                        Ui.Column(4, Input("Monthly investment (₹, optional)", "MonthlySip", _form.MonthlySip, v => _form.MonthlySip = v), Under("MonthlySip")),
+                        Ui.Column(4, Ui.Written(Input("Monthly investment (₹, optional)", "MonthlySip", _form.MonthlySip, v => _form.MonthlySip = v)), Under("MonthlySip")),
                         Ui.Column(4, Input("Yearly step-up (%, optional)", "StepUp", _form.StepUp, v => _form.StepUp = v), Under("StepUp"))),
                     Ui.Muted("A monthly investment (SIP) is made at the start of each month; the step-up raises it once a year.")),
                 Ui.Column(

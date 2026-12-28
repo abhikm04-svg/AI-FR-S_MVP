@@ -306,6 +306,10 @@ public sealed class ProfileForm
 
     private static int IndexOf(string risk) => RiskOptions.ToList().IndexOf(risk);
 
+    /// <summary>A typed amount written out with its commas, so that a nought too many is seen;
+    /// empty until it is an amount.</summary>
+    public static string Echo(string typed) => Number(typed) is > 0 and { } amount ? Format.Inr(amount) : "";
+
     internal static double? Number(string text) =>
         double.TryParse(
             text.Replace(",", "", StringComparison.Ordinal).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture,

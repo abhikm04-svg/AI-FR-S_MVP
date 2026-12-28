@@ -320,6 +320,30 @@ public sealed class LookTests
     }
 
     [Fact]
+    public void A_plan_says_the_basis_of_each_chance()
+    {
+        static List<(string Label, string Value)> Facts(Plan plan) => [.. Plans.Build(plan).OfType<Facts>().Single().Items];
+        var both = Facts(new Plan { Start = "2026-12-28", GoalDate = "2051-12-28", StartChance = 0.03, StartChanceAfterTax = 0 });
+        Assert.Contains(both, f => f.Label.EndsWith("before tax and costs", StringComparison.Ordinal) && f.Value == "3%");
+        Assert.Contains(both, f => f.Label.Contains("after tax and costs", StringComparison.Ordinal));
+        // Nothing on the page then says that every figure is before tax.
+        var notes = Plans.Build(new Plan { Start = "2026-12-28", GoalDate = "2051-12-28", StartChanceAfterTax = 0, Rule = "Check-ins are before tax and costs." });
+        Assert.DoesNotContain(notes.OfType<Note>(), n => n.Text.Contains("outcomes are not forecasts, and", StringComparison.Ordinal));
+        var one = Facts(new Plan { Start = "2026-12-28", GoalDate = "2051-12-28", StartChance = 0.03 });
+        Assert.DoesNotContain(one, f => f.Label.Contains("after tax", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_typed_amount_is_written_out_with_its_commas()
+    {
+        Assert.Equal("₹5,00,00,000", ProfileForm.Echo("50000000"));
+        Assert.Equal("₹5,00,00,000", ProfileForm.Echo(" 5,00,00,000 "));
+        Assert.Equal("", ProfileForm.Echo(""));
+        Assert.Equal("", ProfileForm.Echo("-5"));
+        Assert.Equal("", ProfileForm.Echo("lots"));
+    }
+
+    [Fact]
     public void A_past_run_says_the_return_it_asked_for()
     {
         string Line(string? rate, double? amount = null) => History.Asked(new SessionSummary("a", "Wealth", "completed", default) { TargetReturn = rate, TargetInr = amount });
