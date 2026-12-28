@@ -19,8 +19,6 @@ const SPREAD_DEBT_ABOVE: f64 = 10.0;
 /// No debt fund takes more than this part of the debt share.
 const DEBT_FUND_PART: f64 = 0.6;
 const CORRELATION_LIMIT: f64 = 0.9;
-/// A size may miss its share by this much before a better-ranked holding gives way.
-const SPLIT_LEEWAY: f64 = 5.0;
 /// Less than this is not worth a holding.
 const SMALLEST: f64 = 0.5;
 const VOLATILITY_FLOOR_PCT: f64 = 0.5;
@@ -283,8 +281,7 @@ fn equity<'a>(
             .filter_map(|s| of_size[s].iter().map(|m| state.room(m)).reduce(f64::max))
             .sum();
         let left_over = share - placed - smaller;
-        let needed = left_over.max(wanted - SPLIT_LEEWAY);
-        state.make_room(&mut chosen, &of_size[size], needed);
+        state.make_room(&mut chosen, &of_size[size], wanted.max(left_over));
         let wanted = wanted.max(left_over.min(chosen.iter().map(|m| state.room(m)).sum()));
         let pull: Vec<f64> = chosen
             .iter()
@@ -345,6 +342,21 @@ fn equity<'a>(
                     m.name, left
                 ));
             }
+        }
+    }
+    for size in [2, 1] {
+        let got: f64 = state
+            .held
+            .iter()
+            .map(|p| p.weight * size_of(p.asset)[size])
+            .sum();
+        if !of_size[size].is_empty() && got < split[size] * share - 1.0 {
+            notes.push(format!(
+                "The {}-company share aimed at, {:.0}% of the portfolio, could not be met within the limits: {:.0}% is held.",
+                SIZE_NAMES[size],
+                split[size] * share,
+                got
+            ));
         }
     }
     state.held
@@ -651,7 +663,10 @@ mod tests {
             let mut funds = first;
             funds.extend(equity_funds());
             let (held, notes) = built(&funds, &[("equity", equity_share)], split);
-            assert!(notes.is_empty(), "{equity_share} {held:?} {notes}");
+            assert!(
+                !notes.contains("Too few"),
+                "{equity_share} {held:?} {notes}"
+            );
             for (name, weight) in &held {
                 let most = match name.as_str() {
                     "SA" | "SB" => 10.0,
@@ -670,6 +685,53 @@ mod tests {
                 "{equity_share} {held:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_split_differs_between_goals_when_shares_are_ranked_first() {
+        let share = |name: &str, size: &str| {
+            let mut stock = asset(name, "equity", size, 25.0);
+            stock.instrument_type = "Stocks".into();
+            stock
+        };
+        let mut funds = vec![
+            share("Large share", "Large Cap"),
+            share("Mid share", "Mid Cap"),
+            share("Small share", "Small Cap"),
+        ];
+        funds.extend(equity_funds());
+        let by_size = |split: Size| {
+            let mix: Mix = [("equity".to_string(), 75.0)].into();
+            let (held, notes) = fill(&funds, &unrelated(&funds), &mix, split);
+            let got: [f64; 3] = std::array::from_fn(|size| {
+                held.iter().map(|p| p.weight * size_of(p.asset)[size]).sum()
+            });
+            assert!(!notes.join(" ").contains("Too few"), "{notes:?}");
+            (got, weights(&held))
+        };
+        // Retirement in 25 years and wealth over 10, at Moderate.
+        let near =
+            |got: [f64; 3], want: [f64; 3]| got.iter().zip(want).all(|(g, w)| (g - w).abs() <= 2.5);
+        let (long, held_long) = by_size([0.60, 0.25, 0.15]);
+        let (ten, held_ten) = by_size([0.70, 0.20, 0.10]);
+        assert!(near(long, [45.0, 18.75, 11.25]), "{long:?} {held_long:?}");
+        assert!(near(ten, [52.5, 15.0, 7.5]), "{ten:?} {held_ten:?}");
+        assert_ne!(held_long, held_ten);
+    }
+
+    #[test]
+    fn a_split_that_only_shares_could_fill_is_said_not_to_be_met() {
+        let mut mid = asset("Mid share", "equity", "Mid Cap", 25.0);
+        mid.instrument_type = "Stocks".into();
+        let mut funds = equity_funds();
+        funds.retain(|m| m.name != "Mid fund");
+        funds.push(mid);
+        let (held, notes) = built(&funds, &[("equity", 75.0)], [0.60, 0.25, 0.15]);
+        assert_eq!(held["Mid share"], 10.0);
+        assert!(
+            notes.contains("mid-company share aimed at, 19% of the portfolio, could not be met"),
+            "{notes}"
+        );
     }
 
     #[test]

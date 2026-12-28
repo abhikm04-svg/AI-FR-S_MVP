@@ -23,7 +23,7 @@ pub type MetricsAt<'a> = dyn Fn(&str, &Series) -> Option<AssetMetrics> + 'a;
 /// mix; `None` when nothing passed.
 pub type Chooser<'a> = dyn Fn(&[AssetMetrics]) -> Option<(Vec<AssetMetrics>, Mix)> + 'a;
 
-type Period = (Series, Option<Series>);
+type Period = (Series, Option<Series>, Vec<(String, f64)>);
 
 fn one_period(
     assets: &[(&str, Series)],
@@ -68,6 +68,7 @@ fn one_period(
     Some((
         bm::rebalanced_curve(&frame, &weights),
         bm::policy_benchmark(&mix, benchmarks, &frame.dates),
+        build.weights,
     ))
 }
 
@@ -119,7 +120,7 @@ pub fn walk_forward_portfolio(
     // A benchmark is reported only when every year has one, so both cover the same years.
     let benched: Vec<(&Series, &Series)> = periods
         .iter()
-        .filter_map(|(p, b)| Some((p, b.as_ref()?)))
+        .filter_map(|(p, b, _)| Some((p, b.as_ref()?)))
         .collect();
     let complete = benched.len() == periods.len();
     let bench_stats = complete
@@ -144,7 +145,8 @@ pub fn walk_forward_portfolio(
         periods_beating_benchmark: beating,
         yearly_pct: periods
             .iter()
-            .map(|(p, _)| num::round((growth(p) - 1.0) * 100.0, 2))
+            .map(|(p, _, _)| num::round((growth(p) - 1.0) * 100.0, 2))
             .collect(),
+        yearly_holdings: periods.into_iter().map(|p| p.2).collect(),
     })
 }

@@ -181,6 +181,14 @@ fn request() -> Value {
     })
 }
 
+/// A request whose portfolio keeps both flexi- and large-cap funds: at Aggressive the
+/// large-company share is small enough for them.
+fn both_funds_request() -> Value {
+    let mut wanted = request();
+    wanted["risk"] = json!("Aggressive");
+    wanted
+}
+
 fn report(detail: &Value) -> &str {
     detail["final_thesis"].as_str().unwrap()
 }
@@ -1607,7 +1615,7 @@ async fn the_ai_sees_only_allowed_figures_and_only_after_agreement() {
 async fn a_finished_analysis_shows_what_its_funds_hold_in_common() {
     let w = world().await;
     w.ingest().await;
-    let detail = w.analyse(request()).await;
+    let detail = w.analyse(both_funds_request()).await;
     let overlap = &detail["overlap"];
     // Tata's file is read; the other fund's house is not asked, so its
     // overlap is unknown and never 0.
@@ -1715,7 +1723,7 @@ fn day_text() -> String {
 async fn a_file_the_person_opens_fills_in_an_unknown_fund() {
     let w = world().await;
     w.ingest().await;
-    let detail = w.analyse(request()).await;
+    let detail = w.analyse(both_funds_request()).await;
     let unknown = detail["overlap"]["funds"][0].clone();
     let name = unknown["name"].as_str().unwrap().to_string();
     let id = detail["id"].as_str().unwrap().to_string();

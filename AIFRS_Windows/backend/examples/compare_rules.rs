@@ -89,11 +89,37 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let benchmarks =
                 bm::select_benchmarks(&downloaded, debt_peer_curve(&universe, &prices));
             match out_of_sample(&universe, &prices, &prefs, &benchmarks) {
-                Ok(result) => println!(
-                    "{label}: yearly {:?} {}",
-                    result.yearly_pct,
-                    serde_json::to_string(&result)?
-                ),
+                Ok(result) => {
+                    println!(
+                        "{label}: yearly {:?} {}",
+                        result.yearly_pct,
+                        serde_json::to_string(&result)?
+                    );
+                    // The two Moderate long cases are read side by side, year by year.
+                    if !web_rules && risk == "Moderate" && years >= 10.0 {
+                        for (year, held) in result.yearly_holdings.iter().enumerate() {
+                            for (ticker, weight) in held {
+                                let asset = universe
+                                    .iter()
+                                    .find(|a| &a.ticker == ticker)
+                                    .expect("held from these");
+                                let size = selection::size_of(
+                                    ticker,
+                                    &asset.name,
+                                    asset.instrument_type == STOCKS,
+                                    asset.category.as_deref(),
+                                );
+                                println!(
+                                    "held year {} {:5.1}% {size:?} {} | {}",
+                                    year + 1,
+                                    weight * 100.0,
+                                    ticker,
+                                    asset.name
+                                );
+                            }
+                        }
+                    }
+                }
                 Err(why) => println!("{label}: {why}"),
             }
         }

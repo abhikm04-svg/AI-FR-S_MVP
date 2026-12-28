@@ -394,6 +394,9 @@ pub struct OutOfSampleResult {
     /// Each year's return, oldest first, for comparing sets of rules. Not stored.
     #[serde(skip)]
     pub yearly_pct: Vec<f64>,
+    /// What was held each year, with each weight as a fraction.
+    #[serde(skip)]
+    pub yearly_holdings: Vec<Vec<(String, f64)>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
