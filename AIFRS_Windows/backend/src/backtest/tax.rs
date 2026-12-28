@@ -31,7 +31,8 @@ pub struct Rules {
     pub exchange_stamp_pct: f64,
 }
 
-/// Tax year 2026-27. Read through web search results on 27 December 2026.
+/// Tax year 2026-27. Read through web search results on 27 December 2026. [`MEMORANDA`] are
+/// cited beside them for income tax.
 pub const RULES: Rules = Rules {
     year: "2026-27",
     valid_to: date(2027, 3, 31),
@@ -47,6 +48,13 @@ pub const RULES: Rules = Rules {
     fund_stamp_pct: 0.005,
     exchange_stamp_pct: 0.015,
 };
+
+/// The memoranda to the Finance Bills, which explain what each Bill proposed. They are not the
+/// Acts as passed.
+const MEMORANDA: [&str; 2] = [
+    "https://www.indiabudget.gov.in/doc/memo.pdf",
+    "https://www.indiabudget.gov.in/budget2024-25/doc/memo.pdf",
+];
 
 /// The months within which an exit load is assumed to apply.
 const EXIT_LOAD_MONTHS: i32 = 12;
@@ -364,6 +372,10 @@ pub fn assumptions(rules: &Rules, choice: &TaxChoice) -> Vec<String> {
             "Rules for tax year {}, read on 27 December 2026 from the sources named below, through web search results; the official texts could not be opened.",
             rules.year
         ),
+        format!(
+            "Also a source for the income tax rules: the memoranda to the Finance Bills, {} and {}. They are memoranda to the Bills, not the Acts as passed.",
+            MEMORANDA[0], MEMORANDA[1]
+        ),
         slab,
         format!(
             "Shares and equity funds: {}% on gains if held {} months or less; {}% on longer gains above {} a year. Source: Value Research guide to tax year 2026-27.",
@@ -432,6 +444,15 @@ mod tests {
 
     fn tax(of: Gains) -> f64 {
         tax_on(of, &RULES, &choice(), RULES.equity_exemption_inr)
+    }
+
+    #[test]
+    fn the_budget_memoranda_are_cited_as_memoranda_and_not_as_the_law() {
+        let said = assumptions(&RULES, &choice());
+        let cited = said.iter().find(|line| line.contains(MEMORANDA[0]));
+        let cited = cited.expect("no line cites the memoranda");
+        assert!(cited.contains(MEMORANDA[1]));
+        assert!(cited.contains("not the Acts as passed"));
     }
 
     #[test]

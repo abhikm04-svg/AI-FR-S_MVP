@@ -619,7 +619,7 @@ debt and gold rules in `scoring.rs` and `portfolio.rs`; notes; the other paths a
 more than one debt fund where available); parity checks kept where the rules still match Python, the
 differences listed under "Deliberate differences".
 
-**Separate small change, after the look is merged**: name the two Budget memoranda as the tax rules'
+**Separate small change, after the look is merged** (done, 28 December): name the two Budget memoranda as the tax rules'
 sources (`https://www.indiabudget.gov.in/doc/memo.pdf` and
 `https://www.indiabudget.gov.in/budget2024-25/doc/memo.pdf`), saying they are memoranda to the Bills,
 not the Acts as passed; transaction tax rates and stamp duty keep their present sources. Another
