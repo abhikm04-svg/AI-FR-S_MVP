@@ -174,9 +174,59 @@ public sealed class WhatIfTests(Engine engine) : IClassFixture<Engine>
             "Chance of reaching the target: 84% before tax and costs",
             Results.ChanceLine(new() { ProbabilityOfTarget = 0.84 }));
 
-        var cards = Results.WhatIf(new() { GoalOutcome = outcome }).OfType<Cards>().Single();
+    }
+
+    [Fact]
+    public void The_cards_lead_with_the_same_basis_as_the_report()
+    {
+        var outcome = new GoalOutcome
+        {
+            HorizonYears = 10,
+            ProbabilityOfTarget = 0.84,
+            ProbabilityOfLoss = 0.1,
+            InvestedInr = 100000,
+            P10Multiple = 1.1,
+            P50Multiple = 2,
+            P90Multiple = 3,
+            P10Inr = 110000,
+            P50Inr = 200000,
+            P90Inr = 300000,
+            AfterTax = new()
+            {
+                ProbabilityOfTarget = 0.6,
+                ProbabilityOfLoss = 0.2,
+                Poor = new(110000, 0, 5000, 105000),
+                Typical = new(200000, 0, 50000, 150000),
+                Good = new(300000, 0, 80000, 220000),
+            },
+        };
+        var cards = Results.WhatIf(new() { GoalOutcome = outcome }).OfType<Cards>().Single().Items;
+        var report = Results.Build(
+            new SessionDetail { Status = "completed", Backtest = new() { GoalOutcome = outcome } }, null)
+            .OfType<Cards>().First().Items;
+
+        Assert.Equal(
+            report.Single(c => c.Title == "Chance of reaching the goal").Big,
+            cards.Single(c => c.Title == "Chance of reaching").Big);
+        Assert.Equal(
+            report.Single(c => c.Title == "Typical outcome").Big,
+            cards.Single(c => c.Title == "Typical case").Big);
+        Assert.Equal(
+            ["60%", "20%", "₹1,05,000", "₹1,50,000", "₹2,20,000"],
+            cards.Where(c => c.Title != "Money put in").Select(c => c.Big));
         Assert.All(
-            cards.Items.Where(c => c.Title != "Money put in"),
+            cards.Where(c => c.Title != "Money put in"),
+            c =>
+            {
+                Assert.Contains("after tax and costs", c.Small, StringComparison.Ordinal);
+                Assert.EndsWith("before them", c.Small, StringComparison.Ordinal);
+            });
+        Assert.Contains("₹2,00,000, 2.00×, before them", cards.Single(c => c.Title == "Typical case").Small, StringComparison.Ordinal);
+
+        // With no tax worked out, every figure says it is before it.
+        var plain = Results.WhatIf(new() { GoalOutcome = outcome with { AfterTax = null } }).OfType<Cards>().Single().Items;
+        Assert.All(
+            plain.Where(c => c.Title != "Money put in"),
             c => Assert.EndsWith("before tax and costs", c.Small, StringComparison.Ordinal));
     }
 

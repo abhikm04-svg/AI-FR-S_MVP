@@ -566,31 +566,50 @@ public static class Results
         blocks.Add(new Note("Simulated outcomes are not forecasts: they reuse past returns, which may not repeat."));
     }
 
-    private static Cards OutcomeCards(GoalOutcome outcome)
+    /// <summary>
+    /// The report's section shows the figures before tax and costs beside its table of those
+    /// after. The sliders have no such table, so <paramref name="afterFirst"/> puts the
+    /// after-tax figure on the card, as at the top of the report.
+    /// </summary>
+    private static Cards OutcomeCards(GoalOutcome outcome, bool afterFirst = false)
     {
+        var after = afterFirst ? outcome.AfterTax : null;
         var cards = new List<(string, string, string)>();
         if (outcome.ProbabilityOfTarget is { } chance)
         {
-            cards.Add(("Chance of reaching", outcome.Chance(chance), $"{outcome.TargetDescription} · {Before}"));
+            cards.Add(after?.ProbabilityOfTarget is { } left
+                ? ("Chance of reaching", outcome.Chance(left), $"{outcome.TargetDescription} · {After} · {outcome.Chance(chance)} before them")
+                : ("Chance of reaching", outcome.Chance(chance), $"{outcome.TargetDescription} · {Before}"));
         }
 
-        cards.Add(("Chance of a loss", Format.FractionPct(outcome.ProbabilityOfLoss), $"ending below what you put in · {Before}"));
+        var loss = Format.FractionPct(outcome.ProbabilityOfLoss);
+        cards.Add(after is null
+            ? ("Chance of a loss", loss, $"ending below what you put in · {Before}")
+            : ("Chance of a loss", Format.FractionPct(after.ProbabilityOfLoss), $"ending below what you put in · {After} · {loss} before them"));
         if (outcome.InvestedInr is { } invested)
         {
             cards.Add(("Money put in", Format.Inr(invested), $"over {Format.Years(outcome.HorizonYears)}"));
         }
 
-        foreach (var (title, note, multiple, amount, today) in new[]
+        foreach (var (title, note, multiple, amount, today, taxed) in new[]
         {
-            ("Poor case", "10th percentile", outcome.P10Multiple, outcome.P10Inr, outcome.P10TodayInr),
-            ("Typical case", "median", outcome.P50Multiple, outcome.P50Inr, outcome.P50TodayInr),
-            ("Good case", "90th percentile", outcome.P90Multiple, outcome.P90Inr, outcome.P90TodayInr),
+            ("Poor case", "10th percentile", outcome.P10Multiple, outcome.P10Inr, outcome.P10TodayInr, after?.Poor),
+            ("Typical case", "median", outcome.P50Multiple, outcome.P50Inr, outcome.P50TodayInr, after?.Typical),
+            ("Good case", "90th percentile", outcome.P90Multiple, outcome.P90Inr, outcome.P90TodayInr, after?.Good),
         })
         {
+            var times = Format.Num(multiple) + "×";
+            if (amount is not null && taxed is not null)
+            {
+                var real = taxed.AfterTodayInr is null ? "" : $"{Format.Inr(taxed.AfterTodayInr)} in today's rupees · ";
+                cards.Add((title, Format.Inr(taxed.AfterInr), $"{note} · {After} · {real}{Format.Inr(amount)}, {times}, before them"));
+                continue;
+            }
+
             var money = amount is null ? note
                 : today is null ? $"{Format.Inr(amount)} · {note}"
                 : $"{Format.Inr(amount)} then · {Format.Inr(today)} in today's rupees · {note}";
-            cards.Add((title, Format.Num(multiple) + "×", $"{money} · {Before}"));
+            cards.Add((title, times, $"{money} · {Before}"));
         }
 
         return new Cards(cards);
@@ -613,6 +632,7 @@ public static class Results
     }
 
     private const string Before = "before tax and costs";
+    private const string After = "after tax and costs";
 
     /// <summary>A chance of reaching the target, always with its basis.</summary>
     public static string ChanceLine(GoalOutcome outcome)
@@ -629,7 +649,7 @@ public static class Results
         var blocks = new List<Block>();
         if (answer.GoalOutcome is { } outcome)
         {
-            blocks.Add(OutcomeCards(outcome));
+            blocks.Add(OutcomeCards(outcome, afterFirst: true));
             if (outcome.AfterTax is { } after)
             {
                 List<(string, string)> facts =
