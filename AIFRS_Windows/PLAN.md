@@ -635,6 +635,32 @@ swing, including where the new rules do worse. The numbers above are fixed befor
 not adjusted to it. It needs real price history; if that cannot be fetched here, the pull request says
 it was not run.
 
+**Old rules against new, run on 28 December 2026** (`cargo run --release --example compare_rules`: the
+out-of-sample test on the same live prices, 2,543 candidates, the five cases fixed beforehand, nothing
+adjusted afterwards). Return is per year, chained; fall is the worst fall; swing is volatility. All in %.
+
+| Case | Rules | Each year | Return | Worst fall | Swing | Benchmark return |
+|---|---|---|---|---|---|---|
+| Retirement 25y, Moderate | old | 28.6, 27.0, 6.5, 2.7 | 15.6 | -12.6 | 9.8 | 11.5 |
+| | new | 28.5, 27.2, 8.6, 4.2 | 16.6 | -10.8 | 9.7 | 11.4 |
+| Retirement 25y, Aggressive | old | 19.5, 23.1, 6.5, 2.7 | 12.7 | -13.2 | 10.2 | 11.5 |
+| | new | 20.3, 16.0, 8.6, 7.0 | 12.8 | -13.8 | 9.8 | 11.4 |
+| Wealth 10y, Moderate | old | 28.6, 27.0, 6.5, 2.7 | 15.6 | -12.6 | 9.8 | 11.5 |
+| | new | 28.5, 27.2, 8.6, 4.2 | 16.6 | -10.8 | 9.7 | 11.4 |
+| Wealth 1y, Moderate | old | 9.2, 4.9, 18.1, 15.2, 14.9, 5.6 | 11.2 | -6.2 | 5.7 | 10.9 |
+| | new | 3.4, 5.6, 7.9, 8.6, 13.9, 4.3 | 7.2 | -2.3 | 1.9 | 9.0 |
+| Home 5y, Conservative | old | 3.9, 4.9, 7.6, 7.6, 7.2, 6.2 | 6.2 | -4.2 | 1.8 | 7.5 |
+| | new | 3.8, 4.9, 7.1, 7.4, 6.8, 5.7 | 5.9 | -5.5 | 2.4 | 7.3 |
+
+Where the new rules did worse:
+
+- **Home in 5 years, Conservative:** worse on every measure: less return, a deeper fall and more swing.
+- **One year:** much less return (it holds no shares, as decided), and it trailed its own benchmark in all
+  six years. The fall and swing were far smaller.
+- **Retirement, Aggressive:** about the same return, with a slightly deeper fall.
+
+Four to six years of one market, with only today's funds, is weak evidence either way.
+
 ### Saved plan, after the first pictures with amounts
 
 Decided overnight: a plan's check-ins stay before tax and costs and say so beside the figure. Tax turns on
