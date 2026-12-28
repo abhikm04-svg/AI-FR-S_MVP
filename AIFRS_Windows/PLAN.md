@@ -955,7 +955,14 @@ ones agreed from the live test.
 
 - [x] Suggested portfolio first, grouped with subtotals; copied and saved reports start with it
 - [x] One colour each for equity, debt and gold; high contrast; summary cards with icon and edge
-- [x] Menu that adapts, minimum and first window size, reading width, quieter bottom bar
+- [x] Menu that adapts, minimum and first window size, quieter bottom bar. The reading width now holds
+      running text only: the first Windows pictures showed a third of a maximised window empty, the
+      fault the person reported in 0.1.0. Charts, tables and cards use the width, and the portfolio's
+      classes stand side by side on a wide window
+- [x] After the first Windows run: dates read "28 Dec 2026" whatever Windows' region; History names a
+      yearly target; a 0% chance adds what the simulations typically earned a year; a stopped run drops
+      the note on waiting; without amounts the share stands at the right edge; the first screen is a
+      sentence to a paragraph; the form pairs its boxes; fund code numbers are left out of the table
 - [x] Small chances read "less than 1%"; "0%" says what to try
 - [x] 6: goal form order, one "Assumptions" line, messages under their fields, last values kept
 - [x] Progress: time passed, step of 4, what takes the time, Cancel that stops the run. No "typical

@@ -64,6 +64,36 @@ public partial class JourneyTests
             Retry.WhileFalse(() => app.ScreenText().Contains(words, StringComparison.Ordinal), TimeSpan.FromSeconds(30)).Success,
             $"No '{words}' in: {app.ScreenText()}");
 
+    /// <summary>Pictures of the portfolio with amounts and names as long as real ones get.</summary>
+    [Fact]
+    public void LongNamesAndAmountsFitTheSuggestedPortfolio()
+    {
+        Environment.SetEnvironmentVariable("AIFRS_FAKES_LONG_NAMES", "1");
+        try
+        {
+            using var fakes = new FakeServices(Fakes);
+            IsolatedData.Fresh(fakes.Address);
+            using var app = InstalledApp.Launch();
+            app.Press("Acknowledge");
+            app.WaitUntilReady();
+            app.Find("Capital").AsTextBox().Text = "1000000";
+            app.Find("MonthlySip").AsTextBox().Text = "30000";
+            Submit(app);
+            foreach (var (name, width, height) in new[] { ("narrow", 1000, 700), ("wide", 1800, 1000) })
+            {
+                Resize(app, width, height);
+                Thread.Sleep(700);
+                InstalledApp.Shot(app, "long-names-" + name);
+            }
+
+            Assert.Contains("Opportunities Advantage", app.ScreenText(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AIFRS_FAKES_LONG_NAMES", null);
+        }
+    }
+
     [Fact]
     public void AFirstTimeUserCanFindTheirWayThroughEveryScreen()
     {

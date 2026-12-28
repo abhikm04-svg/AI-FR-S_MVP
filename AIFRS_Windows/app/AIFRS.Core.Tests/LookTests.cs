@@ -265,6 +265,37 @@ public sealed class LookTests
     }
 
     [Fact]
+    public void Dates_read_the_same_whatever_the_region()
+    {
+        Assert.Equal("28 Dec 2026", Format.Day("2026-12-28"));
+        Assert.Equal("soon", Format.Day("soon"));
+        Assert.Equal("5 Jan 2026, 09:07", Format.Moment(new DateTime(2026, 1, 5, 9, 7, 0)));
+    }
+
+    [Fact]
+    public void A_past_run_says_the_return_it_asked_for()
+    {
+        string Line(string? rate, double? amount = null) => History.Asked(new SessionSummary("a", "Wealth", "completed", default) { TargetReturn = rate, TargetInr = amount });
+        Assert.Contains("12% a year", Line("12"), StringComparison.Ordinal);
+        Assert.Contains("over 30% a year", Line("30+"), StringComparison.Ordinal);
+        Assert.Contains("target ₹5,00,000", Line("12", 500000), StringComparison.Ordinal);
+        Assert.Contains("no target", Line(null), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_typical_yearly_return_counts_when_the_money_went_in()
+    {
+        var lump = new GoalOutcome { HorizonYears = 10, P50Multiple = Math.Pow(1.08, 10) };
+        Assert.Equal(8, lump.TypicalYearlyPct()!.Value, 6);
+
+        // Twelve payments of 1,000 and 10,000 at the start, all growing at 10% a year.
+        var ended = (10000 * 1.1) + Enumerable.Range(0, 12).Sum(m => 1000 * Math.Pow(1.1, (12 - m) / 12.0));
+        var monthly = new GoalOutcome { HorizonYears = 1, MonthlySipInr = 1000, InvestedInr = 22000, P50Multiple = ended / 22000 };
+        Assert.Equal(10, monthly.TypicalYearlyPct()!.Value, 6);
+        Assert.Null(new GoalOutcome { HorizonYears = 5 }.TypicalYearlyPct());
+    }
+
+    [Fact]
     public void A_gap_points_to_its_reason_only_where_one_is_given()
     {
         string Gold(params string[] warnings) => Results.Build(
@@ -303,7 +334,7 @@ public sealed class LookTests
         Assert.Equal(["Equity", "Debt"], table.Classes.Select(c => c.Name));
         Assert.Equal((70d, "₹70,000"), (table.Classes[0].Percent, table.Classes[0].Amount));
         Assert.Equal([60d, 10d], table.Classes[0].Holdings.Select(h => h.Percent));
-        Assert.Equal("Mutual Funds · 2 · goal fit 72", table.Classes[0].Holdings[0].Detail);
+        Assert.Equal("Mutual Funds · goal fit 72", table.Classes[0].Holdings[0].Detail);
         Assert.Equal("₹1,00,000", table.Amount);
         Assert.Contains(blocks, b => b is Note { Text: var t } && t.StartsWith("No gold here, though this goal's mix would hold some.", StringComparison.Ordinal));
         var text = Results.Export(session);

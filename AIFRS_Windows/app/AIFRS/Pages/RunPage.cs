@@ -17,6 +17,7 @@ internal sealed partial class RunPage : UserControl
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly Button _cancel;
     private IReadOnlyList<StepState> _states = Agents.States(null);
+    private readonly TextBlock _expect;
     private DateTimeOffset _since = DateTimeOffset.UtcNow;
 
     /// <param name="request">What was asked for, where this screen's run was started from the form:
@@ -46,7 +47,8 @@ internal sealed partial class RunPage : UserControl
 
         // What stops a run is said above the steps, in view in a small window.
         _cancel = Ui.Button("Cancel", "CancelRun", () => _shell.Do(Cancel));
-        Content = Ui.Page(Ui.Column(16, _title, _where, _end, Ui.Muted(Agents.Expect), Ui.Row(8, _cancel), cards));
+        _expect = Ui.Muted(Agents.Expect);
+        Content = Ui.Page(Ui.Column(16, _title, _where, _end, _expect, Ui.Row(8, _cancel), cards));
         Show(null);
         _clock.Tick += (_, _) => _where.Text = Agents.Where(_states, DateTimeOffset.UtcNow - _since);
         Loaded += (_, _) =>
@@ -119,7 +121,7 @@ internal sealed partial class RunPage : UserControl
                 {
                     _clock.Stop();
                     // A run that has ended, or cannot be seen, has no time "so far".
-                    _where.Visibility = Visibility.Collapsed;
+                    _where.Visibility = _expect.Visibility = Visibility.Collapsed;
                     _cancel.Visibility = Visibility.Collapsed;
                 }
                 if (progress.SessionStatus == "completed")

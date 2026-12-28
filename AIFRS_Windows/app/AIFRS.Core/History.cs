@@ -28,7 +28,13 @@ public static class History
             parts.Add(risk + " risk");
         }
 
-        parts.Add(session.TargetInr is { } target ? "target " + Format.Inr(target) : "no target");
+        parts.Add(session switch
+        {
+            { TargetInr: { } target } => "target " + Format.Inr(target),
+            { TargetReturn: "30+" } => "over 30% a year",
+            { TargetReturn: { Length: > 0 } rate } => rate + "% a year",
+            _ => "no target",
+        });
         var mix = string.Join(", ", new[] { "equity", "debt", "gold" }
             .Where(session.Mix.ContainsKey)
             .Select(kind => $"{kind} {Format.Pct(session.Mix[kind], 0)}"));

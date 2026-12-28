@@ -34,7 +34,7 @@ internal sealed partial class PlansPage : UserControl
             column.Children.Add(Ui.Card(Ui.Row(
                 24,
                 new TextBlock { Text = plan.Name, Width = 240, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center },
-                new TextBlock { Text = $"Goal date {plan.GoalDate}", Width = 180, VerticalAlignment = VerticalAlignment.Center },
+                new TextBlock { Text = $"Goal date {Format.Day(plan.GoalDate)}", Width = 180, VerticalAlignment = VerticalAlignment.Center },
                 new TextBlock { Text = note, Width = 180, VerticalAlignment = VerticalAlignment.Center },
                 Ui.Button("Open", "Open-" + id, () => _shell.Go(new PlanPage(_shell, id))))));
         }

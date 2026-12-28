@@ -365,6 +365,12 @@ async fn answer(State(fake): State<Arc<Fake>>, request: Request) -> Response {
     if last == "NAVAll.txt" {
         let mut body =
             "Scheme Code;ISIN;ISIN;Scheme Name;Net Asset Value;Date;Plan;Option\n".to_string();
+        // The app's picture of long names asks for names as long as real ones get.
+        let long = if std::env::var_os("AIFRS_FAKES_LONG_NAMES").is_some() {
+            " Large and Midcap Opportunities Advantage Fund of Funds"
+        } else {
+            ""
+        };
         for (code, name, plan, _) in SCHEMES {
             // The ISINs of the invented statements' funds.
             let isin = match code {
@@ -372,7 +378,7 @@ async fn answer(State(fake): State<Arc<Fake>>, request: Request) -> Response {
                 "200001" => "INF000TEST02",
                 _ => "-",
             };
-            body += &format!("{code};{isin};-;{name};10;30-Jun-2026;{plan};Growth Option\n");
+            body += &format!("{code};{isin};-;{name}{long};10;30-Jun-2026;{plan};Growth Option\n");
         }
         return text(body);
     }

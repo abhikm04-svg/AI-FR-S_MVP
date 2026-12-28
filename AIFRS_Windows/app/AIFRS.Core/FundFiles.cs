@@ -57,7 +57,7 @@ public static class FundFiles
     {
         var parts = new List<string>();
         var verb = file.Used ? "Read from your file" : "Found in your file";
-        var taken = file.Read.Where(s => !file.KeptNewer.Contains(s.Name)).Select(s => $"{s.Name} (as on {s.AsOf}, {s.Securities} holdings)").ToList();
+        var taken = file.Read.Where(s => !file.KeptNewer.Contains(s.Name)).Select(s => $"{s.Name} (as on {Format.Day(s.AsOf ?? "")}, {s.Securities} holdings)").ToList();
         if (taken.Count > 0)
         {
             parts.Add($"{verb}: {string.Join(", ", taken)}.");

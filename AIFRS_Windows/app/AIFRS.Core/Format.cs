@@ -58,6 +58,16 @@ public static class Format
 
     public static string Years(double years) => $"{years.ToString("0.##", Plain)} {(years == 1 ? "year" : "years")}";
 
+    /// <summary>A date as it is shown, whatever region Windows is set to.</summary>
+    public static string Day(DateTime day) => day.ToString("d MMM yyyy", CultureInfo.InvariantCulture);
+
+    /// <summary>A date the engine wrote as yyyy-MM-dd; anything else is left as it is.</summary>
+    public static string Day(string date) =>
+        DateTime.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ? Day(day) : date;
+
+    /// <summary>A date and the time of day, shown the same way everywhere.</summary>
+    public static string Moment(DateTime at) => Day(at) + ", " + at.ToString("HH:mm", CultureInfo.InvariantCulture);
+
     public static string Ago(DateTimeOffset then, DateTimeOffset now)
     {
         var minutes = (int)(now - then).TotalMinutes;

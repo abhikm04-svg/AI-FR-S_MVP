@@ -287,8 +287,7 @@ public partial class JourneyTests
 
         Assert.True(Whole(), $"the chart can be seen whole: {app.Find("Chart").BoundingRectangle} in {view}");
         var chart = app.Find("Chart").BoundingRectangle;
-        // A page is no wider than is comfortably read (1160 at this scale), and a chart fills it.
-        Assert.True(chart.Width >= Math.Min(view.Width, 1160) - 96, $"the chart uses the width: {chart} in {view}");
+        Assert.True(chart.Width > view.Width * 0.8, $"the chart uses the width: {chart} in {view}");
 
         var target = new System.Drawing.Point(chart.Left + (chart.Width / 3), chart.Top + 60);
         var read = Retry.WhileFalse(

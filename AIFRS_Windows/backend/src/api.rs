@@ -432,6 +432,7 @@ fn summary(session: &Session) -> Value {
             Risk::Range(low, high) => format!("{low} to {high}"),
         }),
         "target_inr": prefs.as_ref().and_then(|p| p.target_amount),
+        "target_return": prefs.as_ref().map(|p| &p.target_return),
         "mix": mix,
         "id": session.id,
         "thread_id": session.id,

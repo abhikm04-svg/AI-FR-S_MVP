@@ -124,14 +124,13 @@ internal sealed partial class ProfilePage : UserControl
                 Ui.Column(
                     12,
                     Ui.Heading("Your goal", 16),
-                    goal,
+                    // In pairs, so that the button to start is reached with less scrolling.
+                    Ui.Row(12, goal, Ui.Column(4, Input("Time horizon (years)", "Horizon", _form.Horizon, v => _form.Horizon = v), Under("Horizon"))),
                     hint,
-                    Input("Time horizon (years)", "Horizon", _form.Horizon, v => _form.Horizon = v),
-                    Under("Horizon"),
-                    Input("Capital to deploy (₹, optional)", "Capital", _form.Capital, v => _form.Capital = v),
-                    Under("Capital"),
-                    Input("Target amount (₹, optional)", "TargetAmount", _form.TargetAmount, v => _form.TargetAmount = v),
-                    Under("TargetAmount"),
+                    Ui.Row(
+                        12,
+                        Ui.Column(4, Input("Capital to deploy (₹, optional)", "Capital", _form.Capital, v => _form.Capital = v), Under("Capital")),
+                        Ui.Column(4, Input("Target amount (₹, optional)", "TargetAmount", _form.TargetAmount, v => _form.TargetAmount = v), Under("TargetAmount"))),
                     Ui.Muted("Target amount: the sum you need by the end of the horizon. Used to estimate your chance of getting there, and the monthly amount that reached it in the simulations."),
                     todays,
                     Under("TodaysMoney"),

@@ -146,8 +146,9 @@ public sealed partial class MainWindow : Window, IShell
         _body.Children.Add(Ui.Page(Ui.Column(
             16,
             Ui.Heading("Before you use AIFRS", 28),
-            Ui.Text("AIFRS looks at Indian shares, funds and ETFs for a goal you describe, and shows an illustrative portfolio and how it would have done. It works it all out on this PC."),
-            Ui.Card(Ui.Text(Legal.Disclaimer).Id("FirstRunDisclaimer")),
+            Ui.Text("AIFRS looks at Indian shares, funds and ETFs for a goal you describe, and shows an illustrative portfolio and how it would have done. It works it all out on this PC.").Prose(),
+            // The same words, one sentence to a paragraph so that each is read.
+            Ui.Card(Ui.Text(Legal.Disclaimer.Replace(". ", ".\n\n", StringComparison.Ordinal)).Id("FirstRunDisclaimer").Prose()),
             accept)));
     }
 

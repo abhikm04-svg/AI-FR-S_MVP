@@ -47,7 +47,7 @@ public static class Charts
             .Select(i => from + (to - from) * i / (Dates - 1))
             .Distinct()
             .Select(d => DateOnly.FromDayNumber(d).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
-            .Select(d => new Tick(X(d), d));
+            .Select(d => new Tick(X(d), Format.Day(d)));
         return new(
             lines,
             Ticks(low, high, v => Y(v), v => v.ToString("0", CultureInfo.InvariantCulture)),
@@ -76,7 +76,7 @@ public static class Charts
         var (low, high) = Range(series.SelectMany(s => s.Points).Select(p => p.Value));
         var x = to == from ? width / 2 : (Day(date) - from) / (double)(to - from) * width;
         var marks = new List<(int, double)>();
-        var lines = new List<string> { date };
+        var lines = new List<string> { Format.Day(date) };
         var drawn = series.Where(s => s.Points.Count > 0).ToList();
         for (var i = 0; i < drawn.Count; i++)
         {

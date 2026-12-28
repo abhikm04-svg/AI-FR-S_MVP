@@ -74,7 +74,7 @@ public class FundFilesTests
             ["Odd Fund does not say which date its holdings are for"],
             ["Old Fund"]) { Used = true, Filled = ["New Fund"] });
         Assert.Equal(
-            "Read from your file: New Fund (as on 2026-11-30, 0 holdings). A newer file is already held for: Old Fund. "
+            "Read from your file: New Fund (as on 30 Nov 2026, 0 holdings). A newer file is already held for: Old Fund. "
             + "Left out: Odd Fund does not say which date its holdings are for. Filled in: New Fund.",
             said);
     }

@@ -37,7 +37,7 @@ internal sealed partial class FundFilesPage : UserControl
                     _shell.Say($"Removed {scheme.Name}. Analyses that used it show the fund as unknown again.", InfoBarSeverity.Success);
                     _shell.Go(new FundFilesPage(_shell));
                 }));
-                column.Children.Add(Ui.Row(8, Ui.Text($"{scheme.Name}, as on {scheme.AsOf}"), remove));
+                column.Children.Add(Ui.Row(8, Ui.Text($"{scheme.Name}, as on {Format.Day(scheme.AsOf ?? "")}"), remove));
             }
         }
 

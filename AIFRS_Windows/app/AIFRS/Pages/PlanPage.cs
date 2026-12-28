@@ -52,7 +52,7 @@ internal sealed partial class PlanPage : UserControl
             var chosen = entry;
             column.Children.Add(Ui.Row(
                 8,
-                new TextBlock { Text = $"{entry.Date}: {Format.Inr(entry.Value)}", Width = 260, VerticalAlignment = VerticalAlignment.Center },
+                new TextBlock { Text = $"{Format.Day(entry.Date)}: {Format.Inr(entry.Value)}", Width = 260, VerticalAlignment = VerticalAlignment.Center },
                 Ui.Button("Correct", "Correct-" + entry.Id, () =>
                 {
                     correcting = chosen.Id;

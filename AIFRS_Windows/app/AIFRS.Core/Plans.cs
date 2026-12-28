@@ -51,12 +51,12 @@ public static class Plans
     public static string Summary(Plan plan) => plan.Standing is not { } standing
         ? "Enter what your investments are worth to see where this plan stands."
         : standing.Chance is { } chance
-            ? $"{Status(standing.Status)}. Chance of reaching the target from the value of {standing.AsOf}: "
+            ? $"{Status(standing.Status)}. Chance of reaching the target from the value of {Format.Day(standing.AsOf)}: "
                 + $"{Format.FractionPct(chance)}, with {Format.Years(Math.Round(standing.YearsLeft, 2))} left from that date."
             : standing.Status == "passed"
-                ? $"{Status(standing.Status)}. The last value entered is from {standing.AsOf}: "
+                ? $"{Status(standing.Status)}. The last value entered is from {Format.Day(standing.AsOf)}: "
                     + "enter one dated on or after the goal date to see whether the target was met."
-                : $"{Status(standing.Status)}, judged by the value of {standing.AsOf}.";
+                : $"{Status(standing.Status)}, judged by the value of {Format.Day(standing.AsOf)}.";
 
     public static IReadOnlyList<Block> Build(Plan plan)
     {
@@ -67,7 +67,7 @@ public static class Plans
         {
             new Facts(
             [
-                ("Target", Format.Inr(plan.TargetInr)), ("Goal date", plan.GoalDate), ("Plan started", plan.Start),
+                ("Target", Format.Inr(plan.TargetInr)), ("Goal date", Format.Day(plan.GoalDate)), ("Plan started", Format.Day(plan.Start)),
                 ("Monthly investment in the plan", sip), ("Chance when the plan started", GoalOutcome.Chance(plan.StartChance, plan.NeedsNoGrowth)),
             ]),
             new Note(plan.Rule),

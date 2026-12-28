@@ -53,7 +53,7 @@ internal sealed partial class HistoryPage : UserControl
     private Button Row(SessionSummary session)
     {
         var id = session.Id;
-        var when = session.CreatedAt.ToLocalTime().ToString("g");
+        var when = Format.Moment(session.CreatedAt.ToLocalTime().DateTime);
         var asked = History.Asked(session);
         var row = new Button
         {

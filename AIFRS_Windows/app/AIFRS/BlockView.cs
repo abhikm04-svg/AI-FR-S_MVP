@@ -22,15 +22,15 @@ internal static class BlockView
         Title t => Ui.Heading(t.Text, 28),
         Section s => Section(s),
         Subheading s => Ui.Heading(s.Text, 15),
-        Note n => Ui.Text(n.Text),
+        Note n => Ui.Text(n.Text).Prose(),
         Warning w => new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Warning, Message = w.Text },
-        Bullets b => Ui.Column(4, [.. b.Items.Select(i => Ui.Text(AIFRS.Core.Markdown.Numbered(i) ? i : "• " + i))]),
+        Bullets b => Ui.Column(4, [.. b.Items.Select(i => Ui.Text(AIFRS.Core.Markdown.Numbered(i) ? i : "• " + i).Prose())]),
         Fold f => new Expander
         {
             Header = f.Title,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Content = Ui.Column(4, [.. f.Items.Select(i => Ui.Text("• " + i))]),
+            Content = Ui.Column(4, [.. f.Items.Select(i => Ui.Text("• " + i).Prose())]),
         }.Id("Fold"),
         Table t => Table(t),
         PriceSection p => Ui.Column(10, [.. p.Blocks.Select(Draw)]),
@@ -50,7 +50,7 @@ internal static class BlockView
         panel.Margin = new Thickness(0, 16, 0, 0);
         if (section.Subtitle is not null)
         {
-            panel.Children.Add(Ui.Muted(section.Subtitle));
+            panel.Children.Add(Ui.Muted(section.Subtitle).Prose());
         }
 
         return panel;
@@ -67,7 +67,7 @@ internal static class BlockView
                 continue;
             }
 
-            var text = new TextBlock { TextWrapping = TextWrapping.Wrap };
+            var text = new TextBlock { TextWrapping = TextWrapping.Wrap }.Prose();
             if (line.Kind == LineKind.Bullet)
             {
                 text.Inlines.Add(new Run { Text = "• " });
@@ -314,15 +314,16 @@ internal static class BlockView
     /// the right with the money under it. Names wrap, so nothing is cut off in a small window.</summary>
     private static UIElement Suggested(SuggestedTable table)
     {
-        var all = Ui.Column(8);
-        all.Id("SuggestedPortfolio");
+        var money = table.Amount is not null || table.Monthly is not null
+            || table.Classes.Any(c => c.Amount is not null || c.Monthly is not null);
+        var cards = new List<FrameworkElement>();
         foreach (var group in table.Classes)
         {
             var colour = Theme.OfClass(group.Name);
             var head = Line(
                 Ui.Row(8, new Rectangle { Width = 12, Height = 12, RadiusX = 3, RadiusY = 3, Fill = colour, VerticalAlignment = VerticalAlignment.Center }, Ui.Heading(group.Name, 16)),
                 Ui.Heading(Format.Pct(group.Percent), 16),
-                Money(group.Amount, group.Monthly));
+                money ? Money(group.Amount, group.Monthly) : null);
             var rows = Ui.Column(0, head);
             foreach (var holding in group.Holdings)
             {
@@ -331,14 +332,26 @@ internal static class BlockView
                 var track = new Grid { Width = 96, Height = 4, HorizontalAlignment = HorizontalAlignment.Right };
                 track.Children.Add(new Rectangle { Fill = Theme.Line, RadiusX = 2, RadiusY = 2 });
                 track.Children.Add(new Rectangle { Fill = colour, RadiusX = 2, RadiusY = 2, Width = 96 * Math.Clamp(holding.Percent, 0, 100) / 100, HorizontalAlignment = HorizontalAlignment.Left });
-                var row = Line(Ui.Column(2, Ui.Text(holding.Name), Ui.Muted(holding.Detail)), Ui.Column(2, share, track), Money(holding.Amount, holding.Monthly));
+                var row = Line(Ui.Column(2, Ui.Text(holding.Name), Ui.Muted(holding.Detail)), Ui.Column(2, share, track), money ? Money(holding.Amount, holding.Monthly) : null);
                 rows.Children.Add(new Border { Child = row, BorderBrush = Theme.Line, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 8, 0, 8) });
             }
 
             var card = Ui.Card(rows);
             card.BorderThickness = new Thickness(4, 1, 1, 1);
             card.BorderBrush = colour;
-            all.Children.Add(card);
+            cards.Add(card);
+        }
+
+        // The largest class beside the others where the window is wide, one under another where not.
+        var all = Ui.Column(8);
+        all.Id("SuggestedPortfolio");
+        if (cards.Count > 1)
+        {
+            all.Children.Add(Ui.TwoUp(cards[0], Ui.Column(8, [.. cards.Skip(1)]), needs: 1200));
+        }
+        else
+        {
+            cards.ForEach(all.Children.Add);
         }
 
         if (table.Amount is not null || table.Monthly is not null)
@@ -365,20 +378,25 @@ internal static class BlockView
     }
 
     /// <summary>A name that takes what room there is, then a share and money in columns that line up.</summary>
-    private static Grid Line(FrameworkElement name, FrameworkElement share, FrameworkElement money)
+    private static Grid Line(FrameworkElement name, FrameworkElement share, FrameworkElement? money)
     {
         var grid = new Grid { ColumnSpacing = 16 };
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(112) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(128) });
         share.HorizontalAlignment = HorizontalAlignment.Right;
-        money.HorizontalAlignment = HorizontalAlignment.Right;
-        share.VerticalAlignment = money.VerticalAlignment = VerticalAlignment.Center;
+        share.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(share, 1);
-        Grid.SetColumn(money, 2);
         grid.Children.Add(name);
         grid.Children.Add(share);
-        grid.Children.Add(money);
+        // With no amounts there is no column for them, and the share stands at the right edge.
+        if (money is not null)
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(128) });
+            money.HorizontalAlignment = HorizontalAlignment.Right;
+            money.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(money, 2);
+            grid.Children.Add(money);
+        }
         return grid;
     }
 

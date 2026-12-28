@@ -211,7 +211,7 @@ internal sealed partial class SettingsPage : UserControl
         {
             var info = await _shell.Api.Ingestion();
             status.Text = info.Run is { } run
-                ? $"{info.Schemes} funds. Last download: {run.Status}, {run.Succeeded} of {run.Total} fetched, started {run.StartedAt.ToLocalTime():g}."
+                ? $"{info.Schemes} funds. Last download: {run.Status}, {run.Succeeded} of {run.Total} fetched, started {Format.Moment(run.StartedAt.ToLocalTime().DateTime)}."
                 : $"{info.Schemes} funds. Nothing has been downloaded yet.";
         }
 

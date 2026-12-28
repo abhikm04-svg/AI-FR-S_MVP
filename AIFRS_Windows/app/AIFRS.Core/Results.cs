@@ -186,7 +186,8 @@ public static class Results
     private static string Detail(Position p) => string.Join(" · ", new[]
     {
         p.InstrumentType,
-        p.Ticker,
+        // A fund's code number means nothing to a person; the tables below keep it.
+        p.Ticker.All(char.IsAsciiDigit) ? "" : p.Ticker,
         p.GoalScore is null ? "" : $"goal fit {Format.Num(p.GoalScore, 0)}",
     }.Where(part => part.Length > 0));
 
@@ -1025,6 +1026,7 @@ public static class Results
                         : written == "0%" ? "no simulation reached it, " + basis + (outcome.TargetDescription.StartsWith("Earn ", StringComparison.Ordinal)
                             // A rate of return: paying in more does not raise it, nor need waiting longer.
                             ? ". The target return is above what the simulations reached"
+                                + (outcome.TypicalYearlyPct() is { } typically ? $": typically {Format.Pct(typically)} a year before tax and costs" : "")
                             : ". Try a longer horizon or more each month under What if, below")
                         : "in the simulations, " + basis));
             }
