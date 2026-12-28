@@ -10,11 +10,12 @@ use tokio::sync::Mutex;
 use tokio::time::Instant;
 
 /// NSE defines the NIFTY 500 as these four together.
-const NIFTY500_PARTS: [(&str, &str); 4] = [
-    ("new", "ind_nifty50list.csv"),
-    ("old", "ind_niftynext50list.csv"),
-    ("old", "ind_niftymidcap150list.csv"),
-    ("old", "ind_niftysmallcap250list.csv"),
+/// Each with the size of company it lists.
+const NIFTY500_PARTS: [(&str, &str, &str); 4] = [
+    ("new", "ind_nifty50list.csv", "Large Cap"),
+    ("old", "ind_niftynext50list.csv", "Large Cap"),
+    ("old", "ind_niftymidcap150list.csv", "Mid Cap"),
+    ("old", "ind_niftysmallcap250list.csv", "Small Cap"),
 ];
 const BHAVCOPY_DAYS: i64 = 5;
 
@@ -130,9 +131,9 @@ impl Nse {
 
     /// The NIFTY 500 symbols. All four parts or nothing: a partial list would
     /// quietly screen a different market.
-    pub async fn nifty500(&self) -> Result<Vec<String>, SourceError> {
+    pub async fn nifty500(&self) -> Result<Vec<(String, &'static str)>, SourceError> {
         let mut symbols = Vec::new();
-        for (archive, file) in NIFTY500_PARTS {
+        for (archive, file, size) in NIFTY500_PARTS {
             let base = if archive == "new" {
                 &self.endpoints.nse_new_archives
             } else {
@@ -143,7 +144,8 @@ impl Nse {
             let before = symbols.len();
             symbols.extend(
                 rows.iter()
-                    .filter_map(|row| row.get("Symbol").filter(|s| !s.is_empty()).cloned()),
+                    .filter_map(|row| row.get("Symbol").filter(|s| !s.is_empty()).cloned())
+                    .map(|symbol| (symbol, size)),
             );
             if symbols.len() == before {
                 return Err(SourceError(

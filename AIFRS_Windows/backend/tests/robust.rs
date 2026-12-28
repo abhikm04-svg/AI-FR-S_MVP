@@ -142,7 +142,7 @@ fn whole_run(histories: Vec<Series>, prefs: &UserPrefs) {
     let found = researcher::universe_metrics(&universe, &prices, &Default::default());
     let screened = analyst::screen(&found, prefs, &[]);
     let assessment = screened.assessment;
-    let shortlist = analyst::shortlist(&screened.eligible);
+    let shortlist = analyst::shortlist(&screened.eligible, true);
     let result = backtester::analyse(&backtester::Inputs {
         rates: None,
         shortlist: &shortlist,

@@ -216,9 +216,13 @@ fn out_of_sample(
                 selection::risk_level(prefs),
             );
             (!screen.eligible.is_empty())
-                .then(|| (pick_shortlist(&screen.eligible), screen.assessment.target_mix))
+                .then(|| (
+                    pick_shortlist(&screen.eligible, selection::risk_level(prefs).is_some()),
+                    screen.assessment.target_mix,
+                ))
         },
         benchmarks,
+        selection::split_for(prefs, resolved.horizon_years),
     )
     .ok_or_else(|| {
         format!(
@@ -359,10 +363,19 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
     }
     let shortlist = pf::attach_benchmark_stats(inputs.shortlist, prices, &benchmarks);
 
-    let build = pf::build_portfolio(&shortlist, prices, &assessment.target_mix, prefs.capital)
-        .ok_or_else(|| {
-            BacktestError("None of the shortlisted assets have enough price history to build a portfolio from.".into())
-        })?;
+    let build = pf::build_portfolio(
+        &shortlist,
+        prices,
+        &assessment.target_mix,
+        prefs.capital,
+        selection::split_for(prefs, assessment.horizon_years),
+    )
+    .ok_or_else(|| {
+        BacktestError(
+            "None of the shortlisted assets have enough price history to build a portfolio from."
+                .into(),
+        )
+    })?;
     let backtest = pf::backtest_portfolio(&build, prices, &assessment.target_mix, &benchmarks)
         .ok_or_else(|| {
             BacktestError("The illustrative portfolio's holdings do not share enough overlapping price history to backtest.".into())

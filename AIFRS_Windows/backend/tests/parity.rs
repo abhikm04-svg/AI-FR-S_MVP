@@ -154,7 +154,7 @@ fn the_pipeline_matches_python() {
             json!(scoring::no_match_message(&screen.assessment))
         );
 
-        let shortlist = analyst::shortlist(&screen.eligible);
+        let shortlist = analyst::shortlist(&screen.eligible, false);
         let outcome = backtester::analyse(&backtester::Inputs {
             rates: None,
             shortlist: &shortlist,

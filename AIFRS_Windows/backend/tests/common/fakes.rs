@@ -121,7 +121,8 @@ pub const SCHEMES: [(&str, &str, &str, &str); 6] = [
         "200004",
         "Tata Flexi Cap Fund",
         "Direct Plan",
-        "Equity Scheme - Flexi Cap Fund",
+        // Not a second flexi-cap: two of one category are never both held.
+        "Equity Scheme - Large Cap Fund",
     ),
 ];
 

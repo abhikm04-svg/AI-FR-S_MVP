@@ -1,8 +1,9 @@
 //! The goal-aware screen and the shortlist.
 
-use crate::analysis::goals::{GOLD, resolve_goal};
+use crate::analysis::goals::{DEBT, EQUITY, GOLD, resolve_goal};
 use crate::analysis::scoring::{ScreenResult, g, screen_for_goal};
 use crate::analysis::selection;
+use crate::backtest::construct;
 use crate::model::{AssetMetrics, GoalAssessment, Risk, UserPrefs};
 use crate::num;
 use std::collections::HashMap;
@@ -35,13 +36,21 @@ pub fn volatility_cap(risk: &Risk) -> f64 {
 
 /// The top picks per instrument type and asset class, best goal score first, so a
 /// small group (two gold ETFs) is not crowded out by a large pool of funds.
-pub fn shortlist(eligible: &[AssetMetrics]) -> Vec<AssetMetrics> {
-    let mut counts: HashMap<(&str, &str), usize> = HashMap::new();
+///
+/// With `by_size`, the top picks are also counted by company size for equity and by
+/// category for debt, so that each still has something to offer.
+pub fn shortlist(eligible: &[AssetMetrics], by_size: bool) -> Vec<AssetMetrics> {
+    let mut counts: HashMap<(&str, &str, String), usize> = HashMap::new();
     eligible
         .iter()
         .filter(|m| {
+            let kind = match m.asset_class.as_str() {
+                EQUITY if by_size => construct::main_size(construct::size_of(m)).to_string(),
+                DEBT if by_size => m.category.clone().unwrap_or_default(),
+                _ => String::new(),
+            };
             let count = counts
-                .entry((m.instrument_type.as_str(), m.asset_class.as_str()))
+                .entry((m.instrument_type.as_str(), m.asset_class.as_str(), kind))
                 .or_default();
             *count += 1;
             *count <= TOP_N_PER_CATEGORY

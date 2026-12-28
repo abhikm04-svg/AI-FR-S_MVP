@@ -24,6 +24,11 @@ pub fn risk_level(prefs: &UserPrefs) -> Option<&str> {
     (!prefs.web_rules).then_some(name.as_str())
 }
 
+/// The company-size split these rules aim for; none under the web app's rules.
+pub fn split_for(prefs: &UserPrefs, horizon_years: f64) -> Option<Size> {
+    risk_level(prefs).map(|risk| size_split(horizon_years, risk))
+}
+
 /// The most equity, in percent, for this risk level and horizon.
 pub fn equity_limit_pct(horizon_years: f64, risk: &str) -> f64 {
     if horizon_years <= NO_EQUITY_YEARS {

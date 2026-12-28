@@ -5,6 +5,7 @@
 //! Chaining the years gives a record no hindsight went into, apart from the universe
 //! being today's survivors. No parameters are tuned, so nothing can overfit it.
 
+use crate::analysis::selection::Size;
 use crate::backtest::benchmark::{self as bm, Benchmarks};
 use crate::backtest::metrics::{clean_prices, compute_risk_stats};
 use crate::backtest::portfolio::{self as pf, Prices};
@@ -30,6 +31,7 @@ fn one_period(
     metrics_at: &MetricsAt,
     choose: &Chooser,
     benchmarks: &Benchmarks,
+    split: Option<Size>,
 ) -> Option<Period> {
     let mut known = Prices::new();
     let mut metrics = Vec::new();
@@ -44,7 +46,7 @@ fn one_period(
         }
     }
     let (shortlist, mix) = choose(&metrics)?;
-    let build = pf::build_portfolio(&shortlist, &known, &mix, None)?;
+    let build = pf::build_portfolio(&shortlist, &known, &mix, None, split)?;
 
     let exit = add_months(formation, 12);
     let held: Vec<Series> = build
@@ -91,6 +93,7 @@ pub fn walk_forward_portfolio(
     metrics_at: &MetricsAt,
     choose: &Chooser,
     benchmarks: &Benchmarks,
+    split: Option<Size>,
 ) -> Option<OutOfSampleResult> {
     let assets: Vec<(&str, Series)> = tickers
         .iter()
@@ -102,7 +105,7 @@ pub fn walk_forward_portfolio(
     let mut periods: Vec<Period> = Vec::new();
     for step in (1..=MAX_STEPS).rev() {
         let formation = add_months(end, -12 * step);
-        match one_period(&assets, formation, metrics_at, choose, benchmarks) {
+        match one_period(&assets, formation, metrics_at, choose, benchmarks, split) {
             Some(period) => periods.push(period),
             // A gap would break the chain: keep only the run that reaches today.
             None => periods.clear(),

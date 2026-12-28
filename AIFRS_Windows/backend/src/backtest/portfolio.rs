@@ -5,7 +5,9 @@
 //! skipped), weighted by inverse volatility and capped so no holding dominates. The
 //! backtest holds those weights with a yearly rebalance against the policy benchmark.
 
+use crate::analysis::selection::Size;
 use crate::backtest::benchmark::{self as bm, Benchmarks};
+use crate::backtest::construct;
 use crate::backtest::metrics::{
     RiskStats, calendar_year_returns, compute_risk_stats, monthly_curve,
 };
@@ -54,7 +56,7 @@ pub struct PortfolioBacktest {
     pub curve_series: Series,
 }
 
-fn return_correlation(a: &Series, b: &Series) -> Option<f64> {
+pub(crate) fn return_correlation(a: &Series, b: &Series) -> Option<f64> {
     let frame = bm::align_prices(&[a, b]);
     if frame.len() < MIN_CORRELATION_OBSERVATIONS {
         return None;
@@ -213,7 +215,11 @@ pub fn build_portfolio(
     prices: &Prices,
     target_mix: &Mix,
     capital: Option<f64>,
+    split: Option<Size>,
 ) -> Option<PortfolioBuild> {
+    if let Some(split) = split {
+        return build_split(eligible, prices, target_mix, capital, split);
+    }
     let mut notes = Vec::new();
     let mut picks: Vec<(f64, Vec<&AssetMetrics>)> = Vec::new();
     for class in CLASS_ORDER {
@@ -274,13 +280,47 @@ pub fn build_portfolio(
     }
     cap_weights(&mut slots);
 
+    Some(finish(
+        &members,
+        &slots.iter().map(|s| s.weight).collect::<Vec<_>>(),
+        target_mix,
+        capital,
+        notes,
+    ))
+}
+
+/// This app's rules: see [`construct`].
+fn build_split(
+    eligible: &[AssetMetrics],
+    prices: &Prices,
+    target_mix: &Mix,
+    capital: Option<f64>,
+    split: Size,
+) -> Option<PortfolioBuild> {
+    let (held, notes) = construct::fill(eligible, prices, target_mix, split);
+    let total: f64 = held.iter().map(|p| p.weight).sum();
+    if total <= 0.0 {
+        return None;
+    }
+    let members: Vec<&AssetMetrics> = held.iter().map(|p| p.asset).collect();
+    let values: Vec<f64> = held.iter().map(|p| p.weight / total).collect();
+    Some(finish(&members, &values, target_mix, capital, notes))
+}
+
+/// The positions, and what to say where the mix did not come out as asked.
+fn finish(
+    members: &[&AssetMetrics],
+    values: &[f64],
+    target_mix: &Mix,
+    capital: Option<f64>,
+    mut notes: Vec<String>,
+) -> PortfolioBuild {
     let weights: Vec<(String, f64)> = members
         .iter()
-        .zip(&slots)
-        .map(|(m, s)| (m.ticker.clone(), s.weight))
+        .zip(values)
+        .map(|(m, w)| (m.ticker.clone(), *w))
         .collect();
-    let values: Vec<f64> = slots.iter().map(|s| s.weight).collect();
-    let positions: Vec<PortfolioPosition> = num::order_descending(&values)
+    let positions: Vec<PortfolioPosition> = num::order_descending(values)
         .into_iter()
         .map(|i| {
             let (m, weight) = (members[i], values[i]);
@@ -315,11 +355,11 @@ pub fn build_portfolio(
             ));
         }
     }
-    Some(PortfolioBuild {
+    PortfolioBuild {
         positions,
         weights,
         notes,
-    })
+    }
 }
 
 pub fn portfolio_stats(s: &RiskStats) -> PortfolioStats {
