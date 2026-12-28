@@ -55,6 +55,9 @@ pub const MID: Size = [0.0, 1.0, 0.0];
 pub const SMALL: Size = [0.0, 0.0, 1.0];
 /// A fund free to hold any size: assumed, as its holdings are not read for this.
 pub const ANY_SIZE: Size = [0.7, 0.2, 0.1];
+/// SEBI has a multi-cap fund keep at least a quarter each in large, mid and small
+/// companies, so no more than half can be large.
+pub const MULTI_CAP: Size = [0.5, 0.25, 0.25];
 const LARGE_AND_MID: Size = [0.5, 0.5, 0.0];
 const MID_AND_SMALL: Size = [0.0, 0.5, 0.5];
 
@@ -109,7 +112,8 @@ pattern!(LARGE_MID_NAME, r"(?i)large\s*(&|and)?\s*mid");
 pattern!(MID_SMALL_NAME, r"(?i)mid\s*small");
 pattern!(SMALL_NAME, r"(?i)small|sml|micro");
 pattern!(MID_NAME, r"(?i)mid\s*cap");
-pattern!(WHOLE_MARKET_NAME, r"(?i)\b500\b|total market|multi\s*cap");
+pattern!(WHOLE_MARKET_NAME, r"(?i)\b500\b|total market");
+pattern!(MULTI_CAP_NAME, r"(?i)multi\s*cap");
 pattern!(
     LARGE_INDEX_NAME,
     r"(?i)nifty\s*(50\b|next\s*50|100\b)|sensex"
@@ -156,6 +160,9 @@ pub fn size_of(ticker: &str, name: &str, is_share: bool, category: Option<&str>)
     if cat.contains("large & mid") {
         return LARGE_AND_MID;
     }
+    if cat.contains("multi cap") {
+        return MULTI_CAP;
+    }
     if cat.contains("large cap") {
         return LARGE;
     }
@@ -178,6 +185,8 @@ pub fn size_of(ticker: &str, name: &str, is_share: bool, category: Option<&str>)
     };
     if other.is_match(text) {
         SMALL
+    } else if MULTI_CAP_NAME.is_match(text) {
+        MULTI_CAP
     } else if LARGE_MID_NAME.is_match(text) {
         LARGE_AND_MID
     } else if MID_SMALL_NAME.is_match(text) {
@@ -304,6 +313,12 @@ mod tests {
             ("Equity Scheme - Small Cap Fund", "ABC Fund", SMALL),
             ("Equity Scheme - Large & Mid Cap Fund", "ABC", LARGE_AND_MID),
             ("Equity Scheme - Flexi Cap Fund", "ABC", ANY_SIZE),
+            ("Equity Scheme - Multi Cap Fund", "ABC", MULTI_CAP),
+            (
+                "Other Scheme - Index Funds",
+                "ABC Nifty500 Multicap 50:25:25 Index Fund",
+                MULTI_CAP,
+            ),
             ("Equity Schemes - ELSS- Tax Saver Fund", "ABC", ANY_SIZE),
             (
                 "Other Scheme - Index Funds",

@@ -548,10 +548,15 @@ So retirement in 25 years at Moderate (60/25/15) differs from wealth over 10 yea
 (70/20/10), because of the horizon.
 
 How a holding counts: a share by its NSE index (Nifty 100 large, Midcap 150 mid, Smallcap 250 small);
-a size fund or size index fund by its size; "large and mid cap" half and half; flexi-cap, multi-cap,
+a size fund or size index fund by its size; "large and mid cap" half and half; flexi-cap,
 focused, value, contra, dividend yield, tax saver and whole-market index funds as 70/20/10 (an
 assumption: their holdings are not read for this); a sector or theme fund stays a satellite and counts
-as 70/20/10 too. An index fund or ETF is taken as large only if it is known to follow the Nifty 50,
+as 70/20/10 too. A multi-cap fund or index is 50/25/25: it has to keep at least 25% each in large, mid and
+small companies (AMFI's investor booklet, as reported by a web search; neither AMFI's nor SEBI's text could
+be opened from the build session). It was counted 70/20/10 until a comparison run had been seen; the
+correction is of a fact. For flexi-cap and the like, 70/20/10 is also the split aimed at for Moderate over
+5 to 10 years, so any four such funds look like an exact fit there whatever they own. Their real split may
+be quite different. An index fund or ETF is taken as large only if it is known to follow the Nifty 50,
 Next 50, Nifty 100 or Sensex; one that says mid, small or micro is that size; any other (factor,
 sector or foreign index) is held as if small, under the category limit. A size with no eligible holding gives its share to the next larger size, and a note says so.
 

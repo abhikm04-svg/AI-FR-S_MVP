@@ -476,6 +476,12 @@ pub fn screen_for_goal(
             constraints.push(format!(
                 "Equity aimed at {large}% large, {mid}% mid and {small}% small companies, and at most 20% of the portfolio in any one kind of equity fund (large-company index funds aside)"
             ));
+            constraints.push(
+                "A multi-cap fund counts as 50% large, 25% mid and 25% small. Flexi-cap, focused, tax saver and similar funds count as 70/20/10: an assumption, as their holdings are not read, and their real split may be quite different. It is also the split aimed at for Moderate over 5 to 10 years, so any such funds look like an exact fit there".into(),
+            );
+            constraints.push(
+                "How holdings are picked was changed after test results on past prices had been seen, so those results are not a fresh test of it".into(),
+            );
         }
         constraints.push(format!(
             "Gold is judged by its swing over its whole history, at most {}%",

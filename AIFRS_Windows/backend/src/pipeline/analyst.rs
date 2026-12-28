@@ -222,6 +222,9 @@ mod gold_tests {
         let said = screened.assessment.constraints.join(" ");
         for part in [
             "20% mid",
+            "A multi-cap fund counts as 50% large",
+            "count as 70/20/10: an assumption",
+            "not a fresh test",
             "at most 20% of the portfolio",
             "Gold is judged",
             "own judgement",
