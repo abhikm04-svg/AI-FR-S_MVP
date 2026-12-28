@@ -31,6 +31,11 @@ struct PlanData {
     step_up_pct: f64,
     target_inr: f64,
     start_chance: f64,
+    /// The report's chance after tax and costs, when it had one. Check-ins
+    /// cannot be worked out on that basis: a plan records what was put in, not
+    /// when, and tax turns on the dates.
+    #[serde(default)]
+    start_chance_after_tax: Option<f64>,
     seed: String,
     returns: Vec<f64>,
     ceiling_pct: f64,
@@ -151,6 +156,7 @@ pub struct Plan {
     pub goal_date: Date,
     pub target_inr: f64,
     pub start_chance: f64,
+    pub start_chance_after_tax: Option<f64>,
     pub needs_no_growth: bool,
     pub monthly_sip: f64,
     pub step_up_pct: f64,
@@ -200,6 +206,9 @@ pub fn plan_of(analysis: &Analysis<'_>, made: Date) -> std::result::Result<Strin
         step_up_pct: analysis.prefs.step_up_pct.unwrap_or(0.0).max(0.0),
         target_inr: target,
         start_chance: chance,
+        start_chance_after_tax: outcome
+            .and_then(|o| o.after_tax.as_ref())
+            .and_then(|a| a.probability_of_target),
         seed,
         returns,
         ceiling_pct,
@@ -356,6 +365,7 @@ impl Db {
             goal_date: data.goal_date(),
             target_inr: data.target_inr,
             start_chance: data.start_chance,
+            start_chance_after_tax: data.start_chance_after_tax,
             needs_no_growth: data.needs_no_growth(),
             monthly_sip: data.monthly_sip,
             step_up_pct: data.step_up_pct,
@@ -453,6 +463,7 @@ mod tests {
             step_up_pct: 10.0,
             target_inr: 140_000.0,
             start_chance: 0.0,
+            start_chance_after_tax: None,
             seed: "plan".into(),
             returns: (0..48)
                 .map(|i| if i % 3 == 0 { -0.03 } else { 0.025 })

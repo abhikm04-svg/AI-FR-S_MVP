@@ -27,6 +27,7 @@ public sealed partial class MainWindow : Window, IShell
     private BackendSupervisor? _engine;
     private bool _reminded;
     private ApiClient? _api;
+    private NavigationView? _menu;
 
     public MainWindow()
     {
@@ -119,6 +120,11 @@ public sealed partial class MainWindow : Window, IShell
     {
         _message.IsOpen = false;
         _page.Content = page;
+        // A plan can be opened from a report; the menu then says where the person is.
+        if (page is PlanPage && _menu is { } menu)
+        {
+            menu.SelectedItem = menu.MenuItems.OfType<NavigationViewItem>().First(i => (string)i.Tag == "plans");
+        }
     }
 
     public void Say(string message, InfoBarSeverity severity)
@@ -187,6 +193,7 @@ public sealed partial class MainWindow : Window, IShell
             }
         };
         navigation.SelectedItem = navigation.MenuItems[0];
+        _menu = navigation;
 
         _body.Children.Clear();
         _body.Children.Add(navigation);

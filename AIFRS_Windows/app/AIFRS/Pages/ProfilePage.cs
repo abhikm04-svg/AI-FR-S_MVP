@@ -129,8 +129,8 @@ internal sealed partial class ProfilePage : UserControl
                     hint,
                     Ui.Row(
                         12,
-                        Ui.Column(4, Input("Capital to deploy (₹, optional)", "Capital", _form.Capital, v => _form.Capital = v), Under("Capital")),
-                        Ui.Column(4, Input("Target amount (₹, optional)", "TargetAmount", _form.TargetAmount, v => _form.TargetAmount = v), Under("TargetAmount"))),
+                        Ui.Column(4, Input("Capital to deploy (₹, optional)", "Capital", _form.Capital, v => _form.Capital = v), Echo("Capital"), Under("Capital")),
+                        Ui.Column(4, Input("Target amount (₹, optional)", "TargetAmount", _form.TargetAmount, v => _form.TargetAmount = v), Echo("TargetAmount"), Under("TargetAmount"))),
                     Ui.Muted("Target amount: the sum you need by the end of the horizon. Used to estimate your chance of getting there, and the monthly amount that reached it in the simulations."),
                     todays,
                     Under("TodaysMoney"),
@@ -138,7 +138,7 @@ internal sealed partial class ProfilePage : UserControl
                     _targetNote,
                     Ui.Row(
                         12,
-                        Ui.Column(4, Input("Monthly investment (₹, optional)", "MonthlySip", _form.MonthlySip, v => _form.MonthlySip = v), Under("MonthlySip")),
+                        Ui.Column(4, Input("Monthly investment (₹, optional)", "MonthlySip", _form.MonthlySip, v => _form.MonthlySip = v), Echo("MonthlySip"), Under("MonthlySip")),
                         Ui.Column(4, Input("Yearly step-up (%, optional)", "StepUp", _form.StepUp, v => _form.StepUp = v), Under("StepUp"))),
                     Ui.Muted("A monthly investment (SIP) is made at the start of each month; the step-up raises it once a year.")),
                 Ui.Column(
@@ -389,6 +389,22 @@ internal sealed partial class ProfilePage : UserControl
         box.SelectionChanged += (_, _) => Change(() => set((string)box.SelectedItem));
         _fields[id] = (box, Problem(id));
         return box;
+    }
+
+    /// <summary>The amount in a box, written out under it as it is typed.</summary>
+    private TextBlock Echo(string field)
+    {
+        var box = (TextBox)_fields[field].Box;
+        var line = Ui.Muted("").Id("Echo-" + field);
+        void Write()
+        {
+            line.Text = ProfileForm.Echo(box.Text);
+            line.Visibility = line.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        box.TextChanged += (_, _) => Write();
+        Write();
+        return line;
     }
 
     private TextBox Input(string header, string id, string value, Action<string> set)

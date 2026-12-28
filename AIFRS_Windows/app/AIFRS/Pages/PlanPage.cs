@@ -28,8 +28,8 @@ internal sealed partial class PlanPage : UserControl
 
         static TextBox Box(string header, string id, string text) =>
             new TextBox { Header = header, Text = text, Width = 200, HorizontalAlignment = HorizontalAlignment.Left }.Id(id);
-        var today = DateOnly.FromDateTime(DateTime.Now).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        var date = Box("Date (year-month-day)", "EntryDate", today);
+        var today = Format.Day(DateTime.Now);
+        var date = Box("Date (like 31 Mar 2027)", "EntryDate", today);
         var value = Box("Worth on that date (₹)", "EntryValue", "");
         var invested = Box("Put in up to then (₹)", "EntryInvested", "");
         long? correcting = null;
@@ -56,7 +56,7 @@ internal sealed partial class PlanPage : UserControl
                 Ui.Button("Correct", "Correct-" + entry.Id, () =>
                 {
                     correcting = chosen.Id;
-                    date.Text = chosen.Date;
+                    date.Text = Format.Day(chosen.Date);
                     value.Text = chosen.Value.ToString(CultureInfo.InvariantCulture);
                     invested.Text = chosen.Invested.ToString(CultureInfo.InvariantCulture);
                     save.Content = "Save correction";

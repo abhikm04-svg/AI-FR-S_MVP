@@ -1209,6 +1209,8 @@ async fn a_saved_plan_is_checked_against_later_values() {
     assert_eq!(plan["name"], "A home");
     assert_eq!(plan["start"], json!(today));
     assert_eq!(plan["start_chance"], json!(chance));
+    // The report's figure after tax and costs is carried too, so the two agree.
+    assert!(plan.get("start_chance_after_tax").is_some());
     assert_eq!(plan["target_inr"], outcome["target_inr"]);
     assert_eq!(plan["standing"], Value::Null);
     assert!(plan["rule"].as_str().unwrap().contains("5 percentage"));

@@ -62,7 +62,7 @@ public sealed class PlansTests(Engine engine) : IClassFixture<Engine>
     {
         Plan With(string status, double? chance) => new() { Standing = new(status, chance, 1.5, "2027-01-31") };
         Assert.Equal(
-            "Behind. Chance of reaching the target from the value of 31 Jan 2027: 40%, with 1.5 years left from that date.",
+            "Behind. Chance of reaching the target from the value of 31 Jan 2027: 40% before tax and costs, with 1.5 years left from that date.",
             Plans.Summary(With("behind", 0.4)));
         Assert.StartsWith("Ahead. ", Plans.Summary(With("ahead", 0.9)), StringComparison.Ordinal);
         Assert.StartsWith("On track. ", Plans.Summary(With("on_track", 0.5)), StringComparison.Ordinal);
@@ -88,7 +88,8 @@ public sealed class PlansTests(Engine engine) : IClassFixture<Engine>
     public void A_typed_entry_is_read_or_explained()
     {
         Assert.Equal(new EntryValues("2027-03-31", 100000, 90000), Plans.Entry(" 2027-03-31 ", "1,00,000", "90000").Entry);
-        Assert.Contains("year-month-day", Plans.Entry("31/03/2027", "1", "1").Error, StringComparison.Ordinal);
+        Assert.Contains("like 31 Mar 2027", Plans.Entry("31/03/2027", "1", "1").Error, StringComparison.Ordinal);
+        Assert.Equal("2027-03-31", Plans.Entry("31 Mar 2027", "1", "1").Entry!.Date);
         Assert.Contains("in rupees", Plans.Entry("2027-03-31", "", "1").Error, StringComparison.Ordinal);
         Assert.Contains("in rupees", Plans.Entry("2027-03-31", "1", "lots").Error, StringComparison.Ordinal);
     }

@@ -135,6 +135,7 @@ public partial class JourneyTests
         TypeInto(app, "Horizon", "25");
         TypeInto(app, "Capital", "1000000");
         TypeInto(app, "TargetAmount", "50000000");
+        app.WaitForText("Echo-TargetAmount", "₹5,00,00,000");
         TypeInto(app, "MonthlySip", "30000");
         Step(app, "goal-filled");
         Choose(app, "Risk", "Aggressive");
@@ -188,11 +189,20 @@ public partial class JourneyTests
         Assert.True(
             Retry.WhileTrue(() => app.Find("WhatIfSummary").Name == answer, TimeSpan.FromSeconds(20)).Success,
             "a longer horizon changes the answer");
+        // The picture is of the sliders, so the page is wheeled until they are on it.
+        for (var turn = 0; turn < 40 && app.Find("WhatIfYears").IsOffscreen; turn++)
+        {
+            Mouse.Scroll(-3);
+            Thread.Sleep(150);
+        }
+
+        Assert.False(app.Find("WhatIfYears").IsOffscreen, "the sliders are on screen");
         Step(app, "what-if");
 
         TypeInto(app, "PlanName", "My retirement");
         Click(app, "SavePlan");
         app.WaitForText("PlanSummary", "Enter what your investments are worth");
+        Assert.True(app.Find("Nav-plans").Patterns.SelectionItem.Pattern.IsSelected.Value, "the menu marks Plans");
         Step(app, "plan-saved");
 
         Click(app, "Nav-history");
