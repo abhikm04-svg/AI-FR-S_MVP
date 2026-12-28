@@ -204,6 +204,8 @@ public partial class JourneyTests
         app.WaitForText("PlanSummary", "Enter what your investments are worth");
         Assert.True(app.Find("Nav-plans").Patterns.SelectionItem.Pattern.IsSelected.Value, "the menu marks Plans");
         Step(app, "plan-saved");
+        TypeInto(app, "EntryValue", "1200000");
+        app.WaitForText("Echo-EntryValue", "₹12,00,000");
 
         Click(app, "Nav-history");
         app.Analysis();

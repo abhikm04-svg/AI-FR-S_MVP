@@ -18,7 +18,7 @@ const REMIND_AFTER_MONTHS: i32 = 6;
 const REMINDERS_OFF: &str = "plan_reminders_off";
 const MOST_RUPEES: f64 = 1e11;
 
-pub const RULE: &str = "A value you enter is taken to include that month's investment. On track: the chance of reaching the target, worked out from your latest value, is within 5 percentage points of the chance the plan started with. Ahead: more than 5 points above it. Behind: more than 5 points below it. All figures are before tax and costs.";
+pub const RULE: &str = "A value you enter is taken to include that month's investment. On track: the chance of reaching the target, worked out from your latest value, is within 5 percentage points of the chance the plan started with. Ahead: more than 5 points above it. Behind: more than 5 points below it. Check-ins, and the chart and table of outcomes, are before tax and costs.";
 
 /// Everything a plan is measured with, copied when it was saved.
 #[derive(Clone, Debug, Serialize, Deserialize)]

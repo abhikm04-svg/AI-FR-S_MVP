@@ -32,6 +32,20 @@ internal sealed partial class PlanPage : UserControl
         var date = Box("Date (like 31 Mar 2027)", "EntryDate", today);
         var value = Box("Worth on that date (₹)", "EntryValue", "");
         var invested = Box("Put in up to then (₹)", "EntryInvested", "");
+        static StackPanel Written(TextBox box)
+        {
+            var line = Ui.Muted("").Id("Echo-" + Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(box));
+            void Write()
+            {
+                line.Text = ProfileForm.Echo(box.Text);
+                line.Visibility = line.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            }
+
+            box.TextChanged += (_, _) => Write();
+            Write();
+            return Ui.Column(4, box, line);
+        }
+
         long? correcting = null;
         var save = Ui.Button("Add entry", "SaveEntry", () => _shell.Do(async () =>
         {
@@ -44,8 +58,10 @@ internal sealed partial class PlanPage : UserControl
 
             Show(await _shell.Api.PutEntry(_id, correcting, entry));
         }), accent: true);
-        save.VerticalAlignment = VerticalAlignment.Bottom;
-        column.Children.Add(Ui.Row(8, date, value, invested, save));
+        save.VerticalAlignment = VerticalAlignment.Top;
+        save.Margin = new Thickness(0, 28, 0, 0);
+        // A nought too many changes where the plan stands, so each amount is written out.
+        column.Children.Add(Ui.Row(8, date, Written(value), Written(invested), save));
 
         foreach (var entry in plan.Entries)
         {

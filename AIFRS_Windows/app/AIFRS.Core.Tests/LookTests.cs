@@ -326,6 +326,9 @@ public sealed class LookTests
         var both = Facts(new Plan { Start = "2026-12-28", GoalDate = "2051-12-28", StartChance = 0.03, StartChanceAfterTax = 0 });
         Assert.Contains(both, f => f.Label.EndsWith("before tax and costs", StringComparison.Ordinal) && f.Value == "3%");
         Assert.Contains(both, f => f.Label.Contains("after tax and costs", StringComparison.Ordinal));
+        // Nothing on the page then says that every figure is before tax.
+        var notes = Plans.Build(new Plan { Start = "2026-12-28", GoalDate = "2051-12-28", StartChanceAfterTax = 0, Rule = "Check-ins are before tax and costs." });
+        Assert.DoesNotContain(notes.OfType<Note>(), n => n.Text.Contains("outcomes are not forecasts, and", StringComparison.Ordinal));
         var one = Facts(new Plan { Start = "2026-12-28", GoalDate = "2051-12-28", StartChance = 0.03 });
         Assert.DoesNotContain(one, f => f.Label.Contains("after tax", StringComparison.Ordinal));
     }

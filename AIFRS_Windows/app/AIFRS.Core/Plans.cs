@@ -105,7 +105,7 @@ public static class Plans
                     [Format.Day(e.Date), Format.Inr(e.Value), Format.Inr(e.Invested), Format.Inr(e.Value - e.Invested)])]));
         }
 
-        blocks.Add(new Note("Simulated outcomes are not forecasts, and are before tax and costs."));
+        blocks.Add(new Note("Simulated outcomes are not forecasts."));
         blocks.Add(new Note(Legal.Disclaimer));
         return blocks;
     }

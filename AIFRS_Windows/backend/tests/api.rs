@@ -1191,10 +1191,14 @@ async fn a_saved_plan_is_checked_against_later_values() {
     let mut wanted = request();
     wanted["target_amount"] = json!(1_165_000);
     wanted["monthly_sip"] = json!(5_000);
+    wanted["tax"] = json!({"slab_pct": 30, "exit_load_pct": 1, "trading_cost_pct": 0.1});
     let detail = w.analyse(wanted).await;
     let session = detail["id"].as_str().unwrap();
     let outcome = &detail["backtest"]["goal_outcome"];
     let chance = outcome["probability_of_target"].as_f64().unwrap();
+    let taxed = outcome["after_tax"]["probability_of_target"]
+        .as_f64()
+        .unwrap();
     // Neither end of the scale, so that both sides of the rule can be reached.
     assert!((0.06..0.94).contains(&chance), "{chance}");
     let today = jiff::Zoned::now().date().to_string();
@@ -1210,7 +1214,7 @@ async fn a_saved_plan_is_checked_against_later_values() {
     assert_eq!(plan["start"], json!(today));
     assert_eq!(plan["start_chance"], json!(chance));
     // The report's figure after tax and costs is carried too, so the two agree.
-    assert!(plan.get("start_chance_after_tax").is_some());
+    assert_eq!(plan["start_chance_after_tax"], json!(taxed));
     assert_eq!(plan["target_inr"], outcome["target_inr"]);
     assert_eq!(plan["standing"], Value::Null);
     assert!(plan["rule"].as_str().unwrap().contains("5 percentage"));
