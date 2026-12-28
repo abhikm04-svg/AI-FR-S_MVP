@@ -34,6 +34,10 @@ fn is_satellite(m: &AssetMetrics) -> bool {
 }
 
 pub fn size_of(m: &AssetMetrics) -> Size {
+    // A sector or theme is of no one size.
+    if m.thematic && m.instrument_type != "Stocks" {
+        return selection::ANY_SIZE;
+    }
     selection::size_of(
         &m.ticker,
         &m.name,
@@ -47,7 +51,12 @@ pub fn main_size(size: Size) -> usize {
     (0..3).fold(0, |best, i| if size[i] > size[best] { i } else { best })
 }
 
-fn category(m: &AssetMetrics) -> Option<String> {
+/// The category `m` counts towards, if its share of the portfolio is limited.
+pub fn category(m: &AssetMetrics) -> Option<String> {
+    // A theme fund that is traded is limited as a satellite instead.
+    if m.thematic && m.ticker.ends_with(".NS") {
+        return None;
+    }
     selection::capped_category(
         &m.ticker,
         &m.name,
@@ -60,9 +69,14 @@ fn swing(m: &AssetMetrics, floor: f64) -> f64 {
     m.vol_hist_pct.unwrap_or(m.volatility_pct).max(floor)
 }
 
-fn moves_with(m: &AssetMetrics, held: &[Picked], prices: &Prices) -> bool {
-    held.iter().any(|p| {
-        return_correlation(&prices[&m.ticker], &prices[&p.asset.ticker])
+fn moves_with<'a>(
+    m: &AssetMetrics,
+    held: impl Iterator<Item = &'a AssetMetrics>,
+    prices: &Prices,
+) -> bool {
+    let mut held = held;
+    held.any(|other| {
+        return_correlation(&prices[&m.ticker], &prices[&other.ticker])
             .is_some_and(|c| c > CORRELATION_LIMIT)
     })
 }
@@ -152,7 +166,15 @@ impl<'a> Equity<'a, '_> {
                     || chosen.iter().any(|c| c.ticker == m.ticker)
                     || (is_satellite(m) && self.has_core && satellites >= SATELLITES)
                     || own.as_ref().is_some_and(|c| categories.contains(c))
-                    || (distinct && moves_with(m, &self.held, self.prices))
+                    || (distinct
+                        && moves_with(
+                            m,
+                            self.held
+                                .iter()
+                                .map(|p| p.asset)
+                                .chain(chosen.iter().copied()),
+                            self.prices,
+                        ))
                 {
                     continue;
                 }
@@ -280,13 +302,29 @@ fn is_credit(m: &AssetMetrics) -> bool {
     selection::is_credit_risk(&m.name, m.category.as_deref())
 }
 
-fn debt_category(m: &AssetMetrics) -> String {
-    let own = m.category.as_deref().unwrap_or(&m.name).to_lowercase();
-    own.rsplit(" - ")
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .to_string()
+/// The kind of debt fund; a traded one is known by its symbol, in AMFI's words.
+pub fn debt_category(m: &AssetMetrics) -> String {
+    if let Some(own) = m.category.as_deref() {
+        let own = own.to_lowercase();
+        return own
+            .rsplit(" - ")
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+    }
+    let symbol = m.ticker.to_uppercase();
+    let has = |word: &str| symbol.contains(word);
+    if has("LIQUID") {
+        "liquid fund"
+    } else if has("OVERNIGHT") || has("1D") {
+        "overnight fund"
+    } else if has("GILT") || has("GSEC") || has("SDL") {
+        "gilt fund"
+    } else {
+        "other debt"
+    }
+    .into()
 }
 
 fn debt<'a>(
@@ -314,6 +352,10 @@ fn debt<'a>(
         .filter(|m| !is_credit(m))
         .collect();
     let risky = candidates.iter().copied().filter(|m| is_credit(m)).take(1);
+    // With nothing else, it is not held at all.
+    if safe.is_empty() {
+        return Vec::new();
+    }
     let in_order: Vec<&AssetMetrics> = safe.iter().copied().chain(risky).collect();
 
     let wanted = if spread {
@@ -328,16 +370,11 @@ fn debt<'a>(
         if (chosen.len() >= wanted && room >= share - 1e-9)
             || chosen.len() >= SLOTS
             || categories.contains(&debt_category(m))
-            || (is_credit(m) && chosen.is_empty())
         {
             continue;
         }
         categories.push(debt_category(m));
         chosen.push(m);
-    }
-    if chosen.is_empty() {
-        // Only credit risk funds passed.
-        chosen.extend(in_order.first().copied());
     }
     let pull: Vec<f64> = chosen
         .iter()
@@ -595,6 +632,63 @@ mod tests {
         let (held, _) = built(&funds, &[("debt", 80.0)], selection::LARGE);
         assert!(held["Credit"] <= 10.0, "{held:?}");
         assert!(held.len() == 3, "{held:?}");
+    }
+
+    #[test]
+    fn credit_risk_is_never_the_only_debt_fund() {
+        let funds = [asset("Credit", "debt", CREDIT, 2.0)];
+        let mix: Mix = [("debt".to_string(), 40.0)].into();
+        let (held, _) = fill(&funds, &unrelated(&funds), &mix, selection::LARGE);
+        assert!(held.is_empty());
+    }
+
+    #[test]
+    fn traded_debt_funds_of_one_kind_are_one_category() {
+        let mut funds = vec![
+            asset("LIQUIDBEES.NS", "debt", "", 0.2),
+            asset("LIQUIDCASE.NS", "debt", "", 0.2),
+            asset("Gilt", "debt", GILT, 4.0),
+        ];
+        funds[0].category = None;
+        funds[1].category = None;
+        let (held, _) = built(&funds, &[("debt", 15.0)], selection::LARGE);
+        assert!(
+            held.contains_key("Gilt") && !held.contains_key("LIQUIDCASE.NS"),
+            "{held:?}"
+        );
+    }
+
+    #[test]
+    fn two_funds_on_one_index_are_not_both_held() {
+        let funds = [
+            asset("Nifty A", "equity", INDEX, 14.0),
+            asset("Nifty B", "equity", INDEX, 14.0),
+            asset("Nifty Next 50 index", "equity", INDEX, 16.0),
+            asset("Mid fund", "equity", MID_CAP, 18.0),
+        ];
+        let series = |step: usize| {
+            Series::from_points(
+                std::iter::successors(Some(date(2025, 1, 1)), |d| d.tomorrow().ok())
+                    .take(200)
+                    .enumerate()
+                    .map(|(i, day)| (day, 100.0 + ((i * step) % 17) as f64))
+                    .collect(),
+            )
+        };
+        let prices: Prices = [
+            ("Nifty A", 3),
+            ("Nifty B", 3),
+            ("Nifty Next 50 index", 5),
+            ("Mid fund", 7),
+        ]
+        .into_iter()
+        .map(|(name, step)| (name.to_string(), series(step)))
+        .collect();
+        let mix: Mix = [("equity".to_string(), 60.0)].into();
+        let (held, _) = fill(&funds, &prices, &mix, [0.8, 0.2, 0.0]);
+        let held = weights(&held);
+        assert!(!held.contains_key("Nifty B"), "{held:?}");
+        assert!(held.contains_key("Nifty Next 50 index"), "{held:?}");
     }
 
     #[test]

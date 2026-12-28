@@ -3,7 +3,8 @@
 //! first, which takes several minutes. The five cases were fixed before the first run.
 
 use aifrs_backend::analysis::goals::resolve_goal;
-use aifrs_backend::analysis::scoring::is_investable_fund;
+use aifrs_backend::analysis::scoring::{classify_asset, is_investable_fund};
+use aifrs_backend::analysis::selection;
 use aifrs_backend::backtest::benchmark as bm;
 use aifrs_backend::backtest::portfolio::Prices;
 use aifrs_backend::db::Db;
@@ -54,6 +55,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let prices: Prices = market.prices(&tickers, today).await?.into_iter().collect();
     let downloaded = market.benchmarks(today).await;
     println!("{} candidates, {} with prices", tickers.len(), prices.len());
+
+    // How each index fund and traded fund is classified, to be read through.
+    println!("\n## How index funds and ETFs count");
+    for a in &found.assets {
+        let category = a.category.as_deref();
+        let indexed = a.ticker.ends_with(".NS")
+            || category.is_some_and(|c| c.to_lowercase().contains("index"));
+        if a.instrument_type == STOCKS
+            || !indexed
+            || classify_asset(&a.ticker, &a.name, &a.instrument_type, category) != "equity"
+        {
+            continue;
+        }
+        let size = selection::size_of(&a.ticker, &a.name, false, category);
+        println!("class {size:?} {} | {}", a.ticker, a.name);
+    }
 
     for (goal, years, risk) in CASES {
         println!("\n## {goal}, {years} years, {risk}");

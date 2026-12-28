@@ -20,6 +20,7 @@ pub const RISK_SLABS: [(&str, f64, f64); 6] = [
 ];
 
 const TOP_N_PER_CATEGORY: usize = 10;
+const TOP_PER_LIMITED: usize = 3;
 const UNKNOWN_RISK_CAP: f64 = 100.0;
 
 /// Only the upper bound of the chosen slab (or range) is a limit: the goal decides how
@@ -44,16 +45,25 @@ pub fn shortlist(eligible: &[AssetMetrics], by_size: bool) -> Vec<AssetMetrics> 
     eligible
         .iter()
         .filter(|m| {
+            let mut most = TOP_N_PER_CATEGORY;
             let kind = match m.asset_class.as_str() {
-                EQUITY if by_size => construct::main_size(construct::size_of(m)).to_string(),
-                DEBT if by_size => m.category.clone().unwrap_or_default(),
+                EQUITY if by_size => {
+                    let category = construct::category(m);
+                    // One of a limited category is held, so a few stand for it.
+                    if category.is_some() {
+                        most = TOP_PER_LIMITED;
+                    }
+                    let size = construct::main_size(construct::size_of(m));
+                    format!("{size} {category:?}")
+                }
+                DEBT if by_size => construct::debt_category(m),
                 _ => String::new(),
             };
             let count = counts
                 .entry((m.instrument_type.as_str(), m.asset_class.as_str(), kind))
                 .or_default();
             *count += 1;
-            *count <= TOP_N_PER_CATEGORY
+            *count <= most
         })
         .cloned()
         .collect()
@@ -208,6 +218,16 @@ mod gold_tests {
             names.sort();
             (names, screened.assessment.target_mix)
         };
+        let screened = screen(&shortlist, &prefs(&["Mutual Funds/ETFs"]), &[]);
+        let said = screened.assessment.constraints.join(" ");
+        for part in [
+            "20% mid",
+            "at most 20% of the portfolio",
+            "Gold is judged",
+            "own judgement",
+        ] {
+            assert!(said.contains(part), "{part}: {said}");
+        }
         let (names, mix) = held("Moderate", 12.0);
         assert_eq!(names, ["Equity fund", "Liquid fund", "Theme fund"]);
         assert_eq!(mix["equity"], 75.0);
@@ -221,6 +241,39 @@ mod gold_tests {
         let (names, mix) = held("Aggressive", 1.0);
         assert_eq!(names, ["ABC Credit Risk Fund", "Liquid fund"]);
         assert!(!mix.contains_key("equity"), "{mix:?}");
+    }
+
+    #[test]
+    fn a_crowded_category_does_not_push_out_the_funds_that_keep_the_limits() {
+        let fund = |name: &str, category: &str, score: f64| {
+            let mut m = metrics(name, "equity", 14.0);
+            m.category = Some(category.into());
+            m.goal_score = Some(score);
+            m
+        };
+        let mut ranked: Vec<_> = (0..12)
+            .map(|i| fund(&format!("Flexi {i}"), "Flexi Cap Fund", 90.0))
+            .collect();
+        for name in ["Nifty 50 index", "Nifty 100 index"] {
+            ranked.push(fund(name, "Index Funds", 50.0));
+        }
+        ranked.push(fund("Mid fund", "Mid Cap Fund", 40.0));
+        ranked.push(fund("Small fund", "Small Cap Fund", 30.0));
+        let held = shortlist(&ranked, true);
+        let prices = held
+            .iter()
+            .map(|m| (m.ticker.clone(), Default::default()))
+            .collect();
+        let mix = [("equity".to_string(), 75.0)].into();
+        let (picked, notes) = construct::fill(&held, &prices, &mix, [0.60, 0.25, 0.15]);
+        assert!(notes.is_empty(), "{notes:?}");
+        let flexi: f64 = picked
+            .iter()
+            .filter(|p| p.asset.name.starts_with("Flexi"))
+            .map(|p| p.weight)
+            .sum();
+        assert!(flexi <= 20.0, "{flexi}");
+        assert!(picked.iter().all(|p| p.weight <= 25.0));
     }
 
     #[test]

@@ -107,9 +107,17 @@ macro_rules! pattern {
 
 pattern!(LARGE_MID_NAME, r"(?i)large\s*(&|and)?\s*mid");
 pattern!(MID_SMALL_NAME, r"(?i)mid\s*small");
-pattern!(SMALL_NAME, r"(?i)small\s*cap|sml");
+pattern!(SMALL_NAME, r"(?i)small|sml|micro");
 pattern!(MID_NAME, r"(?i)mid\s*cap");
 pattern!(WHOLE_MARKET_NAME, r"(?i)\b500\b|total market|multi\s*cap");
+pattern!(
+    LARGE_INDEX_NAME,
+    r"(?i)nifty\s*(50\b|next\s*50|100\b)|sensex"
+);
+pattern!(
+    LARGE_INDEX_SYMBOL,
+    r"^([A-Z]*NIFTY(1|50)?(BEES|IETF|ETF|CASE|ADD)?|JUNIORBEES|SETFNIF50|SETFNN50|[A-Z]*NIF(ETF|TETF)|NIF100(BEES|IETF)|[A-Z]*NEXT50(IETF|ETF)?|[A-Z]*NN50[A-Z]*|[A-Z]*SENSEX[A-Z]*|[A-Z]*SEN[SX]?ETF[A-Z]*)\.NS$"
+);
 pattern!(SILVER, r"(?i)silver|silv|slvr");
 pattern!(CREDIT_RISK, r"(?i)credit\s*risk");
 
@@ -159,12 +167,22 @@ pub fn size_of(ticker: &str, name: &str, is_share: bool, category: Option<&str>)
         MID_AND_SMALL
     } else if SMALL_NAME.is_match(text) {
         SMALL
-    } else if MID_NAME.is_match(text) || (listed && text.starts_with("MID")) {
+    } else if MID_NAME.is_match(text) || (listed && text.contains("MID")) {
         MID
     } else if WHOLE_MARKET_NAME.is_match(text) || (listed && text.contains("500")) {
         ANY_SIZE
-    } else {
+    } else if is_large_index(ticker, name) {
         LARGE
+    } else {
+        SMALL
+    }
+}
+
+fn is_large_index(ticker: &str, name: &str) -> bool {
+    if ticker.ends_with(".NS") {
+        LARGE_INDEX_SYMBOL.is_match(ticker)
+    } else {
+        LARGE_INDEX_NAME.is_match(name)
     }
 }
 
@@ -187,7 +205,16 @@ pub fn capped_category(
         return match size {
             LARGE => None,
             MID => Some("mid cap fund".into()),
-            SMALL => Some("small cap fund".into()),
+            SMALL
+                if SMALL_NAME.is_match(if ticker.ends_with(".NS") {
+                    ticker
+                } else {
+                    name
+                }) =>
+            {
+                Some("small cap fund".into())
+            }
+            SMALL => Some("other index fund".into()),
             _ => Some("whole market index fund".into()),
         };
     }
@@ -304,6 +331,28 @@ mod tests {
         assert_eq!(etf("JUNIORBEES.NS"), LARGE);
         assert_eq!(etf("MID150BEES.NS"), MID);
         assert_eq!(etf("HDFCSML250.NS"), SMALL);
+        assert_eq!(etf("MOSMALL250.NS"), SMALL);
+        assert_eq!(etf("HDFCMID150.NS"), MID);
+        for large in [
+            "SETFNIF50.NS",
+            "HDFCNIFTY.NS",
+            "NIFTYIETF.NS",
+            "SETFNN50.NS",
+            "HDFCSENSEX.NS",
+            "UTINIFTETF.NS",
+        ] {
+            assert_eq!(etf(large), LARGE, "{large}");
+        }
+        // Not known to be large Indian companies: held with care.
+        for other in ["MOM100.NS", "MON100.NS", "HNGSNGBEES.NS", "BANKBEES.NS"] {
+            assert_eq!(etf(other), SMALL, "{other}");
+        }
+        for name in ["ABC Nifty Microcap 250", "ABC Nasdaq 100 Index Fund"] {
+            assert_eq!(fund("Other Scheme - Index Funds", name), SMALL, "{name}");
+            assert!(
+                capped_category("1", name, false, Some("Other Scheme - Index Funds")).is_some()
+            );
+        }
         assert_eq!(etf("MONIFTY500.NS"), ANY_SIZE);
         let share = |index: Option<&str>| size_of("X.NS", "X Limited", true, index);
         assert_eq!(share(Some("Mid Cap")), MID);

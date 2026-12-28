@@ -386,6 +386,20 @@ pub fn screen_for_goal(
         }
     }
 
+    let credit = |m: &AssetMetrics| {
+        m.asset_class == DEBT && selection::is_credit_risk(&m.name, m.category.as_deref())
+    };
+    if risk.is_some() && eligible.iter().all(|m| m.asset_class != DEBT || credit(m)) {
+        let before = eligible.len();
+        eligible.retain(|m| !credit(m));
+        if before > eligible.len() {
+            left_out.insert(
+                "credit risk funds, as no other debt fund passed",
+                before - eligible.len(),
+            );
+        }
+    }
+
     let mut rows: Vec<_> = eligible.iter().map(metric_row).collect();
     let groups: Vec<&str> = eligible.iter().map(|m| m.asset_class.as_str()).collect();
     let scores = if risk.is_some() {
@@ -435,6 +449,9 @@ pub fn screen_for_goal(
         format!("Maximum drawdown no worse than {}%", g(dd_limit)),
         format!("At least {} year(s) of price history", g(min_history)),
     ];
+    if risk.is_some() {
+        constraints[0].push_str(" (gold aside)");
+    }
     if instruments.iter().any(|i| i == "Mutual Funds/ETFs") {
         constraints.push(FUND_RULE.to_string());
     }
@@ -454,6 +471,19 @@ pub fn screen_for_goal(
         constraints.push(format!(
             "Selected at the {risk} level: a range counts as its higher level. No shares are held for money needed within a year, and no sector or theme funds under five years"
         ));
+        if target_mix.contains_key(EQUITY) {
+            let [large, mid, small] = selection::size_split(years, risk).map(|p| g(p * 100.0));
+            constraints.push(format!(
+                "Equity aimed at {large}% large, {mid}% mid and {small}% small companies, and at most 20% of the portfolio in any one kind of equity fund (large-company index funds aside)"
+            ));
+        }
+        constraints.push(format!(
+            "Gold is judged by its swing over its whole history, at most {}%",
+            g(selection::GOLD_SWING_LIMIT_PCT)
+        ));
+        constraints.push(
+            "These limits are the app's own judgement, not advice or a finding from data".into(),
+        );
     }
     for (why, count) in left_out {
         constraints.push(format!("Left out {count} {why}"));
@@ -576,24 +606,45 @@ pub fn score_with_safety(
     scores
 }
 
+/// What of an asset decides whether it is ever held.
+pub struct Traits<'a> {
+    pub class: &'a str,
+    pub ticker: &'a str,
+    pub name: &'a str,
+    pub category: Option<&'a str>,
+    pub thematic: bool,
+}
+
 /// Why a holding is not considered at all at this horizon and risk level.
-fn not_held(m: &AssetMetrics, years: f64, risk: &str) -> Option<&'static str> {
-    let category = m.category.as_deref();
-    match m.asset_class.as_str() {
+pub fn never_held(kind: &Traits, years: f64, risk: &str) -> Option<&'static str> {
+    match kind.class {
         EQUITY if years <= selection::NO_EQUITY_YEARS => {
             Some("shares and equity funds, not held for a year or less")
         }
-        EQUITY if m.thematic && years < selection::NO_THEMES_YEARS => {
+        EQUITY if kind.thematic && years < selection::NO_THEMES_YEARS => {
             Some("sector or theme funds, not held under 5 years")
         }
-        GOLD if selection::is_silver(&m.ticker, &m.name, category) => {
+        GOLD if selection::is_silver(kind.ticker, kind.name, kind.category) => {
             Some("silver funds, as silver is not gold")
         }
-        DEBT if !selection::is_aggressive(risk) && selection::is_credit_risk(&m.name, category) => {
+        DEBT if !selection::is_aggressive(risk)
+            && selection::is_credit_risk(kind.name, kind.category) =>
+        {
             Some("credit risk funds, held only at Aggressive or above")
         }
         _ => None,
     }
+}
+
+fn not_held(m: &AssetMetrics, years: f64, risk: &str) -> Option<&'static str> {
+    let kind = Traits {
+        class: &m.asset_class,
+        ticker: &m.ticker,
+        name: &m.name,
+        category: m.category.as_deref(),
+        thematic: m.thematic,
+    };
+    never_held(&kind, years, risk)
 }
 
 pub fn no_match_message(a: &GoalAssessment) -> String {
@@ -672,5 +723,18 @@ mod tests {
         score_with_safety(&mut rows, &[DEBT, DEBT, EQUITY, EQUITY], &weights);
         assert!(!rows[0].contains_key("sharpe_hist"));
         assert!(rows[1].contains_key("sharpe_hist") && rows[2].contains_key("sharpe_hist"));
+    }
+
+    #[test]
+    fn a_theme_is_never_held_under_five_years_and_is_from_five() {
+        let theme = Traits {
+            class: EQUITY,
+            ticker: "1",
+            name: "ABC Pharma Fund",
+            category: Some("Equity Scheme - Sectoral/ Thematic"),
+            thematic: true,
+        };
+        assert!(never_held(&theme, 4.0, "Aggressive").is_some());
+        assert!(never_held(&theme, 5.0, "Moderate").is_none());
     }
 }

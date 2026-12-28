@@ -550,8 +550,10 @@ So retirement in 25 years at Moderate (60/25/15) differs from wealth over 10 yea
 How a holding counts: a share by its NSE index (Nifty 100 large, Midcap 150 mid, Smallcap 250 small);
 a size fund or size index fund by its size; "large and mid cap" half and half; flexi-cap, multi-cap,
 focused, value, contra, dividend yield, tax saver and whole-market index funds as 70/20/10 (an
-assumption: their holdings are not read for this); a sector or theme fund stays a satellite, outside
-the split. A size with no eligible holding gives its share to the next larger size, and a note says so.
+assumption: their holdings are not read for this); a sector or theme fund stays a satellite and counts
+as 70/20/10 too. An index fund or ETF is taken as large only if it is known to follow the Nifty 50,
+Next 50, Nifty 100 or Sensex; one that says mid, small or micro is that size; any other (factor,
+sector or foreign index) is held as if small, under the category limit. A size with no eligible holding gives its share to the next larger size, and a note says so.
 
 **One fund category**
 
@@ -611,8 +613,8 @@ with 28% past year and 15% over the history as a fixture.
 
 **Unchanged**: at most 25% in one holding and four holdings per class, at most two
 satellites of 10% each, and a higher target return never brings in riskier holdings (a test will hold
-this). The same rules run in the out-of-sample and walk-forward tests, what-if, plans and the portfolio
-comparison. The what-if note about a risk step changing nothing will be rewritten, since a step now
+this). The same rules run in the out-of-sample and walk-forward tests, what-if and plans. The portfolio
+page keeps showing the goal's own mix, since its form asks no risk level. The what-if note about a risk step changing nothing will be rewritten, since a step now
 changes the mix. Saved analyses keep their own figures.
 
 **Tasks**: size and category of each fund from AMFI's category names; the two tables in `goals.rs`;

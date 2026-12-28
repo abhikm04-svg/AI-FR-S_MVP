@@ -4,7 +4,9 @@
 //! comes from here.
 
 use crate::analysis::goals::{self, resolve_goal};
-use crate::analysis::scoring::{g, score_rows, score_with_safety, screen_for_goal};
+use crate::analysis::scoring::{
+    Traits, g, is_thematic_fund, never_held, score_rows, score_with_safety, screen_for_goal,
+};
 use crate::analysis::selection;
 use crate::backtest::benchmark::{self as bm, Benchmarks};
 use crate::backtest::metrics::SafeRate;
@@ -171,11 +173,15 @@ fn validate_screen(
             let class = asset_class_of(a);
             // What these rules never hold is not ranked either.
             let never = risk.is_some_and(|risk| {
-                (class == goals::GOLD
-                    && selection::is_silver(&a.ticker, &a.name, a.category.as_deref()))
-                    || (class == goals::DEBT
-                        && !selection::is_aggressive(risk)
-                        && selection::is_credit_risk(&a.name, a.category.as_deref()))
+                let traits = Traits {
+                    class,
+                    ticker: &a.ticker,
+                    name: &a.name,
+                    category: a.category.as_deref(),
+                    thematic: a.instrument_type == MF_INSTRUMENT
+                        && is_thematic_fund(&a.ticker, a.category.as_deref()),
+                };
+                never_held(&traits, assessment.horizon_years, risk).is_some()
             });
             (!never && assessment.target_mix.contains_key(class))
                 .then(|| (a.ticker.clone(), class.to_string()))

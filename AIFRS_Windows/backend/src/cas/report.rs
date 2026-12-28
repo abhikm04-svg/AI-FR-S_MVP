@@ -6,7 +6,6 @@ use super::portfolio::{self, Gain, Portfolio};
 use super::read::{Holding, Security, security};
 use crate::analysis::goals::{self, resolve_goal};
 use crate::analysis::scoring::classify_asset;
-use crate::analysis::selection;
 use crate::backtest::benchmark::{self as bm, Benchmarks};
 use crate::backtest::metrics::elapsed_years;
 use crate::backtest::portfolio::{self as pf, PortfolioBuild};
@@ -468,13 +467,7 @@ pub fn goal(inputs: &Inputs, chosen: &[String], prefs: &UserPrefs) -> Result<Goa
     Ok(GoalReport {
         value: num::round(value, 2),
         mix,
-        target_mix: {
-            let mut mix = resolved.profile.ideal_mix(years);
-            if let Some(risk) = selection::risk_level(prefs) {
-                selection::limit_equity(&mut mix, selection::equity_limit_pct(years, risk));
-            }
-            mix
-        },
+        target_mix: resolved.profile.ideal_mix(years),
         goal_label: resolved.profile.label.to_string(),
         horizon_years: years,
         goal_outcome,
