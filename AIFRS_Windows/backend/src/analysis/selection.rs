@@ -114,9 +114,10 @@ pattern!(
     LARGE_INDEX_NAME,
     r"(?i)nifty\s*(50\b|next\s*50|100\b)|sensex"
 );
+// Read off the list of traded funds that `examples/compare_rules.rs` prints.
 pattern!(
     LARGE_INDEX_SYMBOL,
-    r"^([A-Z]*NIFTY(1|50)?(BEES|IETF|ETF|CASE|ADD)?|JUNIORBEES|SETFNIF50|SETFNN50|[A-Z]*NIF(ETF|TETF)|NIF100(BEES|IETF)|[A-Z]*NEXT50(IETF|ETF)?|[A-Z]*NN50[A-Z]*|[A-Z]*SENSEX[A-Z]*|[A-Z]*SEN[SX]?ETF[A-Z]*)\.NS$"
+    r"^([A-Z]*NIFTY(1|50)?(BEES|IETF|ETF|CASE|ADD|BETA|BETF|AXIS|ET)?|JUNIORBEES|SETFNIF50|SETFNN50|[A-Z]*NIF(ETF|TETF)|[A-Z]*NIF100(BEES|IETF)?|[A-Z]*NIFTY100(EW)?|[A-Z]*(NEXT|NXT)50(IETF|ETF|ADD|BETA)?|SNXT(30BEES|50BETA)|[A-Z]*NN50[A-Z]*|[A-Z]*SENSEX[A-Z]*|[A-Z]*SEN[SX]?ETF[A-Z]*|LICNETF(N50|SEN)|NV20(BEES|IETF)?)\.NS$"
 );
 pattern!(SILVER, r"(?i)silver|silv|slvr");
 pattern!(CREDIT_RISK, r"(?i)credit\s*risk");
@@ -180,7 +181,8 @@ pub fn size_of(ticker: &str, name: &str, is_share: bool, category: Option<&str>)
 
 fn is_large_index(ticker: &str, name: &str) -> bool {
     if ticker.ends_with(".NS") {
-        LARGE_INDEX_SYMBOL.is_match(ticker)
+        // A bank index is one sector, whatever else its symbol says.
+        !ticker.contains("BANK") && LARGE_INDEX_SYMBOL.is_match(ticker)
     } else {
         LARGE_INDEX_NAME.is_match(name)
     }
@@ -340,11 +342,24 @@ mod tests {
             "SETFNN50.NS",
             "HDFCSENSEX.NS",
             "UTINIFTETF.NS",
+            "LICNETFN50.NS",
+            "HDFCNIF100.NS",
+            "NEXT50BETA.NS",
+            "GROWWNXT50.NS",
+            "SNXT30BEES.NS",
+            "NV20BEES.NS",
         ] {
             assert_eq!(etf(large), LARGE, "{large}");
         }
         // Not known to be large Indian companies: held with care.
-        for other in ["MOM100.NS", "MON100.NS", "HNGSNGBEES.NS", "BANKBEES.NS"] {
+        for other in [
+            "MOM100.NS",
+            "MON100.NS",
+            "HNGSNGBEES.NS",
+            "BANKBEES.NS",
+            "BANKNIFTY1.NS",
+            "EBANKNIFTY.NS",
+        ] {
             assert_eq!(etf(other), SMALL, "{other}");
         }
         for name in ["ABC Nifty Microcap 250", "ABC Nasdaq 100 Index Fund"] {
