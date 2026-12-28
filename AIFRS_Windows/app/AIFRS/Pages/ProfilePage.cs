@@ -174,7 +174,7 @@ internal sealed partial class ProfilePage : UserControl
         whole.Children.Add(page);
         whole.Children.Add(start);
         Content = whole;
-        _assumptions.Header = "Assumptions: " + _form.AssumptionsLine;
+        Head();
         Tidy();
         if (filled is not null)
         {
@@ -186,6 +186,15 @@ internal sealed partial class ProfilePage : UserControl
             ShowData(data);
             LoadRates();
         };
+    }
+
+    /// <summary>The folded section's heading, which says what is assumed. A screen reader is given
+    /// the same words: the control does not keep its own name in step with a changed heading.</summary>
+    private void Head()
+    {
+        var line = "Assumptions: " + _form.AssumptionsLine;
+        _assumptions.Header = line;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_assumptions, line);
     }
 
     private void Tidy()
@@ -238,7 +247,7 @@ internal sealed partial class ProfilePage : UserControl
 
         if (_assumptions is not null)
         {
-            _assumptions.Header = "Assumptions: " + _form.AssumptionsLine;
+            Head();
         }
 
         Tidy();
