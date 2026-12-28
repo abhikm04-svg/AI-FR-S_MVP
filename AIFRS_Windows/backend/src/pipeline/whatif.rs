@@ -312,9 +312,10 @@ fn movable(holdings: &[SavedHolding]) -> bool {
     holds(EQUITY) && (holds(DEBT) || holds(GOLD))
 }
 
-/// The weights at risk level `to` of an analysis made at `from`. Equity goes to the new
-/// level's limit, never past the goal's own share, and debt (else gold) takes or gives
-/// the difference.
+/// The weights at risk level `to` of an analysis made at `from`; debt (else gold) takes
+/// or gives the difference. A lower level only cuts equity to its limit: what the analysis
+/// holds past the goal's share, for want of another class, it would still hold. A higher
+/// one adds equity up to its limit and the goal's share.
 fn weights_at(
     holdings: &[SavedHolding],
     from: &str,
