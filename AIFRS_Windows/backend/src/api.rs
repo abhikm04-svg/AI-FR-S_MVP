@@ -330,6 +330,7 @@ fn preferences(new: NewSession) -> Result<UserPrefs, String> {
         inflation_pct: new.inflation_pct,
         target_in_todays_money: new.target_in_todays_money,
         tax: new.tax,
+        web_rules: false,
     })
 }
 

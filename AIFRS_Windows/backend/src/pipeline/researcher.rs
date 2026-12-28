@@ -78,6 +78,7 @@ pub fn technical_metrics(
         expense_ratio: "N/A".into(),
         asset_class: asset_class.into(),
         thematic: false,
+        category: asset.category.clone(),
         history_years: measured("history_years", 2),
         cagr_pct: measured("cagr_pct", 2),
         sharpe_hist: measured("sharpe_hist", 2),

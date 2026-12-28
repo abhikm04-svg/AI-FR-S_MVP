@@ -355,8 +355,9 @@ async fn a_target_below_the_money_put_in_is_not_called_a_chance() {
 async fn a_run_that_cannot_work_fails_with_the_reason_and_the_step() {
     let w = world().await;
     let mut impossible = request();
-    impossible["instruments"] = json!(["Gold/Commodities"]);
-    impossible["risk"] = json!("Ultra Conservative");
+    // Shares are not held for money needed within a year, so nothing is left.
+    impossible["instruments"] = json!(["Stocks"]);
+    impossible["horizon_years"] = json!(1);
     let detail = w.analyse(impossible).await;
     assert_eq!(detail["status"], "failed");
     let events = w.events(detail["id"].as_str().unwrap()).await;

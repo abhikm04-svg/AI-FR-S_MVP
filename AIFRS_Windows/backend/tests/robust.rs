@@ -106,6 +106,7 @@ fn prefs(target: &str, capital: Option<f64>, amount: Option<f64>, years: f64) ->
             exit_load_pct: 5.0,
             trading_cost_pct: 2.0,
         }),
+        web_rules: false,
         instruments: vec!["Stocks".into(), "Mutual Funds/ETFs".into()],
         risk: Risk::One("Aggressive".into()),
         target_return: target.into(),

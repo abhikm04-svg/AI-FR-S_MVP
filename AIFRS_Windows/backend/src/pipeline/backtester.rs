@@ -5,6 +5,7 @@
 
 use crate::analysis::goals::{self, resolve_goal};
 use crate::analysis::scoring::{g, score_rows, screen_for_goal};
+use crate::analysis::selection;
 use crate::backtest::benchmark::{self as bm, Benchmarks};
 use crate::backtest::metrics::SafeRate;
 use crate::backtest::metrics::elapsed_years;
@@ -207,7 +208,13 @@ fn out_of_sample(
             asset_metrics(assets[ticker], window, &benchmarks.safe)
         },
         &|metrics| {
-            let screen = screen_for_goal(metrics, resolved, user_cap, &prefs.instruments);
+            let screen = screen_for_goal(
+                metrics,
+                resolved,
+                user_cap,
+                &prefs.instruments,
+                selection::risk_level(prefs),
+            );
             (!screen.eligible.is_empty())
                 .then(|| (pick_shortlist(&screen.eligible), screen.assessment.target_mix))
         },

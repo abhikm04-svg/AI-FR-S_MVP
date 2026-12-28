@@ -2,8 +2,45 @@
 //! each risk level, a split of equity by company size, and what a holding counts as.
 //! Every number is a judgement call, recorded in PLAN.md, and not a finding from data.
 
+use crate::model::{Mix, Risk, UserPrefs};
 use regex::Regex;
 use std::sync::LazyLock;
+
+/// Gold's price swings are judged over its whole history against this, not against
+/// the limit for each holding of the person's risk level.
+pub const GOLD_SWING_LIMIT_PCT: f64 = 25.0;
+/// Debt that swings less than this has no meaningful risk ratios, and is weighted as
+/// if it swung this much.
+pub const DEBT_SWING_FLOOR_PCT: f64 = 1.0;
+/// At this horizon or less, nothing is put in shares.
+pub const NO_EQUITY_YEARS: f64 = 1.0;
+/// Under this horizon, nothing is put in one sector or theme.
+pub const NO_THEMES_YEARS: f64 = 5.0;
+
+/// The risk level these rules apply to, a range counting as its upper end; none when
+/// the web app's rules were asked for.
+pub fn risk_level(prefs: &UserPrefs) -> Option<&str> {
+    let (Risk::One(name) | Risk::Range(_, name)) = &prefs.risk;
+    (!prefs.web_rules).then_some(name.as_str())
+}
+
+/// The most equity, in percent, for this risk level and horizon.
+pub fn equity_limit_pct(horizon_years: f64, risk: &str) -> f64 {
+    if horizon_years <= NO_EQUITY_YEARS {
+        0.0
+    } else {
+        equity_ceiling_pct(risk)
+    }
+}
+
+/// Moves equity above the limit into debt.
+pub fn limit_equity(mix: &mut Mix, limit_pct: f64) {
+    let equity = mix.get("equity").copied().unwrap_or(0.0);
+    if equity > limit_pct {
+        mix.insert("equity".into(), limit_pct);
+        *mix.entry("debt".into()).or_insert(0.0) += equity - limit_pct;
+    }
+}
 
 /// Shares of large, mid and small companies, as fractions that sum to 1.
 pub type Size = [f64; 3];
@@ -158,6 +195,17 @@ pub fn capped_category(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn equity_above_the_limit_goes_to_debt() {
+        let mut mix = Mix::from([("equity".into(), 85.0), ("debt".into(), 5.0)]);
+        limit_equity(&mut mix, equity_limit_pct(12.0, "Moderate"));
+        assert_eq!((mix["equity"], mix["debt"]), (75.0, 15.0));
+        limit_equity(&mut mix, equity_limit_pct(12.0, "Aggressive"));
+        assert_eq!(mix["equity"], 75.0);
+        limit_equity(&mut mix, equity_limit_pct(1.0, "Aggressive"));
+        assert_eq!((mix["equity"], mix["debt"]), (0.0, 90.0));
+    }
 
     #[test]
     fn each_step_of_risk_allows_more_equity() {

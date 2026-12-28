@@ -2,6 +2,7 @@
 
 use crate::analysis::goals::{GOLD, resolve_goal};
 use crate::analysis::scoring::{ScreenResult, g, screen_for_goal};
+use crate::analysis::selection;
 use crate::model::{AssetMetrics, GoalAssessment, Risk, UserPrefs};
 use crate::num;
 use std::collections::HashMap;
@@ -60,6 +61,7 @@ pub fn screen(
         resolve_goal(prefs),
         volatility_cap(&prefs.risk),
         &prefs.instruments,
+        selection::risk_level(prefs),
     );
     let mut warnings = data_warnings.to_vec();
     warnings.append(&mut result.assessment.warnings);
@@ -94,20 +96,36 @@ fn explain_missing_gold(
         *said = format!("Gold/Commodities was not ticked, so no gold was considered and {moved}.");
         return;
     }
+    // This app's rules judge gold on its whole history, and leave silver out.
+    let current = selection::risk_level(prefs).is_some();
+    let swung = |m: &AssetMetrics| {
+        if current {
+            m.vol_hist_pct.unwrap_or(m.volatility_pct)
+        } else {
+            swings(m)
+        }
+    };
+    let limit = if current {
+        selection::GOLD_SWING_LIMIT_PCT
+    } else {
+        assessment.effective_max_volatility_pct
+    };
     // The calmest one came nearest.
     let Some(nearest) = metrics
         .iter()
         .filter(|m| m.asset_class == GOLD)
-        .min_by(|a, b| swings(a).total_cmp(&swings(b)))
+        .filter(|m| !current || !selection::is_silver(&m.ticker, &m.name, m.category.as_deref()))
+        .min_by(|a, b| swung(a).total_cmp(&swung(b)))
     else {
         *said = format!("No gold holding could be loaded, so {moved}.");
         return;
     };
-    let why = if swings(nearest) > assessment.effective_max_volatility_pct {
+    let why = if swung(nearest) > limit {
         format!(
-            "its price swings {}% a year, above the {}% limit for each holding",
-            g(num::round(swings(nearest), 1)),
-            g(assessment.effective_max_volatility_pct)
+            "its price swings {}% a year, above the {}% limit for {}",
+            g(num::round(swung(nearest), 1)),
+            g(limit),
+            if current { "gold" } else { "each holding" }
         )
     } else if let Some(fall) = nearest
         .max_drawdown_pct
@@ -158,6 +176,63 @@ mod gold_tests {
     }
 
     #[test]
+    fn risk_and_time_limit_what_is_held() {
+        let shortlist: Vec<AssetMetrics> = [
+            ("Equity fund", "equity"),
+            ("Theme fund", "equity"),
+            ("Liquid fund", "debt"),
+            ("ABC Credit Risk Fund", "debt"),
+        ]
+        .iter()
+        .map(|(name, class)| {
+            let mut m = metrics(name, class, 8.0);
+            m.thematic = *name == "Theme fund";
+            m
+        })
+        .collect();
+        let held = |risk: &str, years: f64| {
+            let mut wanted = prefs(&["Mutual Funds/ETFs"]);
+            wanted.risk = Risk::One(risk.into());
+            wanted.horizon_years = Some(years);
+            let screened = screen(&shortlist, &wanted, &[]);
+            let mut names: Vec<_> = screened.eligible.iter().map(|m| m.name.clone()).collect();
+            names.sort();
+            (names, screened.assessment.target_mix)
+        };
+        let (names, mix) = held("Moderate", 12.0);
+        assert_eq!(names, ["Equity fund", "Liquid fund", "Theme fund"]);
+        assert_eq!(mix["equity"], 75.0);
+        let (names, mix) = held("Aggressive", 5.0);
+        assert_eq!(names.len(), 4, "{names:?}");
+        assert!(mix["equity"] <= 85.0);
+        assert_eq!(
+            held("Aggressive", 4.0).0,
+            ["ABC Credit Risk Fund", "Equity fund", "Liquid fund"]
+        );
+        let (names, mix) = held("Aggressive", 1.0);
+        assert_eq!(names, ["ABC Credit Risk Fund", "Liquid fund"]);
+        assert!(!mix.contains_key("equity"), "{mix:?}");
+    }
+
+    #[test]
+    fn gold_does_not_take_the_share_of_a_class_with_nothing_to_hold() {
+        let shortlist = [
+            metrics("Liquid fund", "debt", 2.0),
+            metrics("Plain gold", "gold", 15.0),
+        ];
+        let mut wanted = prefs(&["Mutual Funds/ETFs", "Gold/Commodities"]);
+        let mix = screen(&shortlist, &wanted, &[]).assessment.target_mix;
+        assert_eq!((mix["gold"], mix["debt"]), (10.0, 90.0));
+        wanted.web_rules = true;
+        let mix = screen(&shortlist, &wanted, &[]).assessment.target_mix;
+        assert!(mix["gold"] > 10.0, "{mix:?}");
+        // Gold alone is what was asked for.
+        wanted.web_rules = false;
+        let only = screen(&shortlist[1..], &wanted, &[]).assessment.target_mix;
+        assert_eq!(only["gold"], 100.0);
+    }
+
+    #[test]
     fn gold_that_was_not_ticked_is_said_to_be_left_out_by_choice() {
         let shortlist = [metrics("Equity fund", "equity", 12.0)];
         let result = screen(&shortlist, &prefs(&["Mutual Funds/ETFs"]), &[]);
@@ -171,13 +246,42 @@ mod gold_tests {
         let shortlist = [
             metrics("Equity fund", "equity", 12.0),
             metrics("Wild gold", "gold", 31.0),
-            metrics("Calm gold", "gold", 22.5),
+            metrics("Calm gold", "gold", 27.5),
         ];
         let both = prefs(&["Mutual Funds/ETFs", "Gold/Commodities"]);
         let said = screen(&shortlist, &both, &[]).assessment.warnings.join(" ");
         assert!(
-            said.contains("Calm gold") && said.contains("22.5%") && said.contains("20% limit"),
+            said.contains("Calm gold")
+                && said.contains("27.5%")
+                && said.contains("25% limit for gold"),
             "{said}"
+        );
+    }
+
+    #[test]
+    fn gold_has_its_own_limit_and_silver_is_not_gold() {
+        // Above Moderate's 20% for a holding, inside gold's 25%.
+        let shortlist = [
+            metrics("Equity fund", "equity", 12.0),
+            metrics("Plain gold", "gold", 22.5),
+            metrics("ABC Silver ETF FoF", "gold", 12.0),
+        ];
+        let mut both = prefs(&["Mutual Funds/ETFs", "Gold/Commodities"]);
+        let held = |prefs: &UserPrefs| {
+            let screened = screen(&shortlist, prefs, &[]);
+            let names: Vec<_> = screened.eligible.iter().map(|m| m.name.clone()).collect();
+            (names, screened.assessment.constraints.join(" "))
+        };
+        let (names, said) = held(&both);
+        assert!(names.contains(&"Plain gold".to_string()), "{names:?}");
+        assert!(!names.iter().any(|n| n.contains("Silver")), "{names:?}");
+        assert!(said.contains("silver is not gold"), "{said}");
+        both.web_rules = true;
+        let (names, _) = held(&both);
+        assert!(!names.contains(&"Plain gold".to_string()), "{names:?}");
+        assert!(
+            names.contains(&"ABC Silver ETF FoF".to_string()),
+            "{names:?}"
         );
     }
 }
