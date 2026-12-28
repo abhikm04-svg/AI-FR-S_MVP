@@ -117,10 +117,11 @@ internal sealed partial class PortfolioPage : UserControl
             await _shell.Api.PutEntry(chosen.Id, null, entry);
             _shell.Go(new PlanPage(_shell, chosen.Id));
         }));
-        record.VerticalAlignment = VerticalAlignment.Bottom;
+        record.VerticalAlignment = VerticalAlignment.Top;
+        record.Margin = new Thickness(0, 28, 0, 0);
         into.Children.Add(Ui.Heading("Record this value in a plan", 18));
         into.Children.Add(Ui.Muted("If these holdings are for a saved plan. Leave out what does not belong to it."));
-        into.Children.Add(Ui.Row(8, plan, date, value, invested, record));
+        into.Children.Add(Ui.Row(8, plan, date, Ui.Written(value), Ui.Written(invested), record));
     }
 
     private StackPanel Import(bool another)
@@ -346,8 +347,8 @@ internal sealed partial class PortfolioPage : UserControl
             column.Children.Add(box);
         }
 
-        column.Children.Add(Ui.Row(8, goal, horizon, target));
-        column.Children.Add(Ui.Row(8, sip, stepUp, inflation));
+        column.Children.Add(Ui.Row(8, goal, horizon, Ui.Written(target)));
+        column.Children.Add(Ui.Row(8, Ui.Written(sip), stepUp, inflation));
         column.Children.Add(basis);
         column.Children.Add(todays);
         async void Suggest()
