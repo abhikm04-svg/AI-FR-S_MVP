@@ -920,6 +920,18 @@ The live probe of the data sources now gates like every other job.
   from the release page is still to be checked by hand. The tested file is the `aifrs-setup` artifact of the
   "AIFRS Windows" run on that commit; it expires after 7 days, and a re-run builds a different file. The installed
   tests fetch 0.1.0 and 0.1.1 from their releases to test updating over them, so those releases must stay.
+- **Main follows releases (your standing rule, passed on by the orchestrator on 28 December 2026).** In your
+  words: "when you are releasing a final version, merge the develop branch into the main so that they are in
+  sync, and any other changes that happens after the release goes into the develop branch until the next
+  release."
+  - A release still needs your own word each time.
+  - Order: the tag's release workflow succeeds, then the very commit that was released is merged from
+    `develop` into `main`, through a pull request with a merge commit, once its checks are green. `main` and
+    `develop` then hold the same files. If other work has reached `develop` meanwhile, only the released
+    commit goes to `main`.
+  - Between releases nothing goes to `main`; every pull request keeps going to `develop`.
+  - The orchestrator does the merge into `main`, so that it is done once. The builder merges only its own
+    pull requests into `develop`.
 - **Release 0.1.1.** You asked for it once the faults you saw in 0.1.0 were fixed. It fixes them (values at the
   pointer, screens that follow the window, menu icons, Indian rupee grouping and smaller ones) without a restyle,
   which follows separately.
