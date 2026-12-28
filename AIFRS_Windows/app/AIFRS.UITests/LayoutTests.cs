@@ -90,8 +90,10 @@ public partial class JourneyTests
         {
             var id = button.Properties.AutomationId.ValueOrDefault;
             var box = button.BoundingRectangle;
-            // An expander's heading stretches with the page; a button scrolled out of sight has no size.
-            if (string.IsNullOrEmpty(id) || button.Patterns.ExpandCollapse.IsSupported || box.Width <= 0 || box.Height <= 0)
+            // An expander's heading and a past analysis's row stretch with the page; a button
+            // scrolled out of sight has no size.
+            if (string.IsNullOrEmpty(id) || id.StartsWith("View-", StringComparison.Ordinal)
+                || button.Patterns.ExpandCollapse.IsSupported || box.Width <= 0 || box.Height <= 0)
             {
                 continue;
             }
@@ -285,7 +287,8 @@ public partial class JourneyTests
 
         Assert.True(Whole(), $"the chart can be seen whole: {app.Find("Chart").BoundingRectangle} in {view}");
         var chart = app.Find("Chart").BoundingRectangle;
-        Assert.True(chart.Width > view.Width * 0.8, $"the chart uses the width: {chart} in {view}");
+        // A page is no wider than is comfortably read (1160 at this scale), and a chart fills it.
+        Assert.True(chart.Width >= Math.Min(view.Width, 1160) - 96, $"the chart uses the width: {chart} in {view}");
 
         var target = new System.Drawing.Point(chart.Left + (chart.Width / 3), chart.Top + 60);
         var read = Retry.WhileFalse(

@@ -327,6 +327,12 @@ public partial class JourneyTests
         app.Find("TargetAmount").AsTextBox().Text = "1000000";
         Submit(app);
 
+        // The tax rules and their sources are folded away until asked for.
+        foreach (var fold in app.Window.FindAllDescendants(by => by.ByAutomationId("Fold")))
+        {
+            fold.Patterns.ExpandCollapse.Pattern.Expand();
+        }
+
         var text = Check(app, "results-after-tax");
         foreach (var expected in new[]
         {

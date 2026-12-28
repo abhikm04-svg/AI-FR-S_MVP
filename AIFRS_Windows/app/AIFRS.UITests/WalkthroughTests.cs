@@ -75,8 +75,17 @@ public partial class JourneyTests
         // The first screen, answered with the keyboard alone.
         app.Find("FirstRunDisclaimer");
         Step(app, "first-screen");
-        app.Find("Acknowledge").Focus();
+        // Keys go to whichever window is in front.
+        app.Window.SetForeground();
+        var accept = app.Find("Acknowledge");
+        accept.Focus();
+        Assert.True(
+            Retry.WhileFalse(() => accept.Properties.HasKeyboardFocus.ValueOrDefault, TimeSpan.FromSeconds(10)).Success,
+            "the button takes the keyboard");
         Keyboard.Press(VirtualKeyShort.ENTER);
+        Assert.True(
+            Retry.WhileTrue(() => app.Has("FirstRunDisclaimer"), TimeSpan.FromSeconds(30)).Success,
+            "Enter answers the first screen");
         app.WaitUntilReady();
         app.Find("Submit");
         Step(app, "goal-form");
