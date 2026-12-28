@@ -123,14 +123,20 @@ pattern!(
     LARGE_INDEX_SYMBOL,
     r"^([A-Z]*NIFTY(1|50)?(BEES|IETF|ETF|CASE|ADD|BETA|BETF|AXIS|ET)?|JUNIORBEES|SETFNIF50|SETFNN50|[A-Z]*NIF(ETF|TETF)|[A-Z]*NIF100(BEES|IETF)?|[A-Z]*NIFTY100(EW)?|[A-Z]*(NEXT|NXT)50(IETF|ETF|ADD|BETA)?|SNXT(30BEES|50BETA)|[A-Z]*NN50[A-Z]*|[A-Z]*SENSEX[A-Z]*|[A-Z]*SEN[SX]?ETF[A-Z]*|LICNETF(N50|SEN))\.NS$"
 );
-// An index of another country's companies, or one that picks or weighs by a factor.
+// An index of another country's companies.
 pattern!(
-    OTHER_INDEX_NAME,
-    r"(?i)s\s*&\s*p\s*500|nasdaq|hang\s*seng|msci|low\s*vol|quality|value|equal\s*weight|momentum|alpha"
+    FOREIGN_INDEX_NAME,
+    r"(?i)s\s*&\s*p\s*500|nasdaq|hang\s*seng|msci"
+);
+pattern!(FOREIGN_INDEX_SYMBOL, r"SP500");
+// One that picks or weighs by a factor. Where it states a size, it is that size.
+pattern!(
+    FACTOR_INDEX_NAME,
+    r"(?i)low\s*vol|quality|value|equal\s*weight|momentum|alpha"
 );
 pattern!(
-    OTHER_INDEX_SYMBOL,
-    r"SP500|LOWVOL|QUAL|VAL|EQUAL|EQ50|EW\.|NV20|MOM|ALPHA"
+    FACTOR_INDEX_SYMBOL,
+    r"LOWVOL|QUAL|VAL|EQUAL|EQ50|EW\.|NV20|MOM|ALPHA"
 );
 pattern!(SILVER, r"(?i)silver|silv|slvr");
 pattern!(CREDIT_RISK, r"(?i)credit\s*risk");
@@ -178,12 +184,12 @@ pub fn size_of(ticker: &str, name: &str, is_share: bool, category: Option<&str>)
         return ANY_SIZE;
     }
     let text = if listed { ticker } else { name };
-    let other = if listed {
-        &OTHER_INDEX_SYMBOL
+    let (foreign, factor) = if listed {
+        (&FOREIGN_INDEX_SYMBOL, &FACTOR_INDEX_SYMBOL)
     } else {
-        &OTHER_INDEX_NAME
+        (&FOREIGN_INDEX_NAME, &FACTOR_INDEX_NAME)
     };
-    if other.is_match(text) {
+    if foreign.is_match(text) {
         SMALL
     } else if MULTI_CAP_NAME.is_match(text) {
         MULTI_CAP
@@ -195,6 +201,8 @@ pub fn size_of(ticker: &str, name: &str, is_share: bool, category: Option<&str>)
         SMALL
     } else if MID_NAME.is_match(text) || (listed && text.contains("MID")) {
         MID
+    } else if factor.is_match(text) {
+        SMALL
     } else if WHOLE_MARKET_NAME.is_match(text) || (listed && text.contains("500")) {
         ANY_SIZE
     } else if is_large_index(ticker, name) {
@@ -411,6 +419,20 @@ mod tests {
                 capped_category("1", name, false, Some("Other Scheme - Index Funds")).is_some()
             );
         }
+        for (name, size) in [
+            ("UTI Nifty Midcap 150 Quality 50", MID),
+            ("Edelweiss Nifty Midcap150 Momentum 50", MID),
+            ("Kotak Nifty Midcap 150 Momentum 50", MID),
+            (
+                "UTI Nifty Midsmallcap 400 Momentum Quality 100",
+                MID_AND_SMALL,
+            ),
+            ("ABC Nifty Smallcap 250 Quality 50", SMALL),
+            ("ABC Nifty 500 Momentum 50", SMALL),
+        ] {
+            assert_eq!(fund("Other Scheme - Index Funds", name), size, "{name}");
+        }
+        assert_eq!(etf("MIDQ50ADD.NS"), MID);
         assert_eq!(etf("MONIFTY500.NS"), ANY_SIZE);
         let share = |index: Option<&str>| size_of("X.NS", "X Limited", true, index);
         assert_eq!(share(Some("Mid Cap")), MID);

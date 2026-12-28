@@ -339,10 +339,17 @@ fn equity<'a>(
     }
 
     if set.left > 1e-9 {
-        // Nothing may take it within the limits, so the largest companies do.
+        // Nothing may take it within the limits: an index fund does, then another fund,
+        // and a single company only when nothing else is held.
         let largest = held
             .iter_mut()
-            .min_by_key(|p| main_size(size_of(p.asset)))
+            .min_by_key(|p| {
+                (
+                    is_satellite(p.asset),
+                    large_index(p.asset).is_none(),
+                    main_size(size_of(p.asset)),
+                )
+            })
             .expect("a set has a member");
         largest.weight += set.left;
         if set.left >= SMALLEST {
@@ -760,6 +767,27 @@ mod tests {
             got.iter().zip(aim).all(|(g, w)| (g - w).abs() <= 1.0),
             "{got:?} {held:?} {notes}"
         );
+    }
+
+    #[test]
+    fn what_is_left_over_does_not_go_to_a_single_share_beside_a_fund() {
+        let nifty = asset("Nifty 50 Index", "equity", INDEX, 14.0);
+        let mid = asset("Mid fund", "equity", MID_CAP, 18.0);
+        let [sa, sb] = ["SA", "SB"].map(|name| {
+            let mut share = asset(name, "equity", "Large Cap", 25.0);
+            share.instrument_type = "Stocks".into();
+            share
+        });
+        for (funds, equity) in [
+            (vec![sa.clone(), sb.clone(), nifty.clone()], 75.0),
+            (vec![sa.clone(), sb, nifty.clone()], 60.0),
+            (vec![sa, nifty, mid], 75.0),
+        ] {
+            let (held, notes) = built(&funds, &[("equity", equity)], [0.70, 0.20, 0.10]);
+            assert!(held["SA"] <= SATELLITE_LIMIT + 1e-9, "{held:?}");
+            assert!(held["Nifty 50 Index"] > HOLDING_LIMIT, "{held:?}");
+            assert!(notes.contains("Nifty 50 Index takes"), "{notes}");
+        }
     }
 
     #[test]
