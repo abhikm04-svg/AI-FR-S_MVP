@@ -106,6 +106,7 @@ fn prefs(target: &str, capital: Option<f64>, amount: Option<f64>, years: f64) ->
             exit_load_pct: 5.0,
             trading_cost_pct: 2.0,
         }),
+        web_rules: false,
         instruments: vec!["Stocks".into(), "Mutual Funds/ETFs".into()],
         risk: Risk::One("Aggressive".into()),
         target_return: target.into(),
@@ -141,7 +142,7 @@ fn whole_run(histories: Vec<Series>, prefs: &UserPrefs) {
     let found = researcher::universe_metrics(&universe, &prices, &Default::default());
     let screened = analyst::screen(&found, prefs, &[]);
     let assessment = screened.assessment;
-    let shortlist = analyst::shortlist(&screened.eligible);
+    let shortlist = analyst::shortlist(&screened.eligible, true);
     let result = backtester::analyse(&backtester::Inputs {
         rates: None,
         shortlist: &shortlist,

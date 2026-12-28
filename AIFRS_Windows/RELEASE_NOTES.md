@@ -8,6 +8,7 @@ illustrative portfolio, backtests it and writes a report. It runs on your own PC
 
 ## New in 0.2.0
 
+- How holdings are chosen has changed. Each risk level now has a limit on equity; equity is split between large, mid and small companies; no one kind of equity fund takes more than a fifth; debt is spread across kinds of fund, with credit risk funds only at Aggressive or above; no shares are held for money needed within a year, and no sector or theme funds under five years. Gold is judged on its whole history. A risk range counts as its higher level. Saved analyses keep their figures.
 - A new look: light or dark as Windows is set, its own icon and title bar. High contrast follows your Windows colours.
 - Results begin with a suggested portfolio table, grouped into equity, debt and gold with subtotals. It is an illustrative mix worked out by fixed rules, not financial advice. Copied and saved reports start with it.
 - The goal form asks for your goal and amounts first, folds assumptions into one line, shows each mistake under its own box and starts from your last choices.

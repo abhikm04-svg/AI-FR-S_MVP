@@ -119,10 +119,14 @@ fn the_pipeline_matches_python() {
         .collect();
 
     for (name, scenario) in fixture["scenarios"].as_object().unwrap() {
-        let prefs: UserPrefs = serde_json::from_value(scenario["prefs"].clone()).unwrap();
+        let mut prefs: UserPrefs = serde_json::from_value(scenario["prefs"].clone()).unwrap();
+        // The web app's selection rules: this app's own differ on purpose (PLAN.md).
+        prefs.web_rules = true;
         let universe: Vec<AssetRef> = serde_json::from_value(scenario["universe"].clone()).unwrap();
 
-        let metrics = researcher::universe_metrics(&universe, &prices, &Default::default());
+        let mut metrics = researcher::universe_metrics(&universe, &prices, &Default::default());
+        // The category is kept for this app's own rules; the web app's metrics lack it.
+        metrics.iter_mut().for_each(|m| m.category = None);
         assert_matches(
             &format!("{name} metrics"),
             &scenario["metrics"],
@@ -150,7 +154,7 @@ fn the_pipeline_matches_python() {
             json!(scoring::no_match_message(&screen.assessment))
         );
 
-        let shortlist = analyst::shortlist(&screen.eligible);
+        let shortlist = analyst::shortlist(&screen.eligible, false);
         let outcome = backtester::analyse(&backtester::Inputs {
             rates: None,
             shortlist: &shortlist,

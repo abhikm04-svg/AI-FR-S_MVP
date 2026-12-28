@@ -5,6 +5,7 @@
 //! Chaining the years gives a record no hindsight went into, apart from the universe
 //! being today's survivors. No parameters are tuned, so nothing can overfit it.
 
+use crate::analysis::selection::Size;
 use crate::backtest::benchmark::{self as bm, Benchmarks};
 use crate::backtest::metrics::{clean_prices, compute_risk_stats};
 use crate::backtest::portfolio::{self as pf, Prices};
@@ -22,7 +23,7 @@ pub type MetricsAt<'a> = dyn Fn(&str, &Series) -> Option<AssetMetrics> + 'a;
 /// mix; `None` when nothing passed.
 pub type Chooser<'a> = dyn Fn(&[AssetMetrics]) -> Option<(Vec<AssetMetrics>, Mix)> + 'a;
 
-type Period = (Series, Option<Series>);
+type Period = (Series, Option<Series>, Vec<(String, f64)>);
 
 fn one_period(
     assets: &[(&str, Series)],
@@ -30,6 +31,7 @@ fn one_period(
     metrics_at: &MetricsAt,
     choose: &Chooser,
     benchmarks: &Benchmarks,
+    split: Option<Size>,
 ) -> Option<Period> {
     let mut known = Prices::new();
     let mut metrics = Vec::new();
@@ -44,7 +46,7 @@ fn one_period(
         }
     }
     let (shortlist, mix) = choose(&metrics)?;
-    let build = pf::build_portfolio(&shortlist, &known, &mix, None)?;
+    let build = pf::build_portfolio(&shortlist, &known, &mix, None, split)?;
 
     let exit = add_months(formation, 12);
     let held: Vec<Series> = build
@@ -66,6 +68,7 @@ fn one_period(
     Some((
         bm::rebalanced_curve(&frame, &weights),
         bm::policy_benchmark(&mix, benchmarks, &frame.dates),
+        build.weights,
     ))
 }
 
@@ -91,6 +94,7 @@ pub fn walk_forward_portfolio(
     metrics_at: &MetricsAt,
     choose: &Chooser,
     benchmarks: &Benchmarks,
+    split: Option<Size>,
 ) -> Option<OutOfSampleResult> {
     let assets: Vec<(&str, Series)> = tickers
         .iter()
@@ -102,7 +106,7 @@ pub fn walk_forward_portfolio(
     let mut periods: Vec<Period> = Vec::new();
     for step in (1..=MAX_STEPS).rev() {
         let formation = add_months(end, -12 * step);
-        match one_period(&assets, formation, metrics_at, choose, benchmarks) {
+        match one_period(&assets, formation, metrics_at, choose, benchmarks, split) {
             Some(period) => periods.push(period),
             // A gap would break the chain: keep only the run that reaches today.
             None => periods.clear(),
@@ -116,7 +120,7 @@ pub fn walk_forward_portfolio(
     // A benchmark is reported only when every year has one, so both cover the same years.
     let benched: Vec<(&Series, &Series)> = periods
         .iter()
-        .filter_map(|(p, b)| Some((p, b.as_ref()?)))
+        .filter_map(|(p, b, _)| Some((p, b.as_ref()?)))
         .collect();
     let complete = benched.len() == periods.len();
     let bench_stats = complete
@@ -139,5 +143,10 @@ pub fn walk_forward_portfolio(
         portfolio: pf::portfolio_stats(&stats),
         benchmark: bench_stats.as_ref().map(pf::portfolio_stats),
         periods_beating_benchmark: beating,
+        yearly_pct: periods
+            .iter()
+            .map(|(p, _, _)| num::round((growth(p) - 1.0) * 100.0, 2))
+            .collect(),
+        yearly_holdings: periods.into_iter().map(|p| p.2).collect(),
     })
 }

@@ -82,10 +82,12 @@ impl Market {
             let names = equities.clone()?;
             match self.nse.nifty500().await {
                 Ok(symbols) => {
-                    for symbol in symbols {
+                    for (symbol, size) in symbols {
                         let name = names.get(&symbol).unwrap_or(&symbol).clone();
                         let ticker = format!("{symbol}.NS");
-                        assets.insert(ticker.clone(), asset(ticker, name, STOCKS));
+                        let mut share = asset(ticker.clone(), name, STOCKS);
+                        share.category = Some(size.into());
+                        assets.insert(ticker, share);
                     }
                 }
                 // Guessing would put unscreened penny stocks into a portfolio.

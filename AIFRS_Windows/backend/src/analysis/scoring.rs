@@ -4,7 +4,8 @@
 //! Percentile scoring is done within an asset class, so a liquid fund is never ranked
 //! against a small-cap stock on raw return.
 
-use crate::analysis::goals::{DEBT, EQUITY, GOLD, ResolvedGoal};
+use crate::analysis::goals::{self, DEBT, EQUITY, GOLD, ResolvedGoal};
+use crate::analysis::selection;
 use crate::model::{AssetMetrics, GoalAssessment, Mix};
 use crate::num;
 use regex::Regex;
@@ -345,6 +346,7 @@ pub fn screen_for_goal(
     resolved: ResolvedGoal,
     user_cap_pct: f64,
     instruments: &[String],
+    risk: Option<&str>,
 ) -> ScreenResult {
     let ResolvedGoal {
         profile,
@@ -356,20 +358,55 @@ pub fn screen_for_goal(
     let dd_limit = profile.drawdown_limit_pct(years);
     let min_history = profile.min_history_years(years);
     let weights = profile.score_weights(years);
-    let ideal = profile.ideal_mix(years);
+    let mut ideal = profile.ideal_mix(years);
+    let equity_limit = risk.map(|risk| selection::equity_limit_pct(years, risk));
+    if let Some(limit) = equity_limit {
+        selection::limit_equity(&mut ideal, limit);
+    }
 
     let mut rejected = [0usize; 3];
+    let mut left_out: BTreeMap<&str, usize> = BTreeMap::new();
     let mut eligible: Vec<AssetMetrics> = Vec::new();
     for m in metrics {
-        match gate(m, min_history, vol_cap, dd_limit) {
+        if let Some(why) = risk.and_then(|risk| not_held(m, years, risk)) {
+            *left_out.entry(why).or_default() += 1;
+            continue;
+        }
+        // Gold is judged by gold's own swings over its history.
+        let (limit, m_judged) = if risk.is_some() && m.asset_class == GOLD {
+            let mut judged = m.clone();
+            judged.volatility_pct = m.vol_hist_pct.unwrap_or(m.volatility_pct);
+            (selection::GOLD_SWING_LIMIT_PCT, judged)
+        } else {
+            (vol_cap, m.clone())
+        };
+        match gate(&m_judged, min_history, limit, dd_limit) {
             Some(reason) => rejected[reason as usize] += 1,
             None => eligible.push(m.clone()),
         }
     }
 
-    let rows: Vec<_> = eligible.iter().map(metric_row).collect();
+    let credit = |m: &AssetMetrics| {
+        m.asset_class == DEBT && selection::is_credit_risk(&m.name, m.category.as_deref())
+    };
+    if risk.is_some() && eligible.iter().all(|m| m.asset_class != DEBT || credit(m)) {
+        let before = eligible.len();
+        eligible.retain(|m| !credit(m));
+        if before > eligible.len() {
+            left_out.insert(
+                "credit risk funds, as no other debt fund passed",
+                before - eligible.len(),
+            );
+        }
+    }
+
+    let mut rows: Vec<_> = eligible.iter().map(metric_row).collect();
     let groups: Vec<&str> = eligible.iter().map(|m| m.asset_class.as_str()).collect();
-    let scores = score_rows(&rows, &groups, &weights);
+    let scores = if risk.is_some() {
+        score_with_safety(&mut rows, &groups, &weights)
+    } else {
+        score_rows(&rows, &groups, &weights)
+    };
     for (m, score) in eligible.iter_mut().zip(scores) {
         m.goal_score = score.map(|s| num::round(s, 1));
     }
@@ -380,7 +417,28 @@ pub fn screen_for_goal(
     });
 
     let available: BTreeSet<&str> = eligible.iter().map(|m| m.asset_class.as_str()).collect();
-    let target_mix = adjust_mix(&ideal, &available);
+    let mut target_mix = adjust_mix(&ideal, &available);
+    // Gold never takes more than its share of the goal's mix from a class with nothing
+    // to hold, unless gold is all there is.
+    let gold_share = ideal.get(GOLD).copied().unwrap_or(0.0);
+    let gold_held = target_mix.get(GOLD).copied().unwrap_or(0.0);
+    let elsewhere = [DEBT, EQUITY]
+        .into_iter()
+        .find(|class| available.contains(class));
+    if risk.is_some()
+        && gold_held > gold_share
+        && let Some(class) = elsewhere
+    {
+        target_mix.insert(GOLD.into(), gold_share);
+        *target_mix.entry(class.into()).or_insert(0.0) += gold_held - gold_share;
+        target_mix.retain(|_, weight| *weight > 0.0);
+    }
+    // A class with nothing to hold must not push equity past its limit.
+    let spill = equity_limit.filter(|_| available.contains(DEBT));
+    if let Some(limit) = spill {
+        selection::limit_equity(&mut target_mix, limit);
+        target_mix.retain(|_, weight| *weight > 0.0);
+    }
 
     let mut constraints = vec![
         if vol_cap < NO_LIMIT {
@@ -391,6 +449,9 @@ pub fn screen_for_goal(
         format!("Maximum drawdown no worse than {}%", g(dd_limit)),
         format!("At least {} year(s) of price history", g(min_history)),
     ];
+    if risk.is_some() {
+        constraints[0].push_str(" (gold aside)");
+    }
     if instruments.iter().any(|i| i == "Mutual Funds/ETFs") {
         constraints.push(FUND_RULE.to_string());
     }
@@ -402,6 +463,36 @@ pub fn screen_for_goal(
         constraints.push(format!(
             "Excluded {volatility} assets above the volatility limit"
         ));
+    }
+    if let Some(limit) = equity_limit {
+        constraints.push(format!("Equity at most {}% of the portfolio", g(limit)));
+    }
+    if let Some(risk) = risk {
+        constraints.push(format!(
+            "Selected at the {risk} level: a range counts as its higher level. No shares are held for money needed within a year, and no sector or theme funds under five years"
+        ));
+        if target_mix.contains_key(EQUITY) {
+            let [large, mid, small] = selection::size_split(years, risk).map(|p| g(p * 100.0));
+            constraints.push(format!(
+                "Equity aimed at {large}% large, {mid}% mid and {small}% small companies, and at most 20% of the portfolio in any one kind of equity fund (large-company index funds aside)"
+            ));
+            constraints.push(
+                "A multi-cap fund counts as 50% large, 25% mid and 25% small. Flexi-cap, focused, tax saver and similar funds count as 70/20/10: an assumption, as their holdings are not read, and their real split may be quite different. It is also the split aimed at for Moderate over 5 to 10 years, so any such funds look like an exact fit there".into(),
+            );
+            constraints.push(
+                "How holdings are picked was changed after test results on past prices had been seen, so those results are not a fresh test of it".into(),
+            );
+        }
+        constraints.push(format!(
+            "Gold is judged by its swing over its whole history, at most {}%",
+            g(selection::GOLD_SWING_LIMIT_PCT)
+        ));
+        constraints.push(
+            "These limits are the app's own judgement, not advice or a finding from data".into(),
+        );
+    }
+    for (why, count) in left_out {
+        constraints.push(format!("Left out {count} {why}"));
     }
     if drawdown > 0 {
         constraints.push(format!(
@@ -430,6 +521,26 @@ pub fn screen_for_goal(
         warnings.push(format!(
             "Your risk band (up to {}% volatility) excludes most equity, which a {horizon} {goal_label} goal normally relies on for growth; expect lower returns than this goal usually targets.",
             g(user_cap_pct)
+        ));
+    }
+    if let Some(limit) = equity_limit
+        && target_mix.get(EQUITY).copied().unwrap_or(0.0) > limit + 0.01
+    {
+        warnings.push(format!(
+            "Nothing but equity could be held, so the {}% limit on equity for your risk level is not kept.",
+            g(limit)
+        ));
+    }
+    if risk.is_some()
+        && let Some(gold) = eligible.iter().find(|m| m.asset_class == GOLD)
+        && let Some(history) = gold.vol_hist_pct
+        && gold.volatility_pct > history * 1.25
+    {
+        warnings.push(format!(
+            "Gold swung about {}% over the past year against {}% over {} years.",
+            g(num::round(gold.volatility_pct, 0)),
+            g(num::round(history, 0)),
+            g(num::round(gold.history_years.unwrap_or(0.0), 0))
         ));
     }
     let can_hold = selectable_classes(instruments);
@@ -472,6 +583,74 @@ pub fn screen_for_goal(
         eligible,
         assessment,
     }
+}
+
+/// `score_rows` by this app's rules: debt is scored for safety, and a debt fund that
+/// hardly moves gets no ratios over its swing, which would otherwise decide its score.
+pub fn score_with_safety(
+    rows: &mut [BTreeMap<&str, f64>],
+    groups: &[&str],
+    weights: &BTreeMap<String, f64>,
+) -> Vec<Option<f64>> {
+    for (row, group) in rows.iter_mut().zip(groups) {
+        let swing = row
+            .get("vol_hist_pct")
+            .or_else(|| row.get("volatility_pct"));
+        if *group == DEBT && swing.is_some_and(|s| *s < selection::DEBT_SWING_FLOOR_PCT) {
+            for ratio in ["sharpe_hist", "sortino_ratio", "calmar_ratio"] {
+                row.remove(ratio);
+            }
+        }
+    }
+    let mut scores = score_rows(rows, groups, weights);
+    let safety = score_rows(rows, groups, &goals::defensive_weights());
+    for ((score, safe), group) in scores.iter_mut().zip(safety).zip(groups) {
+        if *group == DEBT {
+            *score = safe;
+        }
+    }
+    scores
+}
+
+/// What of an asset decides whether it is ever held.
+pub struct Traits<'a> {
+    pub class: &'a str,
+    pub ticker: &'a str,
+    pub name: &'a str,
+    pub category: Option<&'a str>,
+    pub thematic: bool,
+}
+
+/// Why a holding is not considered at all at this horizon and risk level.
+pub fn never_held(kind: &Traits, years: f64, risk: &str) -> Option<&'static str> {
+    match kind.class {
+        EQUITY if years <= selection::NO_EQUITY_YEARS => {
+            Some("shares and equity funds, not held for a year or less")
+        }
+        EQUITY if kind.thematic && years < selection::NO_THEMES_YEARS => {
+            Some("sector or theme funds, not held under 5 years")
+        }
+        GOLD if selection::is_silver(kind.ticker, kind.name, kind.category) => {
+            Some("silver funds, as silver is not gold")
+        }
+        DEBT if !selection::is_aggressive(risk)
+            && selection::is_credit_risk(kind.name, kind.category) =>
+        {
+            Some("credit risk funds, held only at Aggressive or above")
+        }
+        _ => None,
+    }
+}
+
+fn not_held(m: &AssetMetrics, years: f64, risk: &str) -> Option<&'static str> {
+    let kind = Traits {
+        class: &m.asset_class,
+        ticker: &m.ticker,
+        name: &m.name,
+        category: m.category.as_deref(),
+        thematic: m.thematic,
+    };
+    never_held(&kind, years, risk)
 }
 
 pub fn no_match_message(a: &GoalAssessment) -> String {
@@ -538,5 +717,30 @@ mod tests {
                 Some(Rejection::History)
             ));
         }
+    }
+
+    #[test]
+    fn a_debt_fund_that_hardly_moves_is_not_scored_by_its_ratios() {
+        let row = |swing: f64, sharpe: f64| {
+            BTreeMap::from([("vol_hist_pct", swing), ("sharpe_hist", sharpe)])
+        };
+        let weights = BTreeMap::from([("sharpe_hist".to_string(), 1.0)]);
+        let mut rows = [row(0.2, 9.0), row(3.0, 1.0), row(15.0, 2.0), row(16.0, 1.0)];
+        score_with_safety(&mut rows, &[DEBT, DEBT, EQUITY, EQUITY], &weights);
+        assert!(!rows[0].contains_key("sharpe_hist"));
+        assert!(rows[1].contains_key("sharpe_hist") && rows[2].contains_key("sharpe_hist"));
+    }
+
+    #[test]
+    fn a_theme_is_never_held_under_five_years_and_is_from_five() {
+        let theme = Traits {
+            class: EQUITY,
+            ticker: "1",
+            name: "ABC Pharma Fund",
+            category: Some("Equity Scheme - Sectoral/ Thematic"),
+            thematic: true,
+        };
+        assert!(never_held(&theme, 4.0, "Aggressive").is_some());
+        assert!(never_held(&theme, 5.0, "Moderate").is_none());
     }
 }

@@ -121,7 +121,8 @@ pub const SCHEMES: [(&str, &str, &str, &str); 6] = [
         "200004",
         "Tata Flexi Cap Fund",
         "Direct Plan",
-        "Equity Scheme - Flexi Cap Fund",
+        // Not a second flexi-cap: two of one category are never both held.
+        "Equity Scheme - Large Cap Fund",
     ),
 ];
 
@@ -289,8 +290,14 @@ async fn answer(State(fake): State<Arc<Fake>>, request: Request) -> Response {
     if last == "EQUITY_L.csv" {
         let mut csv = "SYMBOL,NAME OF COMPANY, SERIES, ISIN NUMBER\n".to_string();
         for symbol in EQUITIES {
-            // The invented statements' share is Infosys.
-            let isin = if symbol == "INFY" { "INE000TEST01" } else { "" };
+            // The ISINs of the invented holdings files; Infosys's is the statements' too.
+            let isin = match symbol {
+                "INFY" => "INE000TEST01",
+                "TCS" => "INE467B01029",
+                "M&M" => "INE101A01026",
+                "RELIANCE" => "INE002A01018",
+                _ => "",
+            };
             csv += &format!("{symbol},{symbol} LIMITED,EQ,{isin}\n");
         }
         return text(csv);

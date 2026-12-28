@@ -70,7 +70,7 @@ fn an_analysis_with_rates_uses_them_and_says_so() {
         let universe: Vec<AssetRef> = serde_json::from_value(scenario["universe"].clone()).unwrap();
         let metrics = researcher::universe_metrics(&universe, &prices, &Default::default());
         let screen = analyst::screen(&metrics, &prefs, &[]);
-        let shortlist = analyst::shortlist(&screen.eligible);
+        let shortlist = analyst::shortlist(&screen.eligible, true);
         let run = |rates: Option<&Rates>, universe: &[AssetRef]| {
             backtester::analyse(&backtester::Inputs {
                 rates,

@@ -2,6 +2,7 @@
 
 use crate::analysis::goals::resolve_goal;
 use crate::analysis::scoring::{is_investable_fund, no_match_message};
+use crate::analysis::selection;
 use crate::backtest::portfolio::Prices;
 use crate::db::Db;
 use crate::holdings::Holdings;
@@ -197,7 +198,10 @@ impl Engine {
             return Err(Stop(no_match_message(&screen.assessment)));
         }
         state.analyzed_metrics = self
-            .with_fundamentals(analyst::shortlist(&screen.eligible))
+            .with_fundamentals(analyst::shortlist(
+                &screen.eligible,
+                selection::risk_level(prefs).is_some(),
+            ))
             .await?;
         state.node_status = "backtesting".into();
         self.db.save_state(session, &state)?;

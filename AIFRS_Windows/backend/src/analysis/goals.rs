@@ -310,6 +310,14 @@ fn lookup<T: Copy>(table: &[(f64, T)], years: f64) -> T {
 
 pub const LONG_HORIZON_YEARS: f64 = 7.0;
 
+/// The score weights for something held for safety, whatever the goal.
+pub fn defensive_weights() -> BTreeMap<String, f64> {
+    DEFENSIVE_WEIGHTS
+        .iter()
+        .map(|(key, weight)| ((*key).to_string(), *weight))
+        .collect()
+}
+
 impl GoalProfile {
     pub fn ideal_mix(&self, years: f64) -> Mix {
         let [equity, debt, gold] = lookup(self.glidepath, years);

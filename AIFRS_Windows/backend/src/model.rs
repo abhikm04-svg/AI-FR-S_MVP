@@ -59,6 +59,9 @@ pub struct AssetMetrics {
     /// A sector or theme fund or ETF: concentrated by design.
     #[serde(default)]
     pub thematic: bool,
+    /// AMFI's category of a fund, or the size of the index a share is in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
 
     pub history_years: Option<f64>,
     pub cagr_pct: Option<f64>,
@@ -119,6 +122,9 @@ pub struct UserPrefs {
     /// Asks for results after tax and costs as well.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tax: Option<TaxChoice>,
+    /// Selects the funds by the web app's rules, for comparing the two. Never saved.
+    #[serde(skip)]
+    pub web_rules: bool,
 }
 
 /// The person's choices and the assumed costs. Percentages.
@@ -385,6 +391,12 @@ pub struct OutOfSampleResult {
     pub portfolio: PortfolioStats,
     pub benchmark: Option<PortfolioStats>,
     pub periods_beating_benchmark: usize,
+    /// Each year's return, oldest first, for comparing sets of rules. Not stored.
+    #[serde(skip)]
+    pub yearly_pct: Vec<f64>,
+    /// What was held each year, with each weight as a fraction.
+    #[serde(skip)]
+    pub yearly_holdings: Vec<Vec<(String, f64)>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

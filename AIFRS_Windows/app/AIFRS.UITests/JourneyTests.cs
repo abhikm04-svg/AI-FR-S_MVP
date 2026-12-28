@@ -380,7 +380,7 @@ public partial class JourneyTests
         foreach (var expected in new[]
         {
             "What if?", "Starting amount: ₹", "Risk level: Ultra Conservative",
-            "keeps three quarters of the equity for each level down", Flat(Legal.DisclaimerWithoutAi),
+            "holds no more equity than its limit", Flat(Legal.DisclaimerWithoutAi),
         })
         {
             // The whole screen in the message: CI is the only place this runs.

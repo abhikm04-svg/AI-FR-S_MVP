@@ -181,6 +181,14 @@ fn request() -> Value {
     })
 }
 
+/// A request whose portfolio keeps both flexi- and large-cap funds: at Aggressive the
+/// large-company share is small enough for them.
+fn both_funds_request() -> Value {
+    let mut wanted = request();
+    wanted["risk"] = json!("Aggressive");
+    wanted
+}
+
 fn report(detail: &Value) -> &str {
     detail["final_thesis"].as_str().unwrap()
 }
@@ -355,8 +363,9 @@ async fn a_target_below_the_money_put_in_is_not_called_a_chance() {
 async fn a_run_that_cannot_work_fails_with_the_reason_and_the_step() {
     let w = world().await;
     let mut impossible = request();
-    impossible["instruments"] = json!(["Gold/Commodities"]);
-    impossible["risk"] = json!("Ultra Conservative");
+    // Shares are not held for money needed within a year, so nothing is left.
+    impossible["instruments"] = json!(["Stocks"]);
+    impossible["horizon_years"] = json!(1);
     let detail = w.analyse(impossible).await;
     assert_eq!(detail["status"], "failed");
     let events = w.events(detail["id"].as_str().unwrap()).await;
@@ -1102,10 +1111,11 @@ async fn what_if_answers_from_the_finished_analysis() {
     assert!(
         safer["notes"]
             .to_string()
-            .contains("keeps three quarters of the equity for each level down")
+            .contains("holds no more equity than its limit")
     );
     let equity = |answer: &Value| answer["mix"]["equity"].as_f64().unwrap();
-    assert!((equity(&safer) - equity(&same) * 0.5625).abs() < 1e-6);
+    // The level's limit: a fifth.
+    assert!((equity(&safer) - 20.0).abs() < 1e-6, "{}", safer["mix"]);
     let total: f64 = safer["mix"]
         .as_object()
         .unwrap()
@@ -1122,11 +1132,7 @@ async fn what_if_answers_from_the_finished_analysis() {
         .post(&path, moved(&start, &json!({"risk": "Very Aggressive"})))
         .await;
     assert_eq!(bolder["goal_outcome"], same["goal_outcome"]);
-    assert!(
-        bolder["notes"]
-            .to_string()
-            .contains("the most your goal allows")
-    );
+    assert!(bolder["notes"].to_string().contains("keeps the same mix"));
 
     // Each slider has limits, and a question needs every value.
     for bad in [
@@ -1609,7 +1615,7 @@ async fn the_ai_sees_only_allowed_figures_and_only_after_agreement() {
 async fn a_finished_analysis_shows_what_its_funds_hold_in_common() {
     let w = world().await;
     w.ingest().await;
-    let detail = w.analyse(request()).await;
+    let detail = w.analyse(both_funds_request()).await;
     let overlap = &detail["overlap"];
     // Tata's file is read; the other fund's house is not asked, so its
     // overlap is unknown and never 0.
@@ -1617,11 +1623,11 @@ async fn a_finished_analysis_shows_what_its_funds_hold_in_common() {
     assert!(overlap["funds"][0]["unknown_because"].is_string());
     assert_eq!(overlap["funds"][1]["unknown_because"], Value::Null);
     assert_eq!(overlap["pairs"][0]["overlap_pct"], Value::Null);
-    assert_eq!(overlap["unknown_pct"], json!(25.0));
-    // 25% of the portfolio in a fund with 5% in Infosys, and 10% held directly.
+    assert_eq!(overlap["unknown_pct"], json!(20.0));
+    // 20% of the portfolio in a fund with 7% in M&M, and 10% held directly.
     let first = &overlap["largest_stocks"][0];
-    assert_eq!(first["portfolio_pct"], json!(11.25));
-    assert_eq!(first["through_funds_pct"], json!(1.25));
+    assert_eq!(first["portfolio_pct"], json!(11.4));
+    assert_eq!(first["through_funds_pct"], json!(1.4));
     assert_eq!(first["held_directly_pct"], json!(10.0));
     assert_eq!(w.fake.hits("/ppfas"), 0, "no fund of this house is held");
 }
@@ -1717,7 +1723,7 @@ fn day_text() -> String {
 async fn a_file_the_person_opens_fills_in_an_unknown_fund() {
     let w = world().await;
     w.ingest().await;
-    let detail = w.analyse(request()).await;
+    let detail = w.analyse(both_funds_request()).await;
     let unknown = detail["overlap"]["funds"][0].clone();
     let name = unknown["name"].as_str().unwrap().to_string();
     let id = detail["id"].as_str().unwrap().to_string();
