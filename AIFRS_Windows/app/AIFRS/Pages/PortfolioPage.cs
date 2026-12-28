@@ -101,7 +101,7 @@ internal sealed partial class PortfolioPage : UserControl
         }
 
         plan.SelectedIndex = 0;
-        var date = Box("Date (year-month-day)", "CheckInDate", today, 160);
+        var date = Box("Date (like 31 Mar 2027)", "CheckInDate", Format.Day(today), 160);
         var value = Box("Worth (₹)", "CheckInValue", worth, 140);
         var invested = Box("Put in up to then (₹)", "CheckInInvested", put, 160);
         var record = Ui.Button("Record check-in", "RecordCheckIn", () => _shell.Do(async () =>
