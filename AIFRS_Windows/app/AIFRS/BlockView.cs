@@ -332,7 +332,7 @@ internal static class BlockView
                 var track = new Grid { Width = 96, Height = 4, HorizontalAlignment = HorizontalAlignment.Right };
                 track.Children.Add(new Rectangle { Fill = Theme.Line, RadiusX = 2, RadiusY = 2 });
                 track.Children.Add(new Rectangle { Fill = colour, RadiusX = 2, RadiusY = 2, Width = 96 * Math.Clamp(holding.Percent, 0, 100) / 100, HorizontalAlignment = HorizontalAlignment.Left });
-                var row = Line(Ui.Column(2, Ui.Text(holding.Name), Ui.Muted(holding.Detail)), Ui.Column(2, share, track), money ? Money(holding.Amount, holding.Monthly) : null);
+                var row = Line(Ui.Column(2, Ui.Text(holding.Name).Id("SuggestedHolding"), Ui.Muted(holding.Detail)), Ui.Column(2, share, track), money ? Money(holding.Amount, holding.Monthly) : null);
                 rows.Children.Add(new Border { Child = row, BorderBrush = Theme.Line, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 8, 0, 8) });
             }
 
@@ -344,7 +344,6 @@ internal static class BlockView
 
         // The largest class beside the others where the window is wide, one under another where not.
         var all = Ui.Column(8);
-        all.Id("SuggestedPortfolio");
         if (cards.Count > 1)
         {
             all.Children.Add(Ui.TwoUp(cards[0], Ui.Column(8, [.. cards.Skip(1)]), needs: 1200));

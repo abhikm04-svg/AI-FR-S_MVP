@@ -146,7 +146,8 @@ public partial class JourneyTests
             Retry.WhileFalse(() => app.Has("CopyReport"), TimeSpan.FromMinutes(3)).Success,
             "the report appeared: " + app.ScreenText());
         // What matters most is there without scrolling.
-        Assert.False(app.Find("SuggestedPortfolio").IsOffscreen, "the suggested portfolio is in view");
+        // A holding's own row: the panel around them is not something automation can see.
+        Assert.False(app.Find("SuggestedHolding").IsOffscreen, "the suggested portfolio is in view");
         Shows(app, Results.PortfolioTitle);
         Step(app, "results-top");
 
