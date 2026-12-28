@@ -1616,10 +1616,10 @@ async fn a_finished_analysis_shows_what_its_funds_hold_in_common() {
     assert_eq!(overlap["funds"][1]["unknown_because"], Value::Null);
     assert_eq!(overlap["pairs"][0]["overlap_pct"], Value::Null);
     assert_eq!(overlap["unknown_pct"], json!(20.0));
-    // 20% of the portfolio in a fund with 5% in Infosys, and 10% held directly.
+    // 20% of the portfolio in a fund with 7% in M&M, and 10% held directly.
     let first = &overlap["largest_stocks"][0];
-    assert_eq!(first["portfolio_pct"], json!(11.0));
-    assert_eq!(first["through_funds_pct"], json!(1.0));
+    assert_eq!(first["portfolio_pct"], json!(11.4));
+    assert_eq!(first["through_funds_pct"], json!(1.4));
     assert_eq!(first["held_directly_pct"], json!(10.0));
     assert_eq!(w.fake.hits("/ppfas"), 0, "no fund of this house is held");
 }

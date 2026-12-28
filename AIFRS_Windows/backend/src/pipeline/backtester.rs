@@ -159,14 +159,14 @@ fn goal_scores(
         .collect()
 }
 
-fn validate_screen(
+/// The assets the screen check ranks, each with its class.
+fn ranked(
     universe: &[AssetRef],
     universe_prices: &Prices,
     assessment: &GoalAssessment,
-    safe: &SafeRate,
     risk: Option<&str>,
-) -> Result<ScreenValidation, &'static str> {
-    let groups: Vec<(String, String)> = universe
+) -> Vec<(String, String)> {
+    universe
         .iter()
         .filter(|a| universe_prices.contains_key(&a.ticker))
         .filter_map(|a| {
@@ -186,7 +186,17 @@ fn validate_screen(
             (!never && assessment.target_mix.contains_key(class))
                 .then(|| (a.ticker.clone(), class.to_string()))
         })
-        .collect();
+        .collect()
+}
+
+fn validate_screen(
+    universe: &[AssetRef],
+    universe_prices: &Prices,
+    assessment: &GoalAssessment,
+    safe: &SafeRate,
+    risk: Option<&str>,
+) -> Result<ScreenValidation, &'static str> {
+    let groups = ranked(universe, universe_prices, assessment, risk);
     walk_forward(
         universe_prices,
         &groups,
@@ -543,4 +553,43 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
             limitations: limitations(&benchmarks, notes, prefs.tax.is_some(), used_rates),
         },
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_screen_check_ranks_no_theme_under_five_years() {
+        let universe: Vec<AssetRef> = [
+            ("1", "Equity Scheme - Sectoral/ Thematic"),
+            ("2", "Equity Scheme - Large Cap Fund"),
+        ]
+        .iter()
+        .map(|(ticker, category)| AssetRef {
+            ticker: (*ticker).into(),
+            name: format!("Fund {ticker}"),
+            instrument_type: MF_INSTRUMENT.into(),
+            category: Some((*category).into()),
+        })
+        .collect();
+        let prices: Prices = universe
+            .iter()
+            .map(|a| (a.ticker.clone(), Series::default()))
+            .collect();
+        let at = |years: f64| {
+            let assessment: GoalAssessment = serde_json::from_value(serde_json::json!({
+                "goal_type": "wealth_creation", "goal_label": "Wealth creation",
+                "horizon_years": years, "ideal_mix": {"equity": 100.0},
+                "target_mix": {"equity": 100.0}, "effective_max_volatility_pct": 20.0,
+                "goal_volatility_cap_pct": 20.0, "user_volatility_cap_pct": 20.0,
+                "max_drawdown_limit_pct": -30.0, "min_history_years": 3.0, "score_weights": {},
+                "candidates_considered": 2, "candidates_eligible": 2,
+                "constraints": [], "warnings": []
+            }))
+            .expect("an assessment");
+            ranked(&universe, &prices, &assessment, Some("Moderate")).len()
+        };
+        assert_eq!((at(4.0), at(5.0)), (1, 2));
+    }
 }

@@ -19,6 +19,8 @@ const SPREAD_DEBT_ABOVE: f64 = 10.0;
 /// No debt fund takes more than this part of the debt share.
 const DEBT_FUND_PART: f64 = 0.6;
 const CORRELATION_LIMIT: f64 = 0.9;
+/// A size may miss its share by this much before a better-ranked holding gives way.
+const SPLIT_LEEWAY: f64 = 5.0;
 /// Less than this is not worth a holding.
 const SMALLEST: f64 = 0.5;
 const VOLATILITY_FLOOR_PCT: f64 = 0.5;
@@ -185,6 +187,47 @@ impl<'a> Equity<'a, '_> {
         }
         chosen
     }
+
+    /// Where `chosen` cannot hold `needed` and no holding is left to add, swaps the
+    /// lowest-ranked limited ones for later candidates that may hold more.
+    fn make_room(
+        &self,
+        chosen: &mut [&'a AssetMetrics],
+        candidates: &[&'a AssetMetrics],
+        needed: f64,
+    ) {
+        while chosen.iter().map(|m| self.room(m)).sum::<f64>() < needed - 1e-9 {
+            let swap = (0..chosen.len()).rev().find_map(|i| {
+                let room = self.room(chosen[i]);
+                let fits = |m: &&&AssetMetrics| {
+                    let own = category(m);
+                    self.room(m) > room
+                        && self.may_add(m)
+                        && chosen.iter().all(|c| c.ticker != m.ticker)
+                        && (own.is_none()
+                            || chosen
+                                .iter()
+                                .enumerate()
+                                .all(|(j, c)| j == i || category(c) != own))
+                };
+                let distinct = |m: &&&AssetMetrics| {
+                    let others = self.held.iter().map(|p| p.asset);
+                    let kept = chosen.iter().enumerate().filter(|(j, _)| *j != i);
+                    !moves_with(m, others.chain(kept.map(|(_, c)| *c)), self.prices)
+                };
+                candidates
+                    .iter()
+                    .filter(fits)
+                    .find(distinct)
+                    .or_else(|| candidates.iter().find(fits))
+                    .map(|&m| (i, m))
+            });
+            let Some((i, m)) = swap else {
+                break;
+            };
+            chosen[i] = m;
+        }
+    }
 }
 
 fn equity<'a>(
@@ -234,6 +277,15 @@ fn equity<'a>(
             }
             chosen = more;
         }
+        // What the smaller sizes, a holding each, cannot take will fall to this one.
+        let smaller: f64 = (size + 1..3)
+            .filter(|&s| need[s] >= SMALLEST)
+            .filter_map(|s| of_size[s].iter().map(|m| state.room(m)).reduce(f64::max))
+            .sum();
+        let left_over = share - placed - smaller;
+        let needed = left_over.max(wanted - SPLIT_LEEWAY);
+        state.make_room(&mut chosen, &of_size[size], needed);
+        let wanted = wanted.max(left_over.min(chosen.iter().map(|m| state.room(m)).sum()));
         let pull: Vec<f64> = chosen
             .iter()
             .map(|m| 1.0 / swing(m, VOLATILITY_FLOOR_PCT))
@@ -570,6 +622,54 @@ mod tests {
         assert!(held["Big fund"] <= 20.0, "{held:?}");
         assert!(held["Nifty 50 index"] <= 25.0, "{held:?}");
         assert!(!notes.contains("more than the limits allow"), "{notes}");
+    }
+
+    #[test]
+    fn shares_and_limited_funds_ranked_first_do_not_crowd_out_what_keeps_the_limits() {
+        let share = |name: &str| {
+            let mut stock = asset(name, "equity", "Large Cap", 25.0);
+            stock.instrument_type = "Stocks".into();
+            stock
+        };
+        let flexi = |name: &str| {
+            let category = format!("Equity Scheme - {name} Fund");
+            asset(name, "equity", &category, 15.0)
+        };
+        let cases = [
+            (vec![share("SA"), share("SB")], 75.0, [0.60, 0.25, 0.15]),
+            (vec![share("SA"), share("SB")], 85.0, [0.50, 0.25, 0.25]),
+            (vec![share("SA")], 85.0, [0.50, 0.25, 0.25]),
+            (
+                vec![flexi("Flexi Cap"), flexi("Value")],
+                85.0,
+                [0.50, 0.25, 0.25],
+            ),
+            (vec![share("SA"), share("SB")], 60.0, [0.70, 0.20, 0.10]),
+            (vec![share("SA"), share("SB")], 90.0, [0.50, 0.25, 0.25]),
+        ];
+        for (first, equity_share, split) in cases {
+            let mut funds = first;
+            funds.extend(equity_funds());
+            let (held, notes) = built(&funds, &[("equity", equity_share)], split);
+            assert!(notes.is_empty(), "{equity_share} {held:?} {notes}");
+            for (name, weight) in &held {
+                let most = match name.as_str() {
+                    "SA" | "SB" => 10.0,
+                    "Nifty 50 index" | "Nifty Next 50 index" => 25.0,
+                    _ => 20.0,
+                };
+                assert!(*weight <= most + 0.01, "{equity_share} {name} {held:?}");
+            }
+            let large: f64 = held
+                .iter()
+                .filter(|(name, _)| !name.starts_with("Mid") && !name.starts_with("Small"))
+                .map(|(_, w)| w)
+                .sum();
+            assert!(
+                large >= split[0] * equity_share - 0.1,
+                "{equity_share} {held:?}"
+            );
+        }
     }
 
     #[test]

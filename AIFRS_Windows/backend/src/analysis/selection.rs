@@ -117,7 +117,16 @@ pattern!(
 // Read off the list of traded funds that `examples/compare_rules.rs` prints.
 pattern!(
     LARGE_INDEX_SYMBOL,
-    r"^([A-Z]*NIFTY(1|50)?(BEES|IETF|ETF|CASE|ADD|BETA|BETF|AXIS|ET)?|JUNIORBEES|SETFNIF50|SETFNN50|[A-Z]*NIF(ETF|TETF)|[A-Z]*NIF100(BEES|IETF)?|[A-Z]*NIFTY100(EW)?|[A-Z]*(NEXT|NXT)50(IETF|ETF|ADD|BETA)?|SNXT(30BEES|50BETA)|[A-Z]*NN50[A-Z]*|[A-Z]*SENSEX[A-Z]*|[A-Z]*SEN[SX]?ETF[A-Z]*|LICNETF(N50|SEN)|NV20(BEES|IETF)?)\.NS$"
+    r"^([A-Z]*NIFTY(1|50)?(BEES|IETF|ETF|CASE|ADD|BETA|BETF|AXIS|ET)?|JUNIORBEES|SETFNIF50|SETFNN50|[A-Z]*NIF(ETF|TETF)|[A-Z]*NIF100(BEES|IETF)?|[A-Z]*NIFTY100(EW)?|[A-Z]*(NEXT|NXT)50(IETF|ETF|ADD|BETA)?|SNXT(30BEES|50BETA)|[A-Z]*NN50[A-Z]*|[A-Z]*SENSEX[A-Z]*|[A-Z]*SEN[SX]?ETF[A-Z]*|LICNETF(N50|SEN))\.NS$"
+);
+// An index of another country's companies, or one that picks or weighs by a factor.
+pattern!(
+    OTHER_INDEX_NAME,
+    r"(?i)s\s*&\s*p\s*500|nasdaq|hang\s*seng|msci|low\s*vol|quality|value|equal\s*weight|momentum|alpha"
+);
+pattern!(
+    OTHER_INDEX_SYMBOL,
+    r"SP500|LOWVOL|QUAL|VAL|EQUAL|EQ50|EW\.|NV20|MOM|ALPHA"
 );
 pattern!(SILVER, r"(?i)silver|silv|slvr");
 pattern!(CREDIT_RISK, r"(?i)credit\s*risk");
@@ -162,7 +171,14 @@ pub fn size_of(ticker: &str, name: &str, is_share: bool, category: Option<&str>)
         return ANY_SIZE;
     }
     let text = if listed { ticker } else { name };
-    if LARGE_MID_NAME.is_match(text) {
+    let other = if listed {
+        &OTHER_INDEX_SYMBOL
+    } else {
+        &OTHER_INDEX_NAME
+    };
+    if other.is_match(text) {
+        SMALL
+    } else if LARGE_MID_NAME.is_match(text) {
         LARGE_AND_MID
     } else if MID_SMALL_NAME.is_match(text) {
         MID_AND_SMALL
@@ -347,7 +363,6 @@ mod tests {
             "NEXT50BETA.NS",
             "GROWWNXT50.NS",
             "SNXT30BEES.NS",
-            "NV20BEES.NS",
         ] {
             assert_eq!(etf(large), LARGE, "{large}");
         }
@@ -359,10 +374,23 @@ mod tests {
             "BANKBEES.NS",
             "BANKNIFTY1.NS",
             "EBANKNIFTY.NS",
+            "MOSP500.NS",
+            "NV20BEES.NS",
+            "NIFTY100EW.NS",
+            "LOWVOLIETF.NS",
+            "EQUAL50ADD.NS",
         ] {
             assert_eq!(etf(other), SMALL, "{other}");
         }
-        for name in ["ABC Nifty Microcap 250", "ABC Nasdaq 100 Index Fund"] {
+        for name in [
+            "ABC Nifty Microcap 250",
+            "ABC Nasdaq 100 Index Fund",
+            "Motilal Oswal S&P 500 Index Fund",
+            "UTI Nifty 100 Low Volatility 30",
+            "HDFC NIFTY100 Quality 30",
+            "ABC Nifty 50 Value 20",
+            "ABC Nifty 50 Equal Weight",
+        ] {
             assert_eq!(fund("Other Scheme - Index Funds", name), SMALL, "{name}");
             assert!(
                 capped_category("1", name, false, Some("Other Scheme - Index Funds")).is_some()

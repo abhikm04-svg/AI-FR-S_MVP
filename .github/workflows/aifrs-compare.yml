@@ -1,4 +1,4 @@
-# Temporary: one comparison of the old and new selection rules on live prices (rerun).
+# Temporary: one comparison of the old and new selection rules on live prices (rerun 2).
 name: AIFRS compare (temporary)
 on:
   push:
