@@ -647,7 +647,7 @@ swing, including where the new rules do worse. The numbers above are fixed befor
 not adjusted to it. It needs real price history; if that cannot be fetched here, the pull request says
 it was not run.
 
-**Old rules against new, run twice on 28 December 2026** (`cargo run --release --example compare_rules`:
+**Old rules against new, run on 28 December 2026** (`cargo run --release --example compare_rules`:
 the out-of-sample test on live prices, the five cases fixed beforehand, no limit or table adjusted to the
 results). The first run is the first version of the new rules. The final run is what ships, after review
 changed how holdings are picked. Return is per year, chained; fall is the worst fall; swing is volatility.
@@ -660,10 +660,10 @@ All in %.
 | | final | 21.0, 19.0, 13.5, 3.3 | 14.0 | -12.6 | 9.9 | 11.4 |
 | Retirement 25y, Aggressive | old | 19.5, 23.1, 6.5, 2.7 | 12.7 | -13.2 | 10.2 | 11.5 |
 | | first run | 20.3, 16.0, 8.6, 7.0 | 12.8 | -13.8 | 9.8 | 11.4 |
-| | final | 23.2, 20.6, 12.7, 7.7 | 15.9 | -10.8 | 10.1 | 11.4 |
+| | final | 24.2, 20.6, 12.7, 7.7 | 16.1 | -10.8 | 10.0 | 11.4 |
 | Wealth 10y, Moderate | old | 28.6, 27.0, 6.5, 2.7 | 15.6 | -12.6 | 9.8 | 11.5 |
 | | first run | 28.5, 27.2, 8.6, 4.2 | 16.6 | -10.8 | 9.7 | 11.4 |
-| | final | 27.5, 18.4, 10.8, 3.4 | 14.7 | -11.8 | 9.2 | 11.5 |
+| | final | 27.5, 18.4, 14.0, 3.4 | 15.5 | -10.2 | 9.1 | 11.5 |
 | Wealth 1y, Moderate | old | 9.2, 4.8, 18.1, 15.2, 14.9, 5.6 | 11.2 | -6.2 | 5.7 | 10.9 |
 | | final | 3.4, 5.6, 7.8, 8.6, 13.9, 4.3 | 7.2 | -2.3 | 1.9 | 9.0 |
 | Home 5y, Conservative | old | 3.9, 4.9, 7.6, 7.6, 7.2, 6.2 | 6.2 | -4.2 | 1.8 | 7.5 |
@@ -673,14 +673,30 @@ Where the new rules do worse than the old:
 
 - **Retirement, Moderate:** 1.6 points less return a year, the same fall and a little more swing. The first
   run had this case ahead of the old rules; it no longer is.
-- **Wealth 10 years, Moderate:** 0.9 points less return, with a smaller fall and less swing.
+- **Wealth 10 years, Moderate:** 0.1 point less return, with a smaller fall and less swing: about the same.
 - **One year:** much less return (it holds no shares, as decided), and it trailed its own benchmark in all
   six years. The fall and swing were far smaller.
 - **Home in 5 years, Conservative:** worse on every measure: less return, a deeper fall and more swing.
 
-Retirement, Aggressive does better than the old rules on all three. Four to six years of one market, with
-only today's funds, is weak evidence either way, and the change between the two runs of the new rules shows
-how much the figures move with which funds are picked.
+Retirement, Aggressive does better than the old rules on return and fall, with much the same swing.
+
+**None of this is a fresh test.** The way holdings are picked was changed three times after results had been
+seen, each time to make the written rule work, and one fact (multi-cap funds) was corrected after that. The
+limits and the split table did not change. Every version that was run, as return / worst fall / swing:
+
+| Version of the new rules | Retirement Moderate | Retirement Aggressive | Wealth 10y Moderate |
+|---|---|---|---|
+| 1. As first written | 16.6 / -10.8 / 9.7 | 12.8 / -13.8 / 9.8 | as Retirement |
+| 2. Near-copies, shortlist and index sizes fixed | 16.3 / -10.8 / 9.5 | 12.5 / -13.8 / 9.6 | as Retirement |
+| 3. Room made for holdings that may hold more | 14.3 / -14.0 / 9.8 | 13.2 / -15.5 / 9.9 | 13.6 / -10.9 / 9.6 |
+| 4. The stated size split enforced | 15.2 / -10.4 / 9.7 | 15.0 / -13.5 / 10.1 | 13.6 / -10.9 / 9.6 |
+| 5. Holdings picked as a whole set | 14.0 / -12.6 / 9.9 | 15.9 / -10.8 / 10.1 | 14.7 / -11.8 / 9.2 |
+| 6. Final: multi-cap counted 50/25/25 | 14.0 / -12.6 / 9.9 | 16.1 / -10.8 / 10.0 | 15.5 / -10.2 / 9.1 |
+
+One year and Home in 5 years came out the same in every version. Over the same four years the Moderate
+long cases moved by 2 to 3 points a year between versions, which is more than the gap to the old rules.
+
+Four to six years of one market, with only today's funds, is weak evidence either way.
 
 **Why Retirement and Wealth, both Moderate, once matched.** In the first version, shares and capped funds
 ranked first used up the limits, so the mid and small-company parts were not met and both cases fell to the
