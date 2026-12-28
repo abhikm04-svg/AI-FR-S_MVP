@@ -69,18 +69,6 @@ fn swing(m: &AssetMetrics, floor: f64) -> f64 {
     m.vol_hist_pct.unwrap_or(m.volatility_pct).max(floor)
 }
 
-fn moves_with<'a>(
-    m: &AssetMetrics,
-    held: impl Iterator<Item = &'a AssetMetrics>,
-    prices: &Prices,
-) -> bool {
-    let mut held = held;
-    held.any(|other| {
-        return_correlation(&prices[&m.ticker], &prices[&other.ticker])
-            .is_some_and(|c| c > CORRELATION_LIMIT)
-    })
-}
-
 /// Splits `amount` in proportion to `pull`, holding each part to its limit and handing
 /// the excess to those still below theirs. What fits nowhere is left out.
 fn share_out(amount: f64, pull: &[f64], limits: &[f64]) -> Vec<f64> {
@@ -104,127 +92,173 @@ fn share_out(amount: f64, pull: &[f64], limits: &[f64]) -> Vec<f64> {
     parts
 }
 
-struct Equity<'a, 'b> {
-    held: Vec<Picked<'a>>,
-    used: BTreeMap<String, f64>,
-    has_core: bool,
-    prices: &'b Prices,
+/// The large-company index a fund or ETF follows: Next 50, or one of those that move as
+/// the Nifty 50 does. Prices alone do not show it: two ETFs on one index trade apart.
+fn large_index(m: &AssetMetrics) -> Option<bool> {
+    let traded = m.ticker.ends_with(".NS");
+    let indexed = traded
+        || m.category
+            .as_deref()
+            .is_some_and(|c| c.to_lowercase().contains("index"));
+    if is_satellite(m) || !indexed || category(m).is_some() {
+        return None;
+    }
+    let text = if traded { &m.ticker } else { &m.name }.to_lowercase();
+    Some(
+        ["next 50", "next50", "nxt50", "nn50", "junior"]
+            .iter()
+            .any(|next| text.contains(next)),
+    )
 }
 
-impl<'a> Equity<'a, '_> {
-    /// The most `m` may still take.
-    fn room(&self, m: &AssetMetrics) -> f64 {
-        let mut room = HOLDING_LIMIT;
-        if is_satellite(m) && self.has_core {
-            room = SATELLITE_LIMIT;
-        }
-        let has: f64 = self
-            .held
+/// Whether holding both would be much the same as holding one.
+fn near_copies(a: &AssetMetrics, b: &AssetMetrics, prices: &Prices) -> bool {
+    large_index(a).is_some_and(|index| large_index(b) == Some(index))
+        || return_correlation(&prices[&a.ticker], &prices[&b.ticker])
+            .is_some_and(|c| c > CORRELATION_LIMIT)
+}
+
+/// Excess in a smaller size costs more than in a larger one, so that what does not fit
+/// goes up in size.
+const SIZE_COST: [f64; 3] = [1.0, 1.25, 1.5];
+/// A set this near the split, in points so weighed, meets it.
+const MET: f64 = 1.0;
+/// Candidates of one kind that are tried; more cannot change which sets are possible.
+const OF_A_KIND: usize = 2;
+
+/// One set of equity holdings and its weights.
+struct Set {
+    members: Vec<usize>,
+    weights: Vec<f64>,
+    /// What the limits leave no room for.
+    left: f64,
+    /// How far it is from the size split.
+    off: f64,
+}
+
+struct Search<'a, 'b> {
+    candidates: Vec<&'a AssetMetrics>,
+    sizes: Vec<Size>,
+    limits: Vec<f64>,
+    prices: &'b Prices,
+    share: f64,
+    split: Size,
+    has_core: bool,
+}
+
+impl Search<'_, '_> {
+    fn off(&self, members: &[usize], weights: &[f64]) -> f64 {
+        (0..3)
+            .map(|size| {
+                let got: f64 = members
+                    .iter()
+                    .zip(weights)
+                    .map(|(&i, w)| w * self.sizes[i][size])
+                    .sum();
+                SIZE_COST[size] * (got - self.split[size] * self.share).abs()
+            })
+            .sum()
+    }
+
+    /// Weights for `members`: by inverse swing, then moved between holdings for as long
+    /// as that brings them nearer the split.
+    fn weigh(&self, members: &[usize]) -> Set {
+        let limits: Vec<f64> = members.iter().map(|&i| self.limits[i]).collect();
+        let pull: Vec<f64> = members
             .iter()
-            .filter(|p| p.asset.ticker == m.ticker)
-            .map(|p| p.weight)
-            .sum();
-        room -= has;
-        if let Some(category) = category(m) {
-            room = room.min(CATEGORY_LIMIT - self.used.get(&category).copied().unwrap_or(0.0));
-        }
-        room.max(0.0)
-    }
-
-    fn may_add(&self, m: &AssetMetrics) -> bool {
-        let satellites = self.held.iter().filter(|p| is_satellite(p.asset)).count();
-        self.held.iter().all(|p| p.asset.ticker != m.ticker)
-            && !(is_satellite(m) && self.has_core && satellites >= SATELLITES)
-            && self.room(m) >= SMALLEST
-    }
-
-    fn add(&mut self, asset: &'a AssetMetrics, weight: f64) {
-        if let Some(category) = category(asset) {
-            *self.used.entry(category).or_default() += weight;
-        }
-        match self
-            .held
-            .iter_mut()
-            .find(|p| p.asset.ticker == asset.ticker)
-        {
-            Some(p) => p.weight += weight,
-            None => self.held.push(Picked { asset, weight }),
-        }
-    }
-
-    /// Up to `count` new holdings from `candidates`, best first; near-copies of what is
-    /// held are taken only when nothing distinct is left.
-    fn choose(&self, candidates: &[&'a AssetMetrics], count: usize) -> Vec<&'a AssetMetrics> {
-        let mut chosen: Vec<&AssetMetrics> = Vec::new();
-        let mut categories: Vec<String> = Vec::new();
-        let mut satellites = self.held.iter().filter(|p| is_satellite(p.asset)).count();
-        for distinct in [true, false] {
-            for &m in candidates {
-                let own = category(m);
-                if chosen.len() >= count
-                    || !self.may_add(m)
-                    || chosen.iter().any(|c| c.ticker == m.ticker)
-                    || (is_satellite(m) && self.has_core && satellites >= SATELLITES)
-                    || own.as_ref().is_some_and(|c| categories.contains(c))
-                    || (distinct
-                        && moves_with(
-                            m,
-                            self.held
-                                .iter()
-                                .map(|p| p.asset)
-                                .chain(chosen.iter().copied()),
-                            self.prices,
-                        ))
-                {
-                    continue;
+            .map(|&i| 1.0 / swing(self.candidates[i], VOLATILITY_FLOOR_PCT))
+            .collect();
+        let total = self.share.min(limits.iter().sum());
+        let mut weights = share_out(total, &pull, &limits);
+        let mut off = self.off(members, &weights);
+        for step in [8.0, 4.0, 2.0, 1.0, 0.5, 0.25, 0.05, 0.01, 0.001] {
+            let mut moved = true;
+            while moved {
+                moved = false;
+                for from in 0..members.len() {
+                    for to in 0..members.len() {
+                        let d =
+                            f64::min(step, weights[from] - SMALLEST).min(limits[to] - weights[to]);
+                        if from == to || d <= 1e-9 {
+                            continue;
+                        }
+                        weights[from] -= d;
+                        weights[to] += d;
+                        let now = self.off(members, &weights);
+                        if now < off - 1e-9 {
+                            (off, moved) = (now, true);
+                        } else {
+                            weights[from] += d;
+                            weights[to] -= d;
+                        }
+                    }
                 }
-                satellites += usize::from(is_satellite(m));
-                categories.extend(own);
-                chosen.push(m);
             }
         }
-        chosen
+        Set {
+            members: members.to_vec(),
+            weights,
+            left: self.share - total,
+            off,
+        }
     }
 
-    /// Where `chosen` cannot hold `needed` and no holding is left to add, swaps the
-    /// lowest-ranked limited ones for later candidates that may hold more.
-    fn make_room(
-        &self,
-        chosen: &mut [&'a AssetMetrics],
-        candidates: &[&'a AssetMetrics],
-        needed: f64,
-    ) {
-        while chosen.iter().map(|m| self.room(m)).sum::<f64>() < needed - 1e-9 {
-            let swap = (0..chosen.len()).rev().find_map(|i| {
-                let room = self.room(chosen[i]);
-                let fits = |m: &&&AssetMetrics| {
-                    let own = category(m);
-                    self.room(m) > room
-                        && self.may_add(m)
-                        && chosen.iter().all(|c| c.ticker != m.ticker)
-                        && (own.is_none()
-                            || chosen
-                                .iter()
-                                .enumerate()
-                                .all(|(j, c)| j == i || category(c) != own))
-                };
-                let distinct = |m: &&&AssetMetrics| {
-                    let others = self.held.iter().map(|p| p.asset);
-                    let kept = chosen.iter().enumerate().filter(|(j, _)| *j != i);
-                    !moves_with(m, others.chain(kept.map(|(_, c)| *c)), self.prices)
-                };
-                candidates
-                    .iter()
-                    .filter(fits)
-                    .find(distinct)
-                    .or_else(|| candidates.iter().find(fits))
-                    .map(|&m| (i, m))
+    fn may_join(&self, members: &[usize], i: usize, distinct: bool) -> bool {
+        let m = self.candidates[i];
+        let own = category(m);
+        let satellites = members
+            .iter()
+            .filter(|&&j| is_satellite(self.candidates[j]))
+            .count();
+        !(is_satellite(m) && self.has_core && satellites >= SATELLITES)
+            && members.iter().all(|&j| {
+                let other = self.candidates[j];
+                (own.is_none() || category(other) != own)
+                    && !(distinct && near_copies(m, other, self.prices))
+            })
+    }
+
+    /// Visits sets in the order of their ranks; true once one keeps every limit and
+    /// meets the split, which is then the best-ranked that does.
+    fn visit(&self, members: &mut Vec<usize>, distinct: bool, best: &mut Option<Set>) -> bool {
+        let next = members.last().map_or(0, |&i| i + 1);
+        for i in next..self.candidates.len() {
+            if !self.may_join(members, i, distinct) {
+                continue;
+            }
+            members.push(i);
+            let set = self.weigh(members);
+            let met = set.left < SMALLEST && set.off <= MET;
+            let better = best.as_ref().is_none_or(|b| {
+                set.left < b.left - 1e-9 || (set.left < b.left + 1e-9 && set.off < b.off - 1e-9)
             });
-            let Some((i, m)) = swap else {
-                break;
-            };
-            chosen[i] = m;
+            if met || better {
+                *best = Some(set);
+            }
+            if met || (members.len() < SLOTS && self.visit(members, distinct, best)) {
+                members.pop();
+                return true;
+            }
+            members.pop();
         }
+        false
+    }
+
+    fn best(&self) -> Option<Set> {
+        let mut best = None;
+        self.visit(&mut Vec::new(), true, &mut best);
+        // Near-copies are taken only where the limits need them.
+        if best.as_ref().is_none_or(|b| b.left >= SMALLEST) {
+            let mut any = None;
+            self.visit(&mut Vec::new(), false, &mut any);
+            if best
+                .as_ref()
+                .is_none_or(|b| any.as_ref().is_some_and(|a| a.left < b.left - 1e-9))
+            {
+                best = any;
+            }
+        }
+        best
     }
 }
 
@@ -235,122 +269,66 @@ fn equity<'a>(
     split: Size,
     notes: &mut Vec<String>,
 ) -> Vec<Picked<'a>> {
-    let mut state = Equity {
-        held: Vec::new(),
-        used: BTreeMap::new(),
-        has_core: candidates.iter().any(|m| !is_satellite(m)),
-        prices,
+    let has_core = candidates.iter().any(|m| !is_satellite(m));
+    let limit = |m: &AssetMetrics| {
+        if is_satellite(m) && has_core {
+            SATELLITE_LIMIT
+        } else if category(m).is_some() {
+            CATEGORY_LIMIT
+        } else {
+            HOLDING_LIMIT
+        }
     };
-    let mut need = split.map(|part| part * share);
-    let of_size: Vec<Vec<&AssetMetrics>> = (0..3)
-        .map(|size| {
-            candidates
-                .iter()
-                .copied()
-                .filter(|m| main_size(size_of(m)) == size)
-                .collect()
+    let mut kinds: BTreeMap<(usize, Option<String>, Option<bool>, bool), usize> = BTreeMap::new();
+    let tried: Vec<&AssetMetrics> = candidates
+        .iter()
+        .copied()
+        .filter(|m| {
+            let kind = (
+                main_size(size_of(m)),
+                category(m),
+                large_index(m),
+                is_satellite(m),
+            );
+            let count = kinds.entry(kind).or_default();
+            *count += 1;
+            *count <= OF_A_KIND
+        })
+        .collect();
+    let search = Search {
+        sizes: tried.iter().map(|m| size_of(m)).collect(),
+        limits: tried.iter().map(|m| limit(m)).collect(),
+        candidates: tried,
+        prices,
+        share,
+        split,
+        has_core,
+    };
+    let Some(set) = search.best() else {
+        return Vec::new();
+    };
+    let mut held: Vec<Picked> = set
+        .members
+        .iter()
+        .zip(&set.weights)
+        .map(|(&i, &weight)| Picked {
+            asset: search.candidates[i],
+            weight,
         })
         .collect();
 
-    for size in 0..3 {
-        let placed: f64 = state.held.iter().map(|p| p.weight).sum();
-        let wanted = need[size].min(share - placed);
-        if wanted < SMALLEST || of_size[size].is_empty() {
+    for size in [2, 1] {
+        let passed = candidates.iter().any(|m| main_size(size_of(m)) == size);
+        let got: f64 = held.iter().map(|p| p.weight * size_of(p.asset)[size]).sum();
+        if split[size] <= 0.0 {
             continue;
         }
-        // A holding is kept back for each smaller size still to be filled.
-        let kept = (size + 1..3)
-            .filter(|&s| need[s] >= SMALLEST && !of_size[s].is_empty())
-            .count();
-        let free = SLOTS.saturating_sub(state.held.len() + kept);
-        let count = ((wanted / HOLDING_LIMIT).ceil() as usize).min(free);
-        let mut chosen = state.choose(&of_size[size], count);
-        // Limits may leave room for more holdings than the amount alone suggests.
-        while chosen.len() < free.min(of_size[size].len())
-            && chosen.iter().map(|m| state.room(m)).sum::<f64>() < wanted
-        {
-            let more = state.choose(&of_size[size], chosen.len() + 1);
-            if more.len() == chosen.len() {
-                break;
-            }
-            chosen = more;
-        }
-        // What the smaller sizes, a holding each, cannot take will fall to this one.
-        let smaller: f64 = (size + 1..3)
-            .filter(|&s| need[s] >= SMALLEST)
-            .filter_map(|s| of_size[s].iter().map(|m| state.room(m)).reduce(f64::max))
-            .sum();
-        let left_over = share - placed - smaller;
-        state.make_room(&mut chosen, &of_size[size], wanted.max(left_over));
-        let wanted = wanted.max(left_over.min(chosen.iter().map(|m| state.room(m)).sum()));
-        let pull: Vec<f64> = chosen
-            .iter()
-            .map(|m| 1.0 / swing(m, VOLATILITY_FLOOR_PCT))
-            .collect();
-        let limits: Vec<f64> = chosen.iter().map(|m| state.room(m)).collect();
-        for (m, weight) in chosen.iter().zip(share_out(wanted, &pull, &limits)) {
-            let weight = weight.min(state.room(m));
-            state.add(m, weight);
-            for (left, part) in need.iter_mut().zip(size_of(m)) {
-                *left = (*left - weight * part).max(0.0);
-            }
-        }
-    }
-    for size in [2, 1] {
-        if split[size] > 0.0 && of_size[size].is_empty() {
+        if !passed {
             notes.push(format!(
                 "No {}-company holding passed, so that share went to larger companies.",
                 SIZE_NAMES[size]
             ));
-        }
-    }
-
-    // What is still unplaced goes to larger companies first.
-    let mut left = share - state.held.iter().map(|p| p.weight).sum::<f64>();
-    let by_size: Vec<&AssetMetrics> = of_size.iter().flatten().copied().collect();
-    let held_by_size: Vec<&AssetMetrics> = by_size
-        .iter()
-        .copied()
-        .filter(|m| state.held.iter().any(|p| p.asset.ticker == m.ticker))
-        .collect();
-    for m in held_by_size {
-        let take = left.min(state.room(m));
-        if take > 1e-9 {
-            state.add(m, take);
-            left -= take;
-        }
-    }
-    while left >= SMALLEST && state.held.len() < SLOTS {
-        let Some(&m) = state.choose(&by_size, 1).first() else {
-            break;
-        };
-        let take = left.min(state.room(m));
-        state.add(m, take);
-        left -= take;
-    }
-    if left > 1e-9 {
-        // Nothing may take it within the limits, so the largest companies do.
-        let first = by_size
-            .iter()
-            .find(|m| state.held.iter().any(|p| p.asset.ticker == m.ticker))
-            .or_else(|| by_size.first());
-        if let Some(&m) = first {
-            state.add(m, left);
-            if left >= SMALLEST {
-                notes.push(format!(
-                    "Too few eligible equity holdings to keep every limit: {} takes {:.0}% more than the limits allow.",
-                    m.name, left
-                ));
-            }
-        }
-    }
-    for size in [2, 1] {
-        let got: f64 = state
-            .held
-            .iter()
-            .map(|p| p.weight * size_of(p.asset)[size])
-            .sum();
-        if !of_size[size].is_empty() && got < split[size] * share - 1.0 {
+        } else if got < split[size] * share - 1.0 {
             notes.push(format!(
                 "The {}-company share aimed at, {:.0}% of the portfolio, could not be met within the limits: {:.0}% is held.",
                 SIZE_NAMES[size],
@@ -359,7 +337,22 @@ fn equity<'a>(
             ));
         }
     }
-    state.held
+
+    if set.left > 1e-9 {
+        // Nothing may take it within the limits, so the largest companies do.
+        let largest = held
+            .iter_mut()
+            .min_by_key(|p| main_size(size_of(p.asset)))
+            .expect("a set has a member");
+        largest.weight += set.left;
+        if set.left >= SMALLEST {
+            notes.push(format!(
+                "Too few eligible equity holdings to keep every limit: {} takes {:.0}% more than the limits allow.",
+                largest.asset.name, set.left
+            ));
+        }
+    }
+    held
 }
 
 fn is_credit(m: &AssetMetrics) -> bool {
@@ -731,6 +724,41 @@ mod tests {
         assert!(
             notes.contains("mid-company share aimed at, 19% of the portfolio, could not be met"),
             "{notes}"
+        );
+    }
+
+    #[test]
+    fn two_traded_funds_on_one_index_are_not_both_held_however_they_trade() {
+        let funds = [
+            asset("NIFTY1.NS", "equity", "", 14.0),
+            asset("SBINIFTY50.NS", "equity", "", 14.0),
+            asset("Nifty Next 50 Index", "equity", INDEX, 16.0),
+            asset("Mid fund", "equity", MID_CAP, 18.0),
+        ];
+        let (held, _) = built(&funds, &[("equity", 60.0)], [0.80, 0.20, 0.0]);
+        assert!(held.contains_key("NIFTY1.NS"), "{held:?}");
+        assert!(!held.contains_key("SBINIFTY50.NS"), "{held:?}");
+        assert!(held.contains_key("Nifty Next 50 Index"), "{held:?}");
+    }
+
+    #[test]
+    fn what_does_not_fit_a_size_goes_up_in_size() {
+        let mut funds = equity_funds();
+        funds.insert(
+            0,
+            asset("Flexi", "equity", "Equity Scheme - Flexi Cap Fund", 15.0),
+        );
+        let (held, notes) = built(&funds, &[("equity", 75.0)], [0.60, 0.25, 0.15]);
+        let got: [f64; 3] = std::array::from_fn(|size| {
+            funds
+                .iter()
+                .filter_map(|m| Some(held.get(&m.name)? * size_of(m)[size]))
+                .sum()
+        });
+        let aim = [45.0, 18.75, 11.25];
+        assert!(
+            got.iter().zip(aim).all(|(g, w)| (g - w).abs() <= 1.0),
+            "{got:?} {held:?} {notes}"
         );
     }
 

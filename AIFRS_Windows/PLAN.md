@@ -553,7 +553,12 @@ focused, value, contra, dividend yield, tax saver and whole-market index funds a
 assumption: their holdings are not read for this); a sector or theme fund stays a satellite and counts
 as 70/20/10 too. An index fund or ETF is taken as large only if it is known to follow the Nifty 50,
 Next 50, Nifty 100 or Sensex; one that says mid, small or micro is that size; any other (factor,
-sector or foreign index) is held as if small, under the category limit. A size with no eligible holding gives its share to the next larger size, and a note says so. A share or a capped fund that is ranked first gives way to a lower-ranked holding that may hold more when a limit would otherwise break, or its size would fall more than 5 points short.
+sector or foreign index) is held as if small, under the category limit. A size with no eligible holding gives its share to the next larger size, and a note says so.
+
+How the holdings are picked: among sets of up to four equity holdings, the best-ranked one that keeps every
+limit and comes within about a point of the split is taken; where none does, the one that keeps the limits
+and comes nearest, with excess going up in size. Two funds on one large-company index (the Nifty 50,
+Nifty 100 and Sensex count as one; the Next 50 as another) are not both held unless the limits need it.
 
 **One fund category**
 
