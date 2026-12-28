@@ -571,10 +571,10 @@ public static class Results
         var cards = new List<(string, string, string)>();
         if (outcome.ProbabilityOfTarget is { } chance)
         {
-            cards.Add(("Chance of reaching", outcome.Chance(chance), outcome.TargetDescription));
+            cards.Add(("Chance of reaching", outcome.Chance(chance), $"{outcome.TargetDescription} · {Before}"));
         }
 
-        cards.Add(("Chance of a loss", Format.FractionPct(outcome.ProbabilityOfLoss), "ending below what you put in"));
+        cards.Add(("Chance of a loss", Format.FractionPct(outcome.ProbabilityOfLoss), $"ending below what you put in · {Before}"));
         if (outcome.InvestedInr is { } invested)
         {
             cards.Add(("Money put in", Format.Inr(invested), $"over {Format.Years(outcome.HorizonYears)}"));
@@ -590,7 +590,7 @@ public static class Results
             var money = amount is null ? note
                 : today is null ? $"{Format.Inr(amount)} · {note}"
                 : $"{Format.Inr(amount)} then · {Format.Inr(today)} in today's rupees · {note}";
-            cards.Add((title, Format.Num(multiple) + "×", money));
+            cards.Add((title, Format.Num(multiple) + "×", $"{money} · {Before}"));
         }
 
         return new Cards(cards);
@@ -604,9 +604,23 @@ public static class Results
             return "No simulation is possible for these values.";
         }
 
-        var chance = outcome.ProbabilityOfTarget is { } p ? $"Chance of reaching the target: {outcome.Chance(p)}. " : "";
-        var typical = outcome.P50Inr is { } amount ? Format.Inr(amount) : Format.Num(outcome.P50Multiple) + "×";
+        var chance = outcome.ProbabilityOfTarget is null ? "" : ChanceLine(outcome) + ". ";
+        // The figure after tax and costs comes first wherever there is one, as in the report.
+        var typical = outcome is { P50Inr: not null, AfterTax: { } after }
+            ? $"{Format.Inr(after.Typical.AfterInr)} after tax and costs"
+            : $"{(outcome.P50Inr is { } amount ? Format.Inr(amount) : Format.Num(outcome.P50Multiple) + "×")} {Before}";
         return $"{chance}Typical case: {typical}.";
+    }
+
+    private const string Before = "before tax and costs";
+
+    /// <summary>A chance of reaching the target, always with its basis.</summary>
+    public static string ChanceLine(GoalOutcome outcome)
+    {
+        var before = outcome.Chance(outcome.ProbabilityOfTarget);
+        return "Chance of reaching the target: " + (outcome.AfterTax?.ProbabilityOfTarget is { } after
+            ? $"{outcome.Chance(after)} after tax and costs, {before} before them"
+            : $"{before} {Before}");
     }
 
     /// <summary>What the sliders show: the report's own figures until one is moved.</summary>
@@ -813,6 +827,7 @@ public static class Results
         if (outcome.MonthlySipInr is { } sip)
         {
             lines.Add($"- Simulated: {Format.Inr(sip)} a month, invested at the start of each month{stepped}");
+            lines.Add($"- The amounts and chances here are {Before}");
             lines.Add($"- Money put in over {Format.Years(outcome.HorizonYears)}: {Format.Inr(outcome.InvestedInr)}");
             lines.Add($"- Poor / middle / good outcome: {Format.Inr(outcome.P10Inr)} / {Format.Inr(outcome.P50Inr)} / {Format.Inr(outcome.P90Inr)}");
             lines.Add($"- Chance of ending below what was put in: {Format.FractionPct(outcome.ProbabilityOfLoss)}");

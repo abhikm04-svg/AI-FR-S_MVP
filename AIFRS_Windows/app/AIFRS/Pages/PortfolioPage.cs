@@ -330,8 +330,8 @@ internal sealed partial class PortfolioPage : UserControl
             {
                 var made = await _shell.Api.HoldingsGoal(holdings, form.Request());
                 Draw(result, Portfolios.Build(made));
-                summary.Text = made.GoalOutcome is { ProbabilityOfTarget: { } chance } outcome
-                    ? $"Chance of reaching the target: {outcome.Chance(chance)}"
+                summary.Text = made.GoalOutcome is { ProbabilityOfTarget: not null } outcome
+                    ? Results.ChanceLine(outcome)
                     : "Outcomes of the chosen holdings";
             }
             catch (ApiException)

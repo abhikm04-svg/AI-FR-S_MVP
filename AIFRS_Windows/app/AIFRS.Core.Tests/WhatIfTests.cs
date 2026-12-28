@@ -158,10 +158,33 @@ public sealed class WhatIfTests(Engine engine) : IClassFixture<Engine>
     }
 
     [Fact]
+    public void Every_chance_says_its_basis()
+    {
+        var outcome = new GoalOutcome
+        {
+            ProbabilityOfTarget = 0.84,
+            P50Inr = 200000,
+            AfterTax = new() { ProbabilityOfTarget = 0, Typical = new(200000, 0, 50000, 150000) },
+        };
+        var line = Results.WhatIfSummary(new() { GoalOutcome = outcome });
+        Assert.Equal(
+            "Chance of reaching the target: 0% after tax and costs, 84% before them. Typical case: ₹1,50,000 after tax and costs.",
+            line);
+        Assert.Equal(
+            "Chance of reaching the target: 84% before tax and costs",
+            Results.ChanceLine(new() { ProbabilityOfTarget = 0.84 }));
+
+        var cards = Results.WhatIf(new() { GoalOutcome = outcome }).OfType<Cards>().Single();
+        Assert.All(
+            cards.Items.Where(c => c.Title != "Money put in"),
+            c => Assert.EndsWith("before tax and costs", c.Small, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void An_answer_reads_as_one_line()
     {
         var answer = new WhatIfAnswer { GoalOutcome = new() { P50Multiple = 1.5 }, Notes = ["Same holdings."] };
-        Assert.Equal("Typical case: 1.50×.", Results.WhatIfSummary(answer));
+        Assert.Equal("Typical case: 1.50× before tax and costs.", Results.WhatIfSummary(answer));
         Assert.Equal("No simulation is possible for these values.", Results.WhatIfSummary(new()));
         Assert.Contains(Results.WhatIf(answer), b => b is Note { Text: "Same holdings." });
         Assert.DoesNotContain(Results.WhatIf(new()), b => b is Cards);
