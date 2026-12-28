@@ -59,6 +59,9 @@ public partial class JourneyTests
             "the report appeared: " + app.ScreenText());
     }
 
+    private static void OpenAssumptions(InstalledApp app) =>
+        app.Find("Assumptions").Patterns.ExpandCollapse.Pattern.Expand();
+
     /// <summary>A copied report ends with the wording for whoever wrote it: by default, no AI.</summary>
     private static void CopyHasTheDisclaimer(InstalledApp app, string? disclaimer = null)
     {
@@ -95,12 +98,12 @@ public partial class JourneyTests
         IsolatedData.Fresh(fakes.Address);
         using var app = InstalledApp.Launch();
         app.Press("Acknowledge");
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
 
         RunAnalysis(app);
         var report = Check(app, "results-without-ai");
         Assert.Contains(Flat(Legal.DisclaimerWithoutAi), report, StringComparison.Ordinal);
-        Assert.Contains("Illustrative portfolio", report, StringComparison.Ordinal);
+        Assert.Contains("Suggested portfolio", report, StringComparison.Ordinal);
         Assert.Contains("Highest-scoring in this screen", report, StringComparison.Ordinal);
         // One fund's house publishes its file to be downloaded; the other's is unknown.
         Assert.Contains("Fund overlap", report, StringComparison.Ordinal);
@@ -130,7 +133,7 @@ public partial class JourneyTests
         app.Press("Nav-history");
         app.Named("Past runs");
         Check(app, "history");
-        app.Press(app.Named("View"));
+        app.Press(app.Analysis());
         app.Find("CopyReport");
         Assert.Contains(Flat(Legal.Disclaimer), Check(app, "results-from-history"), StringComparison.Ordinal);
 
@@ -189,7 +192,7 @@ public partial class JourneyTests
         IsolatedData.Fresh(fakes.Address);
         using var app = InstalledApp.Launch();
         app.Press("Acknowledge");
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
         RunAnalysis(app);
 
         // Another program holds the clipboard, as clipboard managers do.
@@ -216,7 +219,7 @@ public partial class JourneyTests
         IsolatedData.Fresh(fakes.Address);
         using var app = InstalledApp.Launch();
         app.Press("Acknowledge");
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
 
         app.Find("StepUp").AsTextBox().Text = "99";
         app.WaitForText("FormErrors", "Enter a yearly step-up between 0 and 50 per cent");
@@ -246,9 +249,10 @@ public partial class JourneyTests
         IsolatedData.Fresh(fakes.Address);
         using var app = InstalledApp.Launch();
         app.Press("Acknowledge");
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
 
         // Inflation starts from the latest official figure; this journey types its own.
+        OpenAssumptions(app);
         app.WaitForText("InflationBasis", "a year over 10 years starts from");
         app.Find("Inflation").AsTextBox().Text = "4";
         app.Find("Capital").AsTextBox().Text = "500000";
@@ -281,7 +285,8 @@ public partial class JourneyTests
         using (var app = InstalledApp.Launch())
         {
             app.Press("Acknowledge");
-            app.WaitForText("BackendStatus", "is running");
+            app.WaitUntilReady();
+            OpenAssumptions(app);
             app.Find("Rates").Patterns.ExpandCollapse.Pattern.Expand();
             app.Find("Rate_repo").AsTextBox().Text = "6.25";
             app.Press("UseRates");
@@ -293,7 +298,7 @@ public partial class JourneyTests
         // Every outside service is now out of reach.
         fakes.Dispose();
         using var again = InstalledApp.Launch();
-        again.WaitForText("BackendStatus", "is running");
+        again.WaitUntilReady();
         again.Find("Instrument-Stocks").AsCheckBox().IsChecked = false;
         Submit(again);
 
@@ -311,8 +316,9 @@ public partial class JourneyTests
         IsolatedData.Fresh(fakes.Address);
         using var app = InstalledApp.Launch();
         app.Press("Acknowledge");
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
 
+        OpenAssumptions(app);
         app.Find("ExitLoad").AsTextBox().Text = "9";
         app.WaitForText("FormErrors", "Enter an exit load between 0 and 5 per cent");
         app.Find("ExitLoad").AsTextBox().Text = "1";
@@ -320,6 +326,12 @@ public partial class JourneyTests
         app.Find("Capital").AsTextBox().Text = "500000";
         app.Find("TargetAmount").AsTextBox().Text = "1000000";
         Submit(app);
+
+        // The tax rules and their sources are folded away until asked for.
+        foreach (var fold in app.Window.FindAllDescendants(by => by.ByAutomationId("Fold")))
+        {
+            fold.Patterns.ExpandCollapse.Pattern.Expand();
+        }
 
         var text = Check(app, "results-after-tax");
         foreach (var expected in new[]
@@ -343,7 +355,7 @@ public partial class JourneyTests
         IsolatedData.Fresh(fakes.Address);
         using var app = InstalledApp.Launch();
         app.Press("Acknowledge");
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
 
         app.Find("Capital").AsTextBox().Text = "500000";
         app.Find("TargetAmount").AsTextBox().Text = "3000000";
@@ -388,7 +400,7 @@ public partial class JourneyTests
         using (var app = InstalledApp.Launch())
         {
             app.Press("Acknowledge");
-            app.WaitForText("BackendStatus", "is running");
+            app.WaitUntilReady();
             app.Press("Nav-plans");
             app.Find("NoPlans");
 
@@ -425,7 +437,7 @@ public partial class JourneyTests
         }
 
         using var again = InstalledApp.Launch();
-        again.WaitForText("BackendStatus", "is running");
+        again.WaitUntilReady();
         again.Press("Nav-plans");
         again.Press(again.Named("Open"));
         again.WaitForText("PlanSummary", "Chance of reaching the target");
@@ -443,10 +455,10 @@ public partial class JourneyTests
 
         using var app = InstalledApp.Launch();
         app.Press("Acknowledge");
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
         RunAnalysis(app);
-        // The link is shown with its full address; it is not opened here.
-        Assert.Equal("https://www.amfiindia.com/", app.Find("OverlapLink_0").Name);
+        // The link says in full where it goes, to a screen reader and on hover; it is not opened here.
+        Assert.EndsWith("open https://www.amfiindia.com/", app.Find("OverlapLink_0").Name, StringComparison.Ordinal);
         app.Find("HoldingsPath").AsTextBox().Text = file;
         app.Press("OpenHoldings");
         // What the file holds is shown, and nothing is used yet.
@@ -471,7 +483,7 @@ public partial class JourneyTests
         app.Window.Close();
         Assert.True(Retry.WhileFalse(() => app.Application.HasExited, TimeSpan.FromSeconds(30)).Success);
         using var again = InstalledApp.Launch();
-        again.WaitForText("BackendStatus", "is running");
+        again.WaitUntilReady();
         again.Press("Nav-fundfiles");
         again.Find("FundFiles");
         Assert.Contains("Beta Flexi Cap Fund, as on", again.ScreenText(), StringComparison.Ordinal);
@@ -546,7 +558,7 @@ public partial class JourneyTests
         using (var app = InstalledApp.Launch())
         {
             app.Press("Acknowledge");
-            app.WaitForText("BackendStatus", "is running");
+            app.WaitUntilReady();
             app.Press("Nav-portfolio");
             app.Find("NoPortfolio");
             app.Find("StatementPath").AsTextBox().Text = Path.Combine(folder, "detailed.pdf");
@@ -579,7 +591,7 @@ public partial class JourneyTests
 
         // It is still there when the app is opened again, and can be deleted.
         using var again = InstalledApp.Launch();
-        again.WaitForText("BackendStatus", "is running");
+        again.WaitUntilReady();
         again.Press("Nav-portfolio");
         again.WaitForText("PortfolioSummary", "in 2 holdings");
         again.Press("DeletePortfolio");
@@ -616,20 +628,51 @@ public partial class JourneyTests
     }
 
     [Fact]
+    public void ARunCanBeStopped()
+    {
+        // A data source that takes the call and never answers keeps the run going.
+        var silent = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        silent.Start();
+        try
+        {
+            IsolatedData.Fresh($"http://127.0.0.1:{((System.Net.IPEndPoint)silent.LocalEndpoint).Port}");
+            using var app = InstalledApp.Launch();
+            app.Press("Acknowledge");
+            app.WaitUntilReady();
+            app.Press("Submit");
+            app.WaitForText("RunProgress", "Step 1 of 4");
+            app.Press("CancelRun");
+            app.WaitForText("RunTitle", "Analysis stopped");
+            app.WaitForText("RunError", "You stopped this analysis.");
+            Assert.True(app.Find("TryAgain").IsEnabled);
+        }
+        finally
+        {
+            silent.Stop();
+        }
+    }
+
+    [Fact]
     public void MistakesAndAFailedRunAreExplained()
     {
         // Nothing listens here, so no data source answers.
         IsolatedData.Fresh(IsolatedData.Nowhere);
         using var app = InstalledApp.Launch();
         app.Press("Acknowledge");
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
 
         var horizon = app.Find("Horizon").AsTextBox();
         horizon.Text = "99";
         app.WaitForText("FormErrors", "Enter a horizon between 0.5 and 50 years.");
-        Assert.False(app.Find("Submit").IsEnabled, "a form with a mistake cannot be sent");
+        app.WaitForText("Error-Horizon", "Enter a horizon between 0.5 and 50 years.");
+        // Pressing start with a mistake goes to the mistake, not to a run.
+        app.Press("Submit");
+        Assert.True(
+            Retry.WhileFalse(() => app.Find("Horizon").Properties.HasKeyboardFocus.ValueOrDefault, TimeSpan.FromSeconds(10)).Success,
+            "the field with the mistake has the focus");
+        Assert.False(app.Has("RunTitle"));
         horizon.Text = "10";
-        Assert.True(Retry.WhileFalse(() => app.Find("Submit").IsEnabled, TimeSpan.FromSeconds(10)).Success);
+        Assert.True(Retry.WhileTrue(() => app.Has("Error-Horizon"), TimeSpan.FromSeconds(10)).Success);
 
         app.Press("Submit");
         Assert.True(
@@ -654,11 +697,12 @@ public partial class JourneyTests
         app.Find("Nav-history");
         Assert.True(
             Retry.WhileFalse(
-                () => app.Window.FindAllDescendants(by => by.ByName("View").And(by.ByControlType(ControlType.Button))).Length == 2,
+                () => app.Analyses().Length == 2,
                 TimeSpan.FromSeconds(20)).Success,
             "both runs are listed: " + app.ScreenText());
-        app.Press(app.Named("View"));
+        app.Press(app.Analysis());
         app.Find("RunError");
+        Assert.False(app.Has("RunProgress"), "a run that ended has no time so far");
         Check(app, "failed-run-from-history");
     }
 }

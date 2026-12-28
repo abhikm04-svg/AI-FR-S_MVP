@@ -93,7 +93,7 @@ public partial class JourneyTests
                 app.WaitForText("PlanSummary", "Chance of reaching the target");
 
                 app.Press("Nav-history");
-                app.Press(app.Named("View"));
+                app.Press(app.Analysis());
                 app.Find("HoldingsPath").AsTextBox().Text = holdings;
                 app.Press("OpenHoldings");
                 app.WaitForText("HoldingsFound", "Beta Flexi Cap Fund");
@@ -117,12 +117,12 @@ public partial class JourneyTests
             Assert.NotEqual(was, Version());
 
             using var again = InstalledApp.Launch();
-            again.WaitForText("BackendStatus", "is running");
+            again.WaitUntilReady();
             Assert.False(again.Has("Acknowledge"), "the disclaimer was already acknowledged");
             again.Press("Nav-settings");
             again.WaitForText("ProviderStatus", "Gemini");
             again.Press("Nav-history");
-            again.Press(again.Named("View"));
+            again.Press(again.Analysis());
             again.Find("CopyReport");
             again.Press("Nav-plans");
             again.Press(again.Named("Open"));

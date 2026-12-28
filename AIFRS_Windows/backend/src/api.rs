@@ -34,6 +34,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
+use tokio::sync::Notify;
 
 const INSTRUMENTS: [&str; 3] = [
     crate::market::STOCKS,
@@ -61,7 +62,8 @@ pub struct App {
     /// This program, to read statements in a process of their own.
     reader: OnceLock<PathBuf>,
     /// Sessions being run now.
-    running: Mutex<HashSet<String>>,
+    /// Each run under way, with what stops it.
+    running: Mutex<HashMap<String, Arc<Notify>>>,
     streams: Mutex<HashMap<String, usize>>,
 }
 
@@ -102,6 +104,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/sessions", post(create).get(list))
         .route("/api/sessions/{id}", get(detail))
         .route("/api/sessions/{id}/run", post(run))
+        .route("/api/sessions/{id}/cancel", post(cancel))
         .route("/api/sessions/{id}/stream", get(stream))
         .route("/api/sessions/{id}/price-history", get(price_history))
         .route(
@@ -367,6 +370,7 @@ async fn run(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<S
     let prefs: UserPrefs = serde_json::from_str(&session.prefs)
         .map_err(|_| invalid("The stored request is unreadable"))?;
     let app = state.app.clone();
+    let stop = Arc::new(Notify::new());
     {
         // Held while checking and claiming, so a burst cannot pass the limits.
         let mut running = locked(&app.running);
@@ -388,17 +392,48 @@ async fn run(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<S
         if !app.db.claim_run(&id)? {
             return Err(started());
         }
-        running.insert(id.clone());
+        running.insert(id.clone(), stop.clone());
     }
     tokio::spawn(async move {
-        app.engine.clone().run(id.clone(), prefs).await;
+        app.engine.clone().run(id.clone(), prefs, stop).await;
         locked(&app.running).remove(&id);
     });
     Ok((StatusCode::ACCEPTED, Json(json!({ "status": "started" }))).into_response())
 }
 
+/// Stops a run under way. It is recorded as stopped a moment later, which the
+/// progress stream reports.
+async fn cancel(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Reply {
+    find(&state, &id, &user(&headers)?)?;
+    let Some(stop) = locked(&state.app.running).get(&id).cloned() else {
+        return Err(Refusal(
+            StatusCode::CONFLICT,
+            "This analysis is not running".into(),
+        ));
+    };
+    stop.notify_one();
+    Ok((StatusCode::ACCEPTED, Json(json!({ "status": "stopping" }))).into_response())
+}
+
 fn summary(session: &Session) -> Value {
+    let prefs = serde_json::from_str::<UserPrefs>(&session.prefs).ok();
+    let mut mix = std::collections::BTreeMap::<&str, f64>::new();
+    for held in session.state.iter().flat_map(|run| &run.portfolio) {
+        *mix.entry(&held.asset_class).or_default() += held.weight_pct;
+    }
     json!({
+        "horizon_years": prefs.as_ref().and_then(|p| p.horizon_years),
+        "risk": prefs.as_ref().map(|p| match &p.risk {
+            Risk::One(level) => level.clone(),
+            Risk::Range(low, high) => format!("{low} to {high}"),
+        }),
+        "target_inr": prefs.as_ref().and_then(|p| p.target_amount),
+        "target_return": prefs.as_ref().map(|p| &p.target_return),
+        "mix": mix,
         "id": session.id,
         "thread_id": session.id,
         "goal": session.goal,

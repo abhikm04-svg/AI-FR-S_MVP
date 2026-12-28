@@ -496,6 +496,31 @@ async fn runs_and_streams_are_limited() {
     );
     drop(streams);
 
+    // The list says what each analysis was asked for.
+    let listed = w.get("/api/sessions").await;
+    assert_eq!(listed[0]["risk"], "Moderate");
+    assert!(listed[0]["horizon_years"].is_number() && listed[0]["mix"].is_object());
+
+    // Stopping a run ends it, says so, and frees its place.
+    let cancel = format!("/api/sessions/{}/cancel", ids[1]);
+    w.post(&cancel, json!({})).await;
+    let events = w.events(&ids[1]).await;
+    assert_eq!(events.last().unwrap()["session_status"], "failed");
+    let stopped = w.get(&format!("/api/sessions/{}", ids[1])).await;
+    assert_eq!(stopped["error_message"], "You stopped this analysis.");
+    for _ in 0..200 {
+        if w.call(Method::POST, &cancel, None).await.0 == StatusCode::CONFLICT {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(
+        w.call(Method::POST, &cancel, None).await.0,
+        StatusCode::CONFLICT
+    );
+    let third = format!("/api/sessions/{}/run", ids[2]);
+    assert_eq!(w.call(Method::POST, &third, None).await.0.as_u16(), 202);
+
     // A restart marks what was running as interrupted.
     let restarted = serve(&w.folder, &w.stand_in).await;
     let detail: Value = w
@@ -972,6 +997,10 @@ async fn results_after_tax_and_costs_sit_beside_those_before() {
     assert!(written.contains("Typical outcome after tax and costs"));
     assert!(written.contains("Rules for tax year 2026-27"));
     assert!(written.contains("Yearly rebalancing:"));
+    // The sources come last, after what they are sources for.
+    let sources = written.find("# **Tax Assumptions and Sources**").unwrap();
+    assert!(sources > written.find("# **Risk Factors**").unwrap());
+    assert!(written.find("Rules for tax year").unwrap() > sources);
     assert!(written.contains("The amounts are before tax and costs."));
     assert!(!report(&before).contains("The amounts are before tax and costs."));
     assert_disclaimed(&detail);
@@ -1353,6 +1382,14 @@ async fn a_statement_is_checked_kept_analysed_and_deleted() {
     let read = w.post("/api/portfolio/read", file.clone()).await;
     assert_eq!(read["source"], "detailed");
     assert_eq!(read["holdings"].as_array().unwrap().len(), 2);
+    let houses = w.get("/api/holdings").await["houses"].clone();
+    assert!(
+        houses
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|h| h["known"].is_boolean() && h["held"].is_boolean())
+    );
     // Reading stores nothing.
     assert_eq!(w.get("/api/portfolio").await["holdings"], json!([]));
 

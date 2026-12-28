@@ -13,6 +13,11 @@ public static class Failures
         bool Says(string words) => message.Contains(words, StringComparison.OrdinalIgnoreCase);
 
         // The engine's own messages, and those of the data sources ("… failed: …").
+        if (Says("You stopped"))
+        {
+            return "Start it again whenever you like.";
+        }
+
         return Says("failed unexpectedly")
                 ? "This is a fault in the app, not in your figures. Start it again; your past analyses are safe."
             : Says("took too long")

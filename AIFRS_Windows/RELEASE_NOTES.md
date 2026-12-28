@@ -8,7 +8,12 @@ illustrative portfolio, backtests it and writes a report. It runs on your own PC
 
 ## New in 0.2.0
 
-- A new look: light or dark as Windows is set, its own icon and title bar.
+- A new look: light or dark as Windows is set, its own icon and title bar. High contrast follows your Windows colours.
+- Results begin with a suggested portfolio table, grouped into equity, debt and gold with subtotals. It is an illustrative mix worked out by fixed rules, not financial advice. Copied and saved reports start with it.
+- The goal form asks for your goal and amounts first, folds assumptions into one line, shows each mistake under its own box and starts from your last choices.
+- A run shows its step and the time passed, and can be cancelled.
+- Dates read like 28 Dec 2026 whatever Windows' region is.
+- History shows what each analysis was asked for. Narrow windows stack tables instead of cutting them off.
 - Results open with the chance of reaching the goal, the typical outcome and the mix, and jump links to each section.
 - Gains and losses are coloured as well as signed; tables have row lines and figures line up.
 - The goal form uses the width of a large window.

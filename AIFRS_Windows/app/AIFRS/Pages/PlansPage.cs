@@ -21,17 +21,20 @@ internal sealed partial class PlansPage : UserControl
         var column = Ui.Column(8, Ui.Heading("Plans", 28));
         if (list.Plans.Count == 0)
         {
-            column.Children.Add(Ui.Text("No plans yet. Open an analysis with a target and choose Save as a plan.").Id("NoPlans"));
+            column.Children.Add(Ui.Empty(
+                "\uE787",
+                Ui.Text("No plans yet. Open an analysis with a target and choose Save as a plan.").Id("NoPlans"),
+                Ui.Button("Start an analysis", "StartAnalysis", () => _shell.Go(new ProfilePage(_shell)), accent: true)));
         }
 
         foreach (var plan in list.Plans)
         {
             var id = plan.Id;
-            var note = plan.Due ? "Check-in due" : plan.LastEntry is { } last ? $"Last entry {last}" : "No entries yet";
+            var note = plan.Due ? "Check-in due" : plan.LastEntry is { } last ? $"Last entry {Format.Day(last)}" : "No entries yet";
             column.Children.Add(Ui.Card(Ui.Row(
                 24,
                 new TextBlock { Text = plan.Name, Width = 240, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center },
-                new TextBlock { Text = $"Goal date {plan.GoalDate}", Width = 180, VerticalAlignment = VerticalAlignment.Center },
+                new TextBlock { Text = $"Goal date {Format.Day(plan.GoalDate)}", Width = 180, VerticalAlignment = VerticalAlignment.Center },
                 new TextBlock { Text = note, Width = 180, VerticalAlignment = VerticalAlignment.Center },
                 Ui.Button("Open", "Open-" + id, () => _shell.Go(new PlanPage(_shell, id))))));
         }

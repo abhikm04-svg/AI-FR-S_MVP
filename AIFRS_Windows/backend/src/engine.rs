@@ -19,7 +19,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::task::{JoinSet, spawn_blocking};
+use tokio::sync::{Notify, RwLock};
+use tokio::task::{JoinError, JoinSet, spawn_blocking};
 use tokio::time::Instant;
 
 const RUN_TIMEOUT: Duration = Duration::from_secs(900);
@@ -30,6 +31,24 @@ const CACHED_RUNS: usize = 4;
 const MODEL_SHARE: f64 = 0.9;
 const UNEXPECTED: &str = "The analysis failed unexpectedly. Please try again.";
 const TOO_LONG: &str = "The analysis took too long and was stopped. Please try again.";
+const STOPPED: &str = "You stopped this analysis.";
+
+/// Read-held while a run has a calculation on another thread.
+type Busy = Arc<RwLock<()>>;
+
+/// Runs a calculation on its own thread, marking the run as busy until it ends,
+/// whether or not anyone is still waiting for it.
+async fn apart<T: Send + 'static>(
+    busy: &Busy,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, JoinError> {
+    let held = busy.clone().read_owned().await;
+    spawn_blocking(move || {
+        let _held = held;
+        work()
+    })
+    .await
+}
 
 pub struct Engine {
     pub db: Arc<Db>,
@@ -112,22 +131,38 @@ impl Engine {
     }
 
     /// Runs a claimed session to its end and records how it went.
-    pub async fn run(self: Arc<Self>, session: String, prefs: UserPrefs) {
+    pub async fn run(self: Arc<Self>, session: String, prefs: UserPrefs, stop: Arc<Notify>) {
         let engine = self.clone();
         let id = session.clone();
         let limit = Duration::from_millis(self.run_limit.load(Ordering::Relaxed));
         let deadline = Instant::now() + limit;
         // Its own task, so that a panic ends this run and not the program.
-        let mut task = tokio::spawn(async move { engine.pipeline(&id, &prefs, deadline).await });
-        let error = match tokio::time::timeout(limit, &mut task).await {
-            Ok(Ok(Ok(()))) => None,
-            Ok(Ok(Err(Stop(message)))) => Some(message),
-            Ok(Err(_)) => Some(UNEXPECTED.to_string()),
-            Err(_) => {
+        let busy = Busy::default();
+        let held = busy.clone();
+        let mut task =
+            tokio::spawn(async move { engine.pipeline(&id, &prefs, deadline, &held).await });
+        let error = tokio::select! {
+            ended = tokio::time::timeout(limit, &mut task) => match ended {
+                Ok(Ok(Ok(()))) => None,
+                Ok(Ok(Err(Stop(message)))) => Some(message),
+                Ok(Err(_)) => Some(UNEXPECTED.to_string()),
+                Err(_) => {
+                    task.abort();
+                    Some(TOO_LONG.to_string())
+                }
+            },
+            () = stop.notified() => {
                 task.abort();
-                Some(TOO_LONG.to_string())
+                // Waited for, so that nothing more is saved after the run is recorded as stopped.
+                match task.await {
+                    Ok(Ok(())) => None,
+                    _ => Some(STOPPED.to_string()),
+                }
             }
         };
+        // Aborting a run does not stop a calculation already on its own thread. The run
+        // is not over, and keeps its place among those running, until that has ended.
+        drop(busy.write().await);
         if let Err(e) = self.db.end_session(&session, error.as_deref()) {
             eprintln!("run: {e}");
         }
@@ -138,6 +173,7 @@ impl Engine {
         session: &str,
         prefs: &UserPrefs,
         deadline: Instant,
+        busy: &Busy,
     ) -> Result<(), Stop> {
         let today = crate::series::today_local();
         let mut state = RunState {
@@ -146,7 +182,7 @@ impl Engine {
         };
         self.db.save_state(session, &state)?;
 
-        let (universe, prices, metrics, warnings) = self.research(prefs, today).await?;
+        let (universe, prices, metrics, warnings) = self.research(prefs, today, busy).await?;
         state.node_status = "analyzing".into();
         state.analyzed_metrics = metrics;
         // The universe's metrics are too many to store at every step.
@@ -175,7 +211,7 @@ impl Engine {
         let (assessment, owned_prefs, seed) =
             (screen.assessment, prefs.clone(), session.to_string());
         let used = rates.clone();
-        let outcome = spawn_blocking(move || {
+        let outcome = apart(busy, move || {
             backtester::analyse(&backtester::Inputs {
                 shortlist: &shortlist,
                 assessment: &assessment,
@@ -220,6 +256,7 @@ impl Engine {
         &self,
         prefs: &UserPrefs,
         today: Date,
+        busy: &Busy,
     ) -> Result<(Vec<AssetRef>, Prices, Vec<AssetMetrics>, Vec<String>), Stop> {
         let mut warnings = Vec::new();
         if prefs.instruments.iter().any(|i| i == FUNDS) && self.db.active_schemes()?.is_empty() {
@@ -271,7 +308,7 @@ impl Engine {
                 tickers.len()
             ));
         }
-        let (universe, prices, metrics) = spawn_blocking(move || {
+        let (universe, prices, metrics) = apart(busy, move || {
             let metrics =
                 researcher::universe_metrics(&universe, &prices, &crate::rates::safe_rate());
             (universe, prices, metrics)
@@ -434,4 +471,30 @@ fn after_inflation(summary: &BacktestSummary, rates: &Rates) -> Option<AfterInfl
         portfolio_pct: real(summary.portfolio.cagr_pct),
         benchmark_pct: summary.benchmark.as_ref().map(|b| real(b.cagr_pct)),
     })
+}
+
+#[cfg(test)]
+mod apart_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_dropped_run_stays_busy_until_its_calculation_ends() {
+        let busy = Busy::default();
+        let (finish, wait) = std::sync::mpsc::channel::<()>();
+        let (started, running) = tokio::sync::oneshot::channel::<()>();
+        let held = busy.clone();
+        let run = tokio::spawn(async move {
+            apart(&held, move || {
+                started.send(()).unwrap();
+                wait.recv().unwrap();
+            })
+            .await
+        });
+        running.await.unwrap();
+        run.abort();
+        assert!(run.await.is_err(), "the run was dropped");
+        assert!(busy.try_write().is_err(), "its calculation still runs");
+        finish.send(()).unwrap();
+        drop(busy.write().await);
+    }
 }

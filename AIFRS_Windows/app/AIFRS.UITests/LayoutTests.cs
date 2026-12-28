@@ -90,8 +90,10 @@ public partial class JourneyTests
         {
             var id = button.Properties.AutomationId.ValueOrDefault;
             var box = button.BoundingRectangle;
-            // An expander's heading stretches with the page; a button scrolled out of sight has no size.
-            if (string.IsNullOrEmpty(id) || button.Patterns.ExpandCollapse.IsSupported || box.Width <= 0 || box.Height <= 0)
+            // An expander's heading and a past analysis's row stretch with the page; a button
+            // scrolled out of sight has no size.
+            if (string.IsNullOrEmpty(id) || id.StartsWith("View-", StringComparison.Ordinal)
+                || button.Patterns.ExpandCollapse.IsSupported || box.Width <= 0 || box.Height <= 0)
             {
                 continue;
             }
@@ -179,7 +181,7 @@ public partial class JourneyTests
         app.Find("Acknowledge");
         Fits(app, "first run", found);
         app.Press("Acknowledge");
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
         RunAnalysis(app);
 
         var widest = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -200,7 +202,7 @@ public partial class JourneyTests
             if (!app.Has("CopyReport"))
             {
                 app.Press("Nav-history");
-                app.Press(app.Named("View"));
+                app.Press(app.Analysis());
                 app.Find("CopyReport");
                 Thread.Sleep(1500);
             }
@@ -230,7 +232,7 @@ public partial class JourneyTests
         IsolatedData.Fresh(IsolatedData.Nowhere);
         using var app = InstalledApp.Launch();
         app.Press("Acknowledge");
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
         Resize(app, 1000, 700);
         app.Press("Submit");
         Assert.True(Retry.WhileFalse(() => app.Has("RunError"), TimeSpan.FromMinutes(3)).Success, app.ScreenText());
@@ -262,7 +264,7 @@ public partial class JourneyTests
         IsolatedData.Fresh(fakes.Address);
         using var app = InstalledApp.Launch();
         app.Press("Acknowledge");
-        app.WaitForText("BackendStatus", "is running");
+        app.WaitUntilReady();
         RunAnalysis(app);
         Maximise(app);
         app.Window.SetForeground();
@@ -310,11 +312,11 @@ public partial class JourneyTests
 
         var pointed = app.Find("ChartReadOut").Name;
         app.Find("Chart").Focus();
-        Keyboard.Press(VirtualKeyShort.RIGHT);
+        Keyboard.Type(VirtualKeyShort.RIGHT);
         Assert.True(
             Retry.WhileFalse(() => app.Find("ChartReadOut").Name != pointed, TimeSpan.FromSeconds(10)).Success,
             "the right arrow moves to the next date");
-        Keyboard.Press(VirtualKeyShort.ESCAPE);
+        Keyboard.Type(VirtualKeyShort.ESCAPE);
         Assert.True(Retry.WhileTrue(() => app.Has("ChartReadOut"), TimeSpan.FromSeconds(10)).Success, "escape hides it");
 
         for (var percent = 0.0; percent <= 100 && !Whole("Scatter"); percent += 1)
@@ -324,8 +326,27 @@ public partial class JourneyTests
         }
 
         Assert.True(Whole("Scatter"), $"the scatter can be seen whole: {app.Find("Scatter").BoundingRectangle} in {view}");
+        // With the mouse: the first dot's number is beside its dot, on one of four sides.
+        var one = app.Find("Scatter").FindFirstDescendant(by => by.ByName("1"))?.BoundingRectangle
+            ?? throw new InvalidOperationException("The first dot's number is not there: " + app.ScreenText());
+        var (middle, height) = (one.Left + (one.Width / 2), one.Top + (one.Height / 2));
+        System.Drawing.Point[] beside =
+            [new(one.Left - 6, height), new(one.Right + 6, height), new(middle, one.Bottom + 6), new(middle, one.Top - 6)];
+        var tries = 0;
+        var onDot = Retry.WhileFalse(
+            () =>
+            {
+                Mouse.Position = beside[tries++ % beside.Length];
+                MouseEvent(MouseMoved, 1, 0, 0, IntPtr.Zero);
+                Thread.Sleep(150);
+                return app.Has("ScatterReadOut");
+            },
+            TimeSpan.FromSeconds(30)).Success;
+        InstalledApp.Shot(app, "scatter-hover");
+        Assert.True(onDot, $"pointing at a dot shows its values: beside {one}");
+
         app.Find("Scatter").Focus();
-        Keyboard.Press(VirtualKeyShort.RIGHT);
+        Keyboard.Type(VirtualKeyShort.RIGHT);
         Assert.Contains("volatility", app.Find("ScatterReadOut").Name, StringComparison.Ordinal);
         InstalledApp.Shot(app, "scatter-keyboard");
     }

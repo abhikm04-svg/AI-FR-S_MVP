@@ -16,6 +16,14 @@ public sealed class LookTests
         }
 
         Assert.Equal(8, colours.Series.Distinct().Count());
+        // Equity, debt and gold each keep a colour that no chart line borrows.
+        int[] classes = [colours.Equity, colours.Debt, colours.Gold];
+        Assert.Equal(3, classes.Distinct().Count());
+        Assert.Empty(classes.Intersect(colours.Series));
+        foreach (var behind in new[] { colours.Page, colours.Card })
+        {
+            Assert.All(classes, c => Assert.True(Look.Contrast(c, behind) >= 3, $"{c:X6} on {behind:X6}"));
+        }
     }
 
     [Fact]
@@ -82,7 +90,7 @@ public sealed class LookTests
     [Fact]
     public void Only_a_few_sections_are_linked_and_only_some_stops_are_retried()
     {
-        Assert.Equal("Portfolio", Look.Jump("Illustrative portfolio"));
+        Assert.Equal("Portfolio", Look.Jump("Suggested portfolio"));
         Assert.Null(Look.Jump("Stocks · Equity"));
         Assert.True(Failures.Retryable("NSE equity list failed: could not connect"));
         Assert.False(Failures.Retryable("No assets met the limits for a 5-year wealth goal."));
@@ -179,6 +187,214 @@ public sealed class LookTests
     }
 
     [Fact]
+    public void A_small_chance_is_not_shown_as_none_and_none_comes_with_what_to_try()
+    {
+        Assert.Equal(("less than 1%", "0%"), (Format.FractionPct(0.004), Format.FractionPct(0)));
+        (string Title, string Big, string Small) Never(string target) => Results.Build(
+            new SessionDetail { Backtest = new() { GoalOutcome = new() { ProbabilityOfTarget = 0, TargetDescription = target } } }, null)
+            .OfType<Cards>().First().Items[0];
+        var card = Never("Reach ₹50,00,000 from ₹10,00,000");
+        Assert.Equal("0%", card.Big);
+        Assert.Contains("What if", card.Small, StringComparison.Ordinal);
+        var rate = Never("Earn 12% a year for 10 years").Small;
+        Assert.Contains("target return is above", rate, StringComparison.Ordinal);
+        Assert.DoesNotContain("What if", rate, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_last_choices_start_the_next_analysis()
+    {
+        var form = new ProfileForm { Risk = "Aggressive", Horizon = "7", Capital = "5,00,000", GoalType = "retirement", ShowAfterTax = false };
+        form.Toggle("Gold/Commodities", false);
+        form.KeepInflation("5");
+        var next = ProfileForm.From(form.Kept());
+        Assert.Equal(("Aggressive", "7", "5,00,000", "retirement", "5", false), (next.Risk, next.Horizon, next.Capital, next.GoalType, next.Inflation, next.ShowAfterTax));
+        Assert.DoesNotContain("Gold/Commodities", next.Instruments);
+        Assert.Equal("inflation 5% a year, results before tax and costs only", next.AssumptionsLine);
+        Assert.Equal("inflation 4% a year, results after tax and costs too", ProfileForm.From(new ProfileForm().Kept()).AssumptionsLine);
+        Assert.Equal("no inflation figure, results after tax and costs too", new ProfileForm { Inflation = "" }.AssumptionsLine);
+        foreach (var spoilt in new[] { null, "not json", "{}", "null", form.Kept().Replace("Aggressive", "Reckless", StringComparison.Ordinal) })
+        {
+            Assert.Equal("Moderate", ProfileForm.From(spoilt).Risk);
+        }
+    }
+
+    [Fact]
+    public void A_run_says_which_step_it_is_on_and_how_long_it_has_taken()
+    {
+        var states = Agents.States(new Progress("running", "analyzing", null, null));
+        Assert.Equal("Step 2 of 4 · 1:05 so far", Agents.Where(states, TimeSpan.FromSeconds(65)));
+        Assert.Equal("Step 1 of 4 · 0:00 so far", Agents.Where(Agents.States(null), TimeSpan.FromSeconds(-3)));
+        Assert.Equal("Step 4 of 4 · 61:00 so far", Agents.Where([StepState.Done, StepState.Done, StepState.Done, StepState.Done], TimeSpan.FromMinutes(61)));
+        Assert.Equal("Start it again whenever you like.", Failures.NextStep("You stopped this analysis."));
+        Assert.True(Failures.Retryable("You stopped this analysis."));
+    }
+
+    [Fact]
+    public void The_report_on_screen_leaves_the_assumptions_to_their_fold_and_a_copy_keeps_them()
+    {
+        var session = new SessionDetail
+        {
+            FinalThesis = "# **Risk Factors**\n- One.\n\n# **Tax Assumptions and Sources**\n- Rules for a year.\n\n---\n\n# **Disclaimer**\n" + Legal.DisclaimerWithoutAi,
+            Backtest = new() { Rebalancing = new() { Assumptions = ["Rules for a year."] } },
+        };
+        var shown = Results.Build(session, null);
+        var report = string.Join("\n", shown.OfType<Report>().Single().Lines.Select(l => l.Text));
+        Assert.DoesNotContain("Rules for a year.", report, StringComparison.Ordinal);
+        Assert.Contains("One.", report, StringComparison.Ordinal);
+        Assert.Contains(Legal.DisclaimerWithoutAi.Split('.')[0], report, StringComparison.Ordinal);
+        Assert.Equal(["Rules for a year."], shown.OfType<Fold>().Single().Items);
+        Assert.Contains("Rules for a year.", Results.Export(session), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void History_says_what_each_analysis_was_asked_for()
+    {
+        var done = new SessionSummary("a", "Retirement", "completed", DateTimeOffset.UnixEpoch)
+        {
+            HorizonYears = 25,
+            Risk = "Moderate",
+            TargetInr = 5000000,
+            Mix = new() { ["gold"] = 10, ["equity"] = 75, ["debt"] = 15 },
+        };
+        Assert.Equal($"{Format.Years(25)} · Moderate risk · target ₹50,00,000 · equity 75%, debt 15%, gold 10%", History.Asked(done));
+        Assert.Equal("no target", History.Asked(new SessionSummary("b", "Wealth", "pending", DateTimeOffset.UnixEpoch)));
+        Assert.Equal(["Completed", "Running", "Stopped", "Not started"], new[] { "completed", "running", "failed", "pending" }.Select(History.Status));
+        Assert.True(History.Matches(done, " retire ") && History.Matches(done, "gold") && History.Matches(done, ""));
+        Assert.False(History.Matches(done, "stopped"));
+    }
+
+    [Fact]
+    public void Dates_read_the_same_whatever_the_region()
+    {
+        Assert.Equal("28 Dec 2026", Format.Day("2026-12-28"));
+        Assert.Equal("soon", Format.Day("soon"));
+        Assert.Equal("5 Jan 2026, 09:07", Format.Moment(new DateTime(2026, 1, 5, 9, 7, 0)));
+    }
+
+    [Fact]
+    public void No_screen_writes_a_date_as_year_month_day()
+    {
+        var (start, end) = ("2021-01-04", "2026-12-28");
+        var session = new SessionDetail
+        {
+            Backtest = new() { Start = start, End = end, OutOfSample = new() { Periods = 2, Start = start, End = end } },
+        };
+        var held = new HoldingsReport
+        {
+            AsOf = end,
+            Holdings = [new HoldingReport { Name = "A fund", AssetClass = "equity", ValueFromStatement = true, Value = 5, ValueDate = end }],
+            Backtest = new HeldBacktest { Start = start, End = end, BenchmarkLabel = "Nifty" },
+        };
+        var plan = new Plan
+        {
+            GoalDate = end,
+            Start = start,
+            Range = [new PlanPoint(end, 1, 2, 3)],
+            Entries = [new PlanEntry(1, start, 5, 4)],
+        };
+        var words = Results.Build(session, null).Concat(Portfolios.Build(held)).Concat(Plans.Build(plan)).SelectMany(block => block switch
+        {
+            Table t => t.Rows.SelectMany(row => row),
+            Section s => [s.Subtitle ?? ""],
+            Note n => [n.Text],
+            Facts f => f.Items.Select(i => i.Value),
+            Bullets b => b.Items,
+            _ => Array.Empty<string>(),
+        }).ToList();
+        Assert.Contains(words, w => w.Contains("28 Dec 2026", StringComparison.Ordinal));
+        Assert.All(words, w => Assert.DoesNotMatch(@"\d{4}-\d{2}-\d{2}", w));
+    }
+
+    [Fact]
+    public void A_chart_of_rupees_says_rupees_and_starts_no_lower_than_nothing()
+    {
+        IReadOnlyList<(string, IReadOnlyList<PricePoint>)> series =
+            [("Typical", [new PricePoint("2027-01-28", 30000), new PricePoint("2051-12-28", 51896564)])];
+        var layout = Charts.Lines(series, 500, 300, rupees: true);
+        Assert.Equal("₹0", layout.Y[0].Label);
+        Assert.All(layout.Y, tick => Assert.StartsWith("₹", tick.Label, StringComparison.Ordinal));
+        Assert.Equal("28 Dec 2051\nTypical: ₹5,18,96,564", Charts.Read(series, 1, 500, 300, rupees: true).Text);
+        // A chart of something else is written as it was.
+        Assert.DoesNotContain("₹", Charts.Lines(series, 500, 300).Y[0].Label, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_past_run_says_the_return_it_asked_for()
+    {
+        string Line(string? rate, double? amount = null) => History.Asked(new SessionSummary("a", "Wealth", "completed", default) { TargetReturn = rate, TargetInr = amount });
+        Assert.Contains("12% a year", Line("12"), StringComparison.Ordinal);
+        Assert.Contains("over 30% a year", Line("30+"), StringComparison.Ordinal);
+        Assert.Contains("target ₹5,00,000", Line("12", 500000), StringComparison.Ordinal);
+        Assert.Contains("no target", Line(null), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_typical_yearly_return_counts_when_the_money_went_in()
+    {
+        var lump = new GoalOutcome { HorizonYears = 10, P50Multiple = Math.Pow(1.08, 10) };
+        Assert.Equal(8, lump.TypicalYearlyPct()!.Value, 6);
+
+        // Twelve payments of 1,000 and 10,000 at the start, all growing at 10% a year.
+        var ended = (10000 * 1.1) + Enumerable.Range(0, 12).Sum(m => 1000 * Math.Pow(1.1, (12 - m) / 12.0));
+        var monthly = new GoalOutcome { HorizonYears = 1, MonthlySipInr = 1000, InvestedInr = 22000, P50Multiple = ended / 22000 };
+        Assert.Equal(10, monthly.TypicalYearlyPct()!.Value, 6);
+        Assert.Null(new GoalOutcome { HorizonYears = 5 }.TypicalYearlyPct());
+    }
+
+    [Fact]
+    public void A_gap_points_to_its_reason_only_where_one_is_given()
+    {
+        string Gold(params string[] warnings) => Results.Build(
+            new SessionDetail
+            {
+                Portfolio = [new() { AssetClass = "equity", WeightPct = 95 }],
+                GoalAssessment = new() { IdealMix = new() { ["equity"] = 95, ["gold"] = 5 }, Warnings = [.. warnings] },
+            },
+            null).OfType<Note>().Select(n => n.Text).Single(t => t.StartsWith("No gold", StringComparison.Ordinal));
+        Assert.DoesNotContain("says why", Gold(), StringComparison.Ordinal);
+        Assert.Contains("says why", Gold("Gold/Commodities was not ticked."), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_suggested_portfolio_comes_first_grouped_with_subtotals_and_says_what_it_lacks()
+    {
+        var session = new SessionDetail
+        {
+            Status = "completed",
+            FinalThesis = Legal.WithDisclaimer("Commentary."),
+            GoalAssessment = new() { GoalLabel = "Wealth", HorizonYears = 10, IdealMix = new() { ["equity"] = 60, ["debt"] = 30, ["gold"] = 10 } },
+            Portfolio =
+            [
+                new() { Name = "Gilt Fund", AssetClass = "debt", InstrumentType = "Mutual Funds", Ticker = "1", WeightPct = 30, AmountInr = 30000 },
+                new() { Name = "Small Share", AssetClass = "equity", InstrumentType = "Stocks", Ticker = "S.NS", WeightPct = 10, AmountInr = 10000 },
+                new() { Name = "A very long index fund name that has to wrap onto a second line", AssetClass = "equity", InstrumentType = "Mutual Funds", Ticker = "2", WeightPct = 60, GoalScore = 72.4, AmountInr = 60000 },
+            ],
+        };
+        var blocks = Results.Build(session, null).ToList();
+        var section = blocks.FindIndex(b => b is Section { Text: Results.PortfolioTitle });
+        // Straight after the summary and before the report.
+        Assert.True(section > blocks.FindIndex(b => b is Cards));
+        Assert.True(section < blocks.FindIndex(b => b is Report));
+        Assert.Equal(Results.PortfolioMeans, ((Section)blocks[section]).Subtitle);
+        var table = blocks.OfType<SuggestedTable>().Single();
+        Assert.Equal(["Equity", "Debt"], table.Classes.Select(c => c.Name));
+        Assert.Equal((70d, "₹70,000"), (table.Classes[0].Percent, table.Classes[0].Amount));
+        Assert.Equal([60d, 10d], table.Classes[0].Holdings.Select(h => h.Percent));
+        Assert.Equal("Mutual Funds · goal fit 72", table.Classes[0].Holdings[0].Detail);
+        Assert.Equal("₹1,00,000", table.Amount);
+        Assert.Contains(blocks, b => b is Note { Text: var t } && t.StartsWith("No gold here, though this goal's mix would hold some.", StringComparison.Ordinal));
+        var text = Results.Export(session);
+        Assert.StartsWith($"# **{Results.PortfolioTitle}**\nWealth · ", text, StringComparison.Ordinal);
+        Assert.Contains("**Equity: 70.0%, ₹70,000**", text, StringComparison.Ordinal);
+        Assert.True(text.IndexOf("**Total, ₹1,00,000**", StringComparison.Ordinal) < text.IndexOf("Commentary.", StringComparison.Ordinal));
+        Assert.EndsWith(Legal.DisclaimerWithoutAi, text.TrimEnd(), StringComparison.Ordinal);
+        Assert.Equal(text.IndexOf(Results.PortfolioTitle, StringComparison.Ordinal), text.LastIndexOf(Results.PortfolioTitle, StringComparison.Ordinal));
+        var none = Results.Build(session with { GoalAssessment = null }, null);
+        Assert.Contains(none, b => b is Note { Text: "No gold here: this goal's mix holds none." });
+    }
+
+    [Fact]
     public void The_results_open_with_what_a_person_looks_for()
     {
         var session = new SessionDetail
@@ -187,8 +403,9 @@ public sealed class LookTests
             Backtest = new() { GoalOutcome = new() { ProbabilityOfTarget = 0.8, P50Inr = 900000, HorizonYears = 10 } },
         };
         var glance = Results.Build(session, null).OfType<Cards>().First();
-        Assert.Equal(["Chance of reaching the goal", "Typical outcome", "Mix"], glance.Items.Select(i => i.Title));
-        Assert.Equal("75 / 25", glance.Items[2].Big);
+        Assert.Equal(["Chance of reaching the goal", "Typical outcome"], glance.Items.Select(i => i.Title));
+        // The mix is the coloured bar straight below the cards.
+        Assert.Equal([("Equity", 75d), ("Debt", 25d)], Results.Build(session, null).OfType<Allocation>().First().Parts);
         Assert.Contains(Results.Build(session, null).OfType<Section>(), s => Look.Jump(s.Text) == "Portfolio");
         Assert.All(glance.Items.Take(2), i => Assert.EndsWith("before tax and costs", i.Small, StringComparison.Ordinal));
         var outcome = session.Backtest.GoalOutcome! with

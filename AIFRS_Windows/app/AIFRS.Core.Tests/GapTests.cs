@@ -147,9 +147,9 @@ public sealed class GapTests
         Assert.Equal(0, Charts.NearestDay(series, -5, 100));
         Assert.Equal(1, Charts.NearestDay(series, 80, 100));
         var first = Charts.Read(series, 0, 100, 50);
-        Assert.Equal((0, "2026-01-01\nPortfolio: 100.00"), (first.X, first.Text));
+        Assert.Equal((0, "1 Jan 2026\nPortfolio: 100.00"), (first.X, first.Text));
         var last = Charts.Read(series, 1, 100, 50);
-        Assert.Equal((100, "2026-01-11\nPortfolio: 112.00\nBenchmark: 105.00"), (last.X, last.Text));
+        Assert.Equal((100, "11 Jan 2026\nPortfolio: 112.00\nBenchmark: 105.00"), (last.X, last.Text));
         // The marks sit on the lines the chart draws.
         var drawn = Charts.Lines(series, 100, 50).Lines;
         Assert.Equal([(0, drawn[0].Points[1].Y), (1, drawn[1].Points[0].Y)], last.Marks);
@@ -157,7 +157,10 @@ public sealed class GapTests
 
         Dot[] dots = [new(90, 10, 4, "right", true), new(10, 40, 4, "left", false)];
         Assert.Equal(1, Charts.NearestDot(dots, 80, 12));
-        Assert.Equal(0, Charts.NearestDot(dots, 0, 0));
+        Assert.Equal(0, Charts.NearestDot(dots, 10, 58));
+        // Away from every dot there is nothing to say.
+        Assert.Null(Charts.NearestDot(dots, 10, 62));
+        Assert.Null(Charts.NearestDot([], 0, 0));
 
         Assert.Equal((26, 15), Charts.TipPlace(10, 25, 40, 20, 100, 100));
         Assert.Equal((34, 80), Charts.TipPlace(90, 99, 40, 20, 100, 100));

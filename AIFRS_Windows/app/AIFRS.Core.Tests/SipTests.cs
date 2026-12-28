@@ -80,11 +80,10 @@ public sealed class SipTests
             ],
         };
 
-        var table = Results.Build(session, null).OfType<Table>().First();
+        var table = Results.Build(session, null).OfType<SuggestedTable>().Single();
 
-        Assert.Equal(["Holding", "Class", "Weight", "Monthly", "Goal fit"], table.Headers);
-        Assert.Equal(["Total", "", "", "₹10,000", ""], table.Rows[^1]);
-        Assert.Contains("Monthly", table.Help!.Keys);
+        Assert.Equal(("₹10,000", null), (table.Monthly, table.Amount));
+        Assert.Equal(["₹6,000", "₹4,000"], table.Classes.Single().Holdings.Select(h => h.Monthly));
         Assert.Contains("₹6,000 a month", Results.Export(session), StringComparison.Ordinal);
     }
 

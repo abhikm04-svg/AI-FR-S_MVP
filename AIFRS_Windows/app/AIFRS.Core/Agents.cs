@@ -29,6 +29,20 @@ public static class Agents
         ["reporting"] = 3,
     };
 
+    /// <summary>What to expect, said without a promise.</summary>
+    public const string Expect =
+        "Most of the time goes on fetching prices, so a run can take a few minutes, longer the first time. "
+        + "One that takes too long is stopped. You can leave this screen and come back from History.";
+
+    /// <summary>Where a run has got to and how long it has been going.</summary>
+    public static string Where(IReadOnlyList<StepState> states, TimeSpan passed)
+    {
+        var done = states.Count(s => s == StepState.Done);
+        var minutes = (int)Math.Max(0, passed.TotalMinutes);
+        var seconds = passed < TimeSpan.Zero ? 0 : passed.Seconds;
+        return $"Step {Math.Min(done + 1, All.Count)} of {All.Count} · {minutes}:{seconds:00} so far";
+    }
+
     /// <summary>One state for each of <see cref="All"/>.</summary>
     public static IReadOnlyList<StepState> States(Progress? progress)
     {

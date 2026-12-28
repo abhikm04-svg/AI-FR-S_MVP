@@ -22,14 +22,22 @@ internal static class BlockView
         Title t => Ui.Heading(t.Text, 28),
         Section s => Section(s),
         Subheading s => Ui.Heading(s.Text, 15),
-        Note n => Ui.Text(n.Text),
+        Note n => Ui.Text(n.Text).Prose(),
         Warning w => new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Warning, Message = w.Text },
-        Bullets b => Ui.Column(4, [.. b.Items.Select(i => Ui.Text(AIFRS.Core.Markdown.Numbered(i) ? i : "• " + i))]),
+        Bullets b => Ui.Column(4, [.. b.Items.Select(i => Ui.Text(AIFRS.Core.Markdown.Numbered(i) ? i : "• " + i).Prose())]),
+        Fold f => new Expander
+        {
+            Header = f.Title,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = Ui.Column(4, [.. f.Items.Select(i => Ui.Text("• " + i).Prose())]),
+        }.Id("Fold"),
         Table t => Table(t),
         PriceSection p => Ui.Column(10, [.. p.Blocks.Select(Draw)]),
         Facts f => Table(new Table(new[] { "", "" }, f.Items.Select(i => (IReadOnlyList<string>)new[] { i.Label, i.Value }).ToArray()), header: false),
         Cards c => Cards(c),
         Allocation a => Allocation(a),
+        SuggestedTable t => Suggested(t),
         LineChart c => Lines(c),
         ScatterChart c => Scatter(c),
         Report r => Ui.Card(Report(r.Lines)),
@@ -42,7 +50,7 @@ internal static class BlockView
         panel.Margin = new Thickness(0, 16, 0, 0);
         if (section.Subtitle is not null)
         {
-            panel.Children.Add(Ui.Muted(section.Subtitle));
+            panel.Children.Add(Ui.Muted(section.Subtitle).Prose());
         }
 
         return panel;
@@ -59,7 +67,7 @@ internal static class BlockView
                 continue;
             }
 
-            var text = new TextBlock { TextWrapping = TextWrapping.Wrap };
+            var text = new TextBlock { TextWrapping = TextWrapping.Wrap }.Prose();
             if (line.Kind == LineKind.Bullet)
             {
                 text.Inlines.Add(new Run { Text = "• " });
@@ -162,7 +170,73 @@ internal static class BlockView
             Padding = new Thickness(0, 0, 0, 12),
         };
         sideways.ViewChanging += (_, args) => names.ForEach(n => n.X = args.NextView.HorizontalOffset);
-        return sideways;
+        return header && table.Headers.Count > 3 ? Fitted(table, grid, sideways) : sideways;
+    }
+
+    /// <summary>The table as columns where they fit, and otherwise row by row with every column named
+    /// under the row's name, so that nothing is out of sight.</summary>
+    private static Grid Fitted(Table table, Grid columns, ScrollViewer wide)
+    {
+        var stacked = Stacked(table);
+        stacked.Visibility = Visibility.Collapsed;
+        var both = new Grid();
+        both.Children.Add(wide);
+        both.Children.Add(stacked);
+        var needed = 0d;
+        void Choose()
+        {
+            if (needed > 0 && both.ActualWidth > 0)
+            {
+                var narrow = needed > both.ActualWidth + 1;
+                wide.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+                stacked.Visibility = narrow ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
+        columns.SizeChanged += (_, args) =>
+        {
+            needed = Math.Max(needed, args.NewSize.Width);
+            Choose();
+        };
+        both.SizeChanged += (_, _) => Choose();
+        return both;
+    }
+
+    private static StackPanel Stacked(Table table)
+    {
+        var rows = Ui.Column(0);
+        foreach (var row in table.Rows)
+        {
+            var name = Ui.Text(row[0]);
+            name.FontWeight = FontWeights.SemiBold;
+            var rest = Ui.Row(16);
+            for (var column = 1; column < row.Count; column++)
+            {
+                var cell = Ui.Text($"{table.Headers[column]}: {row[column]}");
+                if (Look.ToneOf(row[column]) is var tone && tone != Tone.Plain)
+                {
+                    cell.Foreground = Theme.Of(tone);
+                }
+
+                if (table.Help?.GetValueOrDefault(table.Headers[column]) is { } help)
+                {
+                    ToolTipService.SetToolTip(cell, help);
+                    AutomationProperties.SetHelpText(cell, help);
+                }
+
+                rest.Children.Add(cell);
+            }
+
+            rows.Children.Add(new Border
+            {
+                Child = Ui.Column(4, name, rest),
+                Padding = new Thickness(0, 8, 0, 8),
+                BorderBrush = Theme.Line,
+                BorderThickness = new Thickness(0, 0, 0, 1),
+            });
+        }
+
+        return rows;
     }
 
     /// <summary>As many cards across as the width holds.</summary>
@@ -178,7 +252,12 @@ internal static class BlockView
                 figure.Foreground = Theme.Of(tone);
             }
 
-            var card = Ui.Card(Ui.Column(2, Ui.Muted(title), figure, Ui.Muted(small)));
+            // An icon and a coloured edge to find a card by; its title says what it is.
+            var accent = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
+            var icon = new FontIcon { Glyph = title.StartsWith("Chance", StringComparison.Ordinal) ? "\uE7C1" : "\uE9D2", FontSize = 14, Foreground = accent };
+            var card = Ui.Card(Ui.Column(2, Ui.Row(8, icon, Ui.Muted(title)), figure, Ui.Muted(small)));
+            card.BorderThickness = new Thickness(4, 1, 1, 1);
+            card.BorderBrush = accent;
             made.Add(card);
             grid.Children.Add(card);
         }
@@ -222,13 +301,102 @@ internal static class BlockView
         {
             var (name, percent) = allocation.Parts[i];
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(percent, GridUnitType.Star) });
-            var part = new Rectangle { Fill = Palette[i % Palette.Length] };
+            var part = new Rectangle { Fill = Theme.OfClass(name) };
             Grid.SetColumn(part, i);
             bar.Children.Add(part);
-            legend.Children.Add(Legend(Palette[i % Palette.Length], $"{name} {Format.Pct(percent, 0)}"));
+            legend.Children.Add(Legend(Theme.OfClass(name), $"{name} {Format.Pct(percent, 0)}"));
         }
 
         return Ui.Column(8, bar, legend);
+    }
+
+    /// <summary>A card for each class: a holding's name and kind at the left, its share large at
+    /// the right with the money under it. Names wrap, so nothing is cut off in a small window.</summary>
+    private static UIElement Suggested(SuggestedTable table)
+    {
+        var money = table.Amount is not null || table.Monthly is not null
+            || table.Classes.Any(c => c.Amount is not null || c.Monthly is not null);
+        var cards = new List<FrameworkElement>();
+        foreach (var group in table.Classes)
+        {
+            var colour = Theme.OfClass(group.Name);
+            var head = Line(
+                Ui.Row(8, new Rectangle { Width = 12, Height = 12, RadiusX = 3, RadiusY = 3, Fill = colour, VerticalAlignment = VerticalAlignment.Center }, Ui.Heading(group.Name, 16)),
+                Ui.Heading(Format.Pct(group.Percent), 16),
+                money ? Money(group.Amount, group.Monthly) : null);
+            var rows = Ui.Column(0, head);
+            foreach (var holding in group.Holdings)
+            {
+                var share = new TextBlock { Text = Format.Pct(holding.Percent), FontSize = 20, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right };
+                // How big the share is, drawn: the figure beside it says the same.
+                var track = new Grid { Width = 96, Height = 4, HorizontalAlignment = HorizontalAlignment.Right };
+                track.Children.Add(new Rectangle { Fill = Theme.Line, RadiusX = 2, RadiusY = 2 });
+                track.Children.Add(new Rectangle { Fill = colour, RadiusX = 2, RadiusY = 2, Width = 96 * Math.Clamp(holding.Percent, 0, 100) / 100, HorizontalAlignment = HorizontalAlignment.Left });
+                var row = Line(Ui.Column(2, Ui.Text(holding.Name).Id("SuggestedHolding"), Ui.Muted(holding.Detail)), Ui.Column(2, share, track), money ? Money(holding.Amount, holding.Monthly) : null);
+                rows.Children.Add(new Border { Child = row, BorderBrush = Theme.Line, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 8, 0, 8) });
+            }
+
+            var card = Ui.Card(rows);
+            card.BorderThickness = new Thickness(4, 1, 1, 1);
+            card.BorderBrush = colour;
+            cards.Add(card);
+        }
+
+        // The largest class beside the others where the window is wide, one under another where not.
+        var all = Ui.Column(8);
+        if (cards.Count > 1)
+        {
+            all.Children.Add(Ui.TwoUp(cards[0], Ui.Column(8, [.. cards.Skip(1)]), needs: 1200));
+        }
+        else
+        {
+            cards.ForEach(all.Children.Add);
+        }
+
+        if (table.Amount is not null || table.Monthly is not null)
+        {
+            var total = Ui.Card(Line(Ui.Heading("Total", 16), new TextBlock(), Money(table.Amount, table.Monthly)));
+            all.Children.Add(total);
+        }
+
+        return all;
+    }
+
+    private static FrameworkElement Money(string? amount, string? monthly)
+    {
+        var column = Ui.Column(2);
+        foreach (var text in new[] { amount, monthly is null ? null : monthly + " a month" })
+        {
+            if (text is not null)
+            {
+                column.Children.Add(new TextBlock { Text = text, HorizontalAlignment = HorizontalAlignment.Right });
+            }
+        }
+
+        return column;
+    }
+
+    /// <summary>A name that takes what room there is, then a share and money in columns that line up.</summary>
+    private static Grid Line(FrameworkElement name, FrameworkElement share, FrameworkElement? money)
+    {
+        var grid = new Grid { ColumnSpacing = 16 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(112) });
+        share.HorizontalAlignment = HorizontalAlignment.Right;
+        share.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(share, 1);
+        grid.Children.Add(name);
+        grid.Children.Add(share);
+        // With no amounts there is no column for them, and the share stands at the right edge.
+        if (money is not null)
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(128) });
+            money.HorizontalAlignment = HorizontalAlignment.Right;
+            money.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(money, 2);
+            grid.Children.Add(money);
+        }
+        return grid;
     }
 
     private static UIElement Legend(Brush colour, string text) =>
@@ -252,14 +420,14 @@ internal static class BlockView
         var legend = Ui.Row(
             16,
             Legend(Palette[2], "● Bullish trend"),
-            Legend(Palette[4], "◆ Bearish trend"),
+            Legend(Palette[3], "◆ Bearish trend"),
             Ui.Muted("Larger mark: higher Sharpe ratio"));
         var key = Ui.Column(
             4,
             [.. chart.Assets.Select((a, i) => Ui.Text(
                 $"{i + 1}. {(a.Trend == "Bullish" ? "●" : "◆")} {a.Name} · {Format.AssetClass(a.AssetClass)}"))]);
         // Beside the chart where there is room, so a number can be looked up without scrolling.
-        var drawing = Ui.Column(8, new ScatterChartView(chart, Palette[2], Palette[4]), legend);
+        var drawing = Ui.Column(8, new ScatterChartView(chart, Palette[2], Palette[3]), legend);
         var whole = new Grid { ColumnSpacing = 24, RowSpacing = 8 };
         whole.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         whole.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

@@ -76,6 +76,16 @@ internal sealed class InstalledApp : IDisposable
         Retry.WhileNull(() => Window.FindFirstDescendant(by => by.ByName(name)), Patience).Result
         ?? throw new InvalidOperationException($"Nothing is named '{name}'.");
 
+    /// <summary>The rows of past analyses now listed, newest first.</summary>
+    public AutomationElement[] Analyses() => Window.FindAllDescendants()
+        .Where(e => e.Properties.AutomationId.ValueOrDefault?.StartsWith("View-", StringComparison.Ordinal) == true)
+        .ToArray();
+
+    /// <summary>The newest past analysis, once listed.</summary>
+    public AutomationElement Analysis() =>
+        Retry.WhileNull(() => Analyses().FirstOrDefault(), Patience).Result
+        ?? throw new InvalidOperationException("No analysis is listed. " + ScreenText());
+
     /// <summary>Every piece of text now on the screen.</summary>
     public string ScreenText() => string.Join(
         "\n", Window.FindAllDescendants().Select(e => e.Properties.Name.ValueOrDefault ?? ""));
@@ -85,6 +95,15 @@ internal sealed class InstalledApp : IDisposable
             () => Window.FindFirstDescendant(by => by.ByAutomationId(automationId)),
             Patience).Result
         ?? throw new InvalidOperationException($"No element '{automationId}'.");
+
+    /// <summary>The bottom line speaks of the engine only until it runs.</summary>
+    public void WaitUntilReady()
+    {
+        Find("ShortNotice");
+        Assert.True(
+            Retry.WhileTrue(() => Has("BackendStatus"), Patience).Success,
+            "the engine is running: " + ScreenText());
+    }
 
     public void WaitForText(string automationId, string expected)
     {

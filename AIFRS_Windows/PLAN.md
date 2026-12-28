@@ -507,6 +507,131 @@ shown, not used in the calculations.
 years; inflation eases from the latest figure to 4% in equal steps over three years; a debt fund's price sensitivity to rates is
 taken from the kind of fund in its name, as the app has no history of yields to measure each fund's own.
 
+### Phase 9: fund selection (proposal; nothing built)
+
+The user decided: "Use all three rules". Building starts after the Windows 11 look is merged. Every
+number below is a judgement call by the builder, not advice or a finding from data, and the app's notes
+will say so. `backend/` and `UI/` (the web app) do not change.
+
+**Stories**
+
+- 9.1 As someone who chose a risk level, I see it change how much is in equity and in which company
+  sizes, not only which funds pass.
+- 9.2 As someone with debt in the mix, its funds are chosen for safety and it does not rest on one fund.
+- 9.3 As someone who needs the money soon, I am not put in shares, or in a sector or theme.
+- 9.4 As someone who ticked gold, gold is judged by gold's own swings.
+
+A range of risk levels counts as its upper end, and the results say so.
+
+**Equity ceiling by risk** (the goal can only tighten it; the excess goes to debt)
+
+| Ultra Conservative | Conservative | Moderate | Aggressive | Very Aggressive, Speculative |
+|---|---|---|---|---|
+| 20% | 40% | 75% | 85% | 90% |
+
+Reason: each step is large enough to see, and Moderate keeps the 75% a long retirement goal has now.
+Effect: a wealth goal over 10 years at Moderate falls from 85% to 75% equity.
+
+**Equity split by company size** (large / mid / small, as SEBI's categories define them)
+
+| Horizon | Conservative or lower | Moderate | Aggressive or higher |
+|---|---|---|---|
+| under 5 years | 100 / 0 / 0 | 85 / 15 / 0 | 75 / 20 / 5 |
+| 5 to 10 years | 85 / 15 / 0 | 70 / 20 / 10 | 55 / 25 / 20 |
+| over 10 years | 80 / 20 / 0 | 60 / 25 / 15 | 50 / 25 / 25 |
+
+Reason: smaller companies fall further and take longer to recover, so they need time and willingness.
+So retirement in 25 years at Moderate (60/25/15) differs from wealth over 10 years at Moderate
+(70/20/10), because of the horizon.
+
+How a holding counts: a share by its NSE index (Nifty 100 large, Midcap 150 mid, Smallcap 250 small);
+a size fund or size index fund by its size; "large and mid cap" half and half; flexi-cap, multi-cap,
+focused, value, contra, dividend yield, tax saver and whole-market index funds as 70/20/10 (an
+assumption: their holdings are not read for this); a sector or theme fund stays a satellite, outside
+the split. A size with no eligible holding gives its share to the next larger size, and a note says so.
+
+**One fund category**
+
+- No more than 20% of the portfolio in any one equity fund category (mid cap, small cap, focused,
+  flexi cap and so on). Reason: a fifth, so one style of management is never a quarter or more, as
+  focused funds were in the live test. Large-cap index funds and ETFs are outside it: they hold the
+  large market itself and carry no manager's style. The 25% limit on one holding still applies to them.
+- Where this and the size split disagree (mid cap at Aggressive can ask for 21%), the category limit
+  wins and the excess goes to the next larger size. If no large-cap index fund or other category is
+  eligible to take it, the largest-company holding takes it and a warning says so.
+
+**Debt**
+
+- Debt funds are always scored on the defensive weights, whatever the goal's growth tilt.
+- A fund that swings less than 1% a year has no Sharpe, Sortino or Calmar ratio (the floor shown on
+  screen since the correctness fixes), so those are left out of its score instead of deciding it, and
+  its swings count as 1% when holdings are weighted. Liquid funds then neither win on a ratio of
+  almost nothing nor take the whole debt share.
+- Credit risk funds: left out below Aggressive; where allowed, at most one, at most 10% of the
+  portfolio, and never the only debt fund.
+- When debt is more than 10% of the portfolio: at least two debt funds from different categories, at
+  most one from each, none above 60% of the debt share or 25% of the portfolio. So 15% debt
+  (retirement over 25 years) is at least two funds. Reason: it no longer rests on one manager.
+- Too few eligible debt funds to hold to this: the calmest fund that is not credit risk takes more,
+  and a warning names it. No other rule bends.
+
+**Time**
+
+- Horizon of 1 year or less: no shares and no equity funds, whatever the goal; that share goes to debt.
+- Horizon under 5 years: no sector or theme funds. Exactly 5 years allows them.
+- The results say either in one line.
+
+**Gold**: only when ticked, never above the goal mix's gold share. Its price swings are judged over its
+whole history (the history the goal already asks for) against a limit of 25% a year, not on the larger of
+the past year and the history, and not against the risk level's per-holding limit (in the live test at
+Moderate every gold fund failed that 20% limit). **Silver is not gold**: silver funds and ETFs are left
+out.
+
+Measured by another session from AMFI's NAVs, Nippon India funds, 26 December 2016 to 24 December 2026
+(daily returns, annualised; the one unit-change jump left out); not re-run here:
+
+| | past year | whole history | worst fall |
+|---|---|---|---|
+| Gold ETF (Gold BeES) | 27.9% | 14.9% | |
+| Gold savings fund | 29.6% | 15.8% | 32% |
+| Silver ETF, from February 2022 | 54.8% | 32.7% | 62% |
+
+So 25% on the past year would still shut out all gold today. On the whole history ordinary gold passes
+and silver would not, and the limit is not raised to fit one unusual year. Because gold is jumpy now,
+the results say so in one line, for example "Gold swung about 28% over the past year against 15% over
+ten years".
+
+The goal's limit on the worst fall still applies. A 32% fall is beyond it for money needed soon (for
+example a home within 7 years, limits 12% to 30%), so gold drops out there: the report names the limit
+and says where gold's share went. Retirement over 25 years allows 55%, so gold passes. Both are tested,
+with 28% past year and 15% over the history as a fixture.
+
+**Unchanged**: at most 25% in one holding and four holdings per class, at most two
+satellites of 10% each, and a higher target return never brings in riskier holdings (a test will hold
+this). The same rules run in the out-of-sample and walk-forward tests, what-if, plans and the portfolio
+comparison. The what-if note about a risk step changing nothing will be rewritten, since a step now
+changes the mix. Saved analyses keep their own figures.
+
+**Tasks**: size and category of each fund from AMFI's category names; the two tables in `goals.rs`;
+debt and gold rules in `scoring.rs` and `portfolio.rs`; notes; the other paths above; tests at exactly
+1 and 5 years and at Aggressive, each risk step, a missing size, debt safety, and the user's case
+(retirement, 25 years, Moderate, ₹10,00,000 and ₹30,000 a month: holds gold, no credit risk fund, and
+more than one debt fund where available); parity checks kept where the rules still match Python, the
+differences listed under "Deliberate differences".
+
+**Separate small change, after the look is merged**: name the two Budget memoranda as the tax rules'
+sources (`https://www.indiabudget.gov.in/doc/memo.pdf` and
+`https://www.indiabudget.gov.in/budget2024-25/doc/memo.pdf`), saying they are memoranda to the Bills,
+not the Acts as passed; transaction tax rates and stamp duty keep their present sources. Another
+session read them; this one cannot open that site. No rate changes.
+
+**Old against new**: before merging, run both rule sets through the out-of-sample test on the same
+prices for five cases (retirement 25 years Moderate and Aggressive, wealth 10 and 1 years Moderate,
+home 5 years Conservative), and report each year's return, the chained return, the worst fall and the
+swing, including where the new rules do worse. The numbers above are fixed before this is run and are
+not adjusted to it. It needs real price history; if that cannot be fetched here, the pull request says
+it was not run.
+
 ## Architecture
 
 ```
@@ -565,6 +690,7 @@ per installation), kept for parity: another id's session reads as 404.
 | `POST /shutdown` | 202, then the process exits |
 | `POST /api/sessions` | Body and validation as the Python `CreateSessionRequest`, plus optional `monthly_sip` (to 1e9), `step_up_pct` (0 to 50), `inflation_pct` (0 to 20) and `target_in_todays_money`; 422 on bad input |
 | `POST /api/sessions/{id}/run` | 202; 404, 409 (already started), 429 (2 running), 503 (4 running) |
+| `POST /api/sessions/{id}/cancel` | 202, the run stops and reads as failed, "You stopped this analysis."; 404, 409 (not running) |
 | `GET /api/sessions` | Newest first |
 | `GET /api/sessions/{id}` | As the Python detail response, plus `overlap` when the portfolio has an equity fund |
 | `GET /api/sessions/{id}/price-history` | Weekly, rebased to 100; 502 if the source fails |
@@ -732,6 +858,11 @@ The live probe of the data sources now gates like every other job.
 
 ## Needs the user
 
+- **GitHub Actions is not starting jobs** (seen 27 December 2026): "recent account payments have failed
+  or your spending limit needs to be increased". Fix under GitHub Settings, Billing and plans. Until
+  then no pull request can be merged, because every check must be green. Work goes on, checked on
+  Linux only. On `develop` at the #24 merge, `test (rust)` also failed once: the what-if speed check took
+  943 ms against its 500 ms limit (250 to 370 ms in earlier runs). The limit is unchanged; re-run that job.
 - **Try your own statement** in the installed app (phase 7). Only invented statements have been read. Do not
   put a real statement in the repository, a pull request or a chat.
 - **Try a fund house's file** you download yourself (phase 6). Apart from PPFAS's and Tata's, no house's real
@@ -813,3 +944,42 @@ Changing that changes which funds are picked. Ranking is by order, so a huge rat
 than a slightly larger one.
 
 Differences from the Python app, on purpose: the sentence for gold that was not ticked.
+
+### Windows 11 look (in progress)
+
+The user asked for a modern Windows 11 look and, at the top of the results, a clearly readable
+portfolio table. It is titled "Suggested portfolio", not "Recommended", with "illustrative" and
+"not financial advice" in the line under it, to keep to the SEBI wording rules. The "75 / 25" card is
+gone: the coloured bar straight under the cards says the same with labels. Points 6 to 15 are the
+ones agreed from the live test.
+
+- [x] Suggested portfolio first, grouped with subtotals; copied and saved reports start with it
+- [x] One colour each for equity, debt and gold; high contrast; summary cards with icon and edge
+- [x] Menu that adapts, minimum and first window size, quieter bottom bar. The reading width now holds
+      running text only: the first Windows pictures showed a third of a maximised window empty, the
+      fault the person reported in 0.1.0. Charts, tables and cards use the width, and the portfolio's
+      classes stand side by side on a wide window
+- [x] After the first Windows run: dates read "28 Dec 2026" whatever Windows' region; History names a
+      yearly target; a 0% chance adds what the simulations typically earned a year; a stopped run drops
+      the note on waiting; without amounts the share stands at the right edge; the first screen is a
+      sentence to a paragraph; the form pairs its boxes; fund code numbers are left out of the table
+- [x] Small chances read "less than 1%"; "0%" says what to try
+- [x] 6: goal form order, one "Assumptions" line, messages under their fields, last values kept
+- [x] Progress: time passed, step of 4, what takes the time, Cancel that stops the run. No "typical
+      length" in minutes: none has been measured, and a guess would mislead
+- [x] 8, 15: report after the table without repeating it; sources folded; chart line colours
+- [x] 10: history shows horizon, risk, target and mix; whole row opens; filter past eight
+- [x] 11 to 13: empty states, one AI setup offer, fund file search and order
+- [x] Narrow tables show every column, row by row, instead of scrolling; risk chart read-out only
+      near a dot, beside it, with the dot circled. The user saw no read-out on their PC and the cause
+      was not reproduced here (no Windows); the pointer-leaving handling is also hardened
+- [x] First-time walk-through test with a picture after each step (written; not yet run, see
+      "Needs the user": Windows CI is not starting)
+
+Not done: the pictures in the job log use the stand-in's short fund names; long names and five or six
+holdings have not been pictured (the stand-in's schemes are matched by name across many tests).
+Nothing on this list has been seen on Windows yet.
+
+The what-if speed check (story 4.1) is now judged on the fastest of five timings after a warm-up,
+all printed, because one timing on a shared runner read 943 ms for code that takes 250 to 370 ms.
+The 500 ms limit is unchanged; six times the work still fails it on the development machine.

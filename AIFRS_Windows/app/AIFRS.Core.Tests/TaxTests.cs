@@ -43,6 +43,7 @@ public sealed class TaxTests
         {
             Warning w => "WARNING " + w.Text,
             Bullets l => string.Join("\n", l.Items),
+            Fold f => string.Join("\n", f.Items),
             Facts f => string.Join("\n", f.Items.Select(i => $"{i.Label}: {i.Value}")),
             Table t => string.Join("\n", t.Rows.Prepend(t.Headers).Select(row => string.Join(" | ", row))),
             _ => "",

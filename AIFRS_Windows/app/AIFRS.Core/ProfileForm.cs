@@ -219,62 +219,65 @@ public sealed class ProfileForm
     }
 
     /// <summary>What is wrong, in order of the fields; empty when the form can be sent.</summary>
-    public IReadOnlyList<string> Errors()
+    public IReadOnlyList<string> Errors() => [.. Problems().Select(p => p.Message)];
+
+    /// <summary>The same, each with the field it belongs under.</summary>
+    public IReadOnlyList<(string Field, string Message)> Problems()
     {
-        var errors = new List<string>();
+        var errors = new List<(string, string)>();
         if (Instruments.Count == 0)
         {
-            errors.Add("Select at least one investment type.");
+            errors.Add(("Instrument-Stocks", "Select at least one investment type."));
         }
 
         if (RiskIsRange && IndexOf(RiskFrom) > IndexOf(RiskTo))
         {
-            errors.Add("The range must run from the lower risk level to the higher one.");
+            errors.Add(("RiskTo", "The range must run from the lower risk level to the higher one."));
         }
 
         if (Number(Horizon) is not (>= 0.5 and <= 50))
         {
-            errors.Add("Enter a horizon between 0.5 and 50 years.");
+            errors.Add(("Horizon", "Enter a horizon between 0.5 and 50 years."));
         }
 
-        Amount(Capital, CapitalMax, errors);
-        Amount(TargetAmount, TargetMax, errors);
-        Amount(MonthlySip, SipMax, errors);
+        Amount("Capital", "Capital", Capital, CapitalMax, errors);
+        Amount("TargetAmount", "Target amount", TargetAmount, TargetMax, errors);
+        Amount("MonthlySip", "Monthly investment", MonthlySip, SipMax, errors);
         if (Number(StepUp) is { } step && Math.Abs((step * 100) - Math.Round(step * 100)) > 1e-6)
         {
-            errors.Add("Enter the yearly step-up with at most two decimals.");
+            errors.Add(("StepUp", "Enter the yearly step-up with at most two decimals."));
         }
 
         if (Number(MonthlySip) is { } monthly && monthly % 1 != 0)
         {
-            errors.Add("Enter the monthly investment in whole rupees.");
+            errors.Add(("MonthlySip", "Enter the monthly investment in whole rupees."));
         }
 
         if (!string.IsNullOrWhiteSpace(StepUp) && Number(StepUp) is not (>= 0 and <= StepUpMax))
         {
-            errors.Add("Enter a yearly step-up between 0 and 50 per cent, or leave it blank.");
+            errors.Add(("StepUp", "Enter a yearly step-up between 0 and 50 per cent, or leave it blank."));
         }
 
         if (!string.IsNullOrWhiteSpace(Inflation)
             && (Number(Inflation) is not (>= 0 and <= InflationMax)
                 || Math.Abs((Number(Inflation)!.Value * 100) - Math.Round(Number(Inflation)!.Value * 100)) > 1e-6))
         {
-            errors.Add("Enter an inflation rate between 0 and 20 per cent, with at most two decimals, or leave it blank.");
+            errors.Add(("Inflation", "Enter an inflation rate between 0 and 20 per cent, with at most two decimals, or leave it blank."));
         }
 
         if (TargetInTodaysMoney && (string.IsNullOrWhiteSpace(TargetAmount) || string.IsNullOrWhiteSpace(Inflation)))
         {
-            errors.Add("Enter a target amount and an inflation rate to use today's rupees.");
+            errors.Add(("TodaysMoney", "Enter a target amount and an inflation rate to use today's rupees."));
         }
 
         if (ShowAfterTax && Number(ExitLoad) is not (>= 0 and <= ExitLoadMax))
         {
-            errors.Add("Enter an exit load between 0 and 5 per cent.");
+            errors.Add(("ExitLoad", "Enter an exit load between 0 and 5 per cent."));
         }
 
         if (ShowAfterTax && Number(TradingCost) is not (>= 0 and <= TradingCostMax))
         {
-            errors.Add("Enter trading costs between 0 and 2 per cent.");
+            errors.Add(("TradingCost", "Enter trading costs between 0 and 2 per cent."));
         }
 
         return errors;
@@ -310,7 +313,7 @@ public sealed class ProfileForm
             ? value
             : null;
 
-    private static void Amount(string text, double max, List<string> errors)
+    private static void Amount(string field, string label, string text, double max, List<(string, string)> errors)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -319,11 +322,64 @@ public sealed class ProfileForm
 
         if (Number(text) is not > 0)
         {
-            errors.Add("Enter an amount greater than zero, or leave it blank.");
+            errors.Add((field, $"{label}: enter an amount greater than zero, or leave it blank."));
         }
         else if (Number(text) > max)
         {
-            errors.Add($"Amount is too large (maximum {Format.Inr(max)}).");
+            errors.Add((field, $"{label}: that amount is too large (maximum {Format.Inr(max)})."));
         }
     }
+
+    /// <summary>What the folded assumptions hold, in one line.</summary>
+    public string AssumptionsLine =>
+        (string.IsNullOrWhiteSpace(Inflation) ? "no inflation figure" : $"inflation {Inflation.Trim()}% a year")
+        + (ShowAfterTax ? ", results after tax and costs too" : ", results before tax and costs only");
+
+    /// <summary>The choices as they stand, so the next analysis starts from them.</summary>
+    public string Kept() => System.Text.Json.JsonSerializer.Serialize(new Choices(
+        [.. Instruments], RiskIsRange, Risk, RiskFrom, RiskTo, TargetReturn, GoalType, Horizon, Capital, TargetAmount,
+        MonthlySip, StepUp, Inflation, _inflationStart is null || Inflation != _inflationStart, TargetInTodaysMoney,
+        ShowAfterTax, Slab, Surcharge, ExitLoad, TradingCost));
+
+    /// <summary>A form with choices kept earlier; a fresh one where there are none or they cannot be read.</summary>
+    public static ProfileForm From(string? kept)
+    {
+        var form = new ProfileForm();
+        try
+        {
+            if (kept is null || System.Text.Json.JsonSerializer.Deserialize<Choices>(kept) is not { } c
+                || !GoalOptions.Any(g => g.Value == c.GoalType) || IndexOf(c.Risk) < 0 || IndexOf(c.RiskFrom) < 0
+                || IndexOf(c.RiskTo) < 0 || !ReturnOptions.Contains(c.TargetReturn) || !SlabOptions.Contains(c.Slab)
+                || !SurchargeOptions.Contains(c.Surcharge))
+            {
+                return form;
+            }
+
+            form.Instruments.Clear();
+            form.Instruments.AddRange(InstrumentOptions.Where(c.Instruments.Contains));
+            (form.RiskIsRange, form.Risk, form.RiskFrom, form.RiskTo) = (c.RiskIsRange, c.Risk, c.RiskFrom, c.RiskTo);
+            (form.TargetReturn, form.GoalType, form.Horizon) = (c.TargetReturn, c.GoalType, c.Horizon);
+            (form.Capital, form.TargetAmount, form.MonthlySip, form.StepUp) = (c.Capital, c.TargetAmount, c.MonthlySip, c.StepUp);
+            // A rate that was only suggested is suggested afresh.
+            if (c.InflationTyped)
+            {
+                form.KeepInflation(c.Inflation);
+            }
+
+            (form.TargetInTodaysMoney, form.ShowAfterTax) = (c.TargetInTodaysMoney, c.ShowAfterTax);
+            (form.Slab, form.Surcharge, form.ExitLoad, form.TradingCost) = (c.Slab, c.Surcharge, c.ExitLoad, c.TradingCost);
+        }
+        catch (Exception error) when (error is System.Text.Json.JsonException or ArgumentNullException)
+        {
+            return new ProfileForm();
+        }
+
+        return form;
+    }
+
+    private sealed record Choices(
+        List<string> Instruments, bool RiskIsRange, string Risk, string RiskFrom, string RiskTo, string TargetReturn,
+        string GoalType, string Horizon, string Capital, string TargetAmount, string MonthlySip, string StepUp,
+        string Inflation, bool InflationTyped, bool TargetInTodaysMoney, bool ShowAfterTax, string Slab,
+        string Surcharge, string ExitLoad, string TradingCost);
 }

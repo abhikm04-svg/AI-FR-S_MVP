@@ -43,9 +43,11 @@ public class ResultsTests
         var blocks = Results.Build(Sample(), NoHistory);
         var tables = blocks.OfType<Table>().ToList();
 
-        Assert.Equal(["Holding", "Class", "Weight", "Goal fit"], tables[0].Headers);
-        Assert.Equal(["Measure", "Portfolio"], tables[1].Headers);
-        Assert.Equal("2025*", tables[2].Rows[0][0]);
+        var held = Assert.Single(blocks.OfType<SuggestedTable>());
+        Assert.Null(held.Amount);
+        Assert.Null(held.Monthly);
+        Assert.Equal(["Measure", "Portfolio"], tables[0].Headers);
+        Assert.Equal("2025*", tables[1].Rows[0][0]);
         Assert.Single(blocks.OfType<LineChart>().Single().Series);
         Assert.Contains(blocks, b => b is Note { Text: var t } && t.Contains("Without AI", StringComparison.OrdinalIgnoreCase));
     }
@@ -110,7 +112,7 @@ public class ResultsTests
         var text = Results.Export(session);
 
         Assert.EndsWith(Legal.DisclaimerWithoutAi, text.TrimEnd());
-        Assert.Contains("Alpha Ltd (A), Equity: 100.0%, ₹9,00,000", text, StringComparison.Ordinal);
+        Assert.Contains("- Alpha Ltd (A): 100.0%, ₹9,00,000", text, StringComparison.Ordinal);
         Assert.Equal(text.IndexOf(Legal.DisclaimerWithoutAi, StringComparison.Ordinal), text.LastIndexOf(Legal.DisclaimerWithoutAi, StringComparison.Ordinal));
     }
 

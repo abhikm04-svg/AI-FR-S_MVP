@@ -32,10 +32,15 @@ internal sealed partial class PortfolioPage : UserControl
     private void Show(Held held)
     {
         var column = Ui.Column(12, Ui.Heading("Your portfolio", 28), Ui.Muted(Portfolios.Privacy));
+        if (held.Holdings.Count == 0)
+        {
+            column.Children.Add(Ui.Empty(
+                "\uE8F1", Ui.Text("No statement has been imported. Choose your statement file below to start.").Id("NoPortfolio")));
+        }
+
         column.Children.Add(Import(held.Holdings.Count > 0));
         if (held.Holdings.Count == 0)
         {
-            column.Children.Add(Ui.Text("No statement has been imported.").Id("NoPortfolio"));
             Content = Ui.Page(column);
             return;
         }

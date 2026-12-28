@@ -5,7 +5,18 @@ namespace AIFRS.Core;
 
 // The backend's JSON, in snake_case. Names with digits are spelled out.
 
-public sealed record SessionSummary(string Id, string Goal, string Status, DateTimeOffset CreatedAt);
+public sealed record SessionSummary(string Id, string Goal, string Status, DateTimeOffset CreatedAt)
+{
+    public double? HorizonYears { get; init; }
+    public string? Risk { get; init; }
+    public double? TargetInr { get; init; }
+
+    /// <summary>The yearly return asked for, as chosen in the form.</summary>
+    public string? TargetReturn { get; init; }
+
+    /// <summary>The share of each asset class in the suggested portfolio; empty until there is one.</summary>
+    public Dictionary<string, double> Mix { get; init; } = [];
+}
 
 public sealed record AssetMetrics
 {
@@ -70,6 +81,7 @@ public sealed record Position
     public string Ticker { get; init; } = "";
     public string Name { get; init; } = "";
     public string AssetClass { get; init; } = "";
+    public string InstrumentType { get; init; } = "";
     public double WeightPct { get; init; }
     public double? GoalScore { get; init; }
     public double? AmountInr { get; init; }
@@ -124,6 +136,39 @@ public sealed record GoalOutcome
         return !needsNoGrowth || chance is null ? written
             : written == "100%" ? NoGrowthNeeded
             : $"{written}, {NoGrowthNeeded}";
+    }
+
+    /// <summary>The yearly return of the middle simulation: what the money put in, when it was
+    /// put in, would have had to earn to end where that one did.</summary>
+    public double? TypicalYearlyPct()
+    {
+        var years = Math.Min(HorizonYears, 40);
+        if (years <= 0 || P50Multiple <= 0)
+        {
+            return null;
+        }
+
+        if (MonthlySipInr is not { } monthly || InvestedInr is not { } invested)
+        {
+            return (Math.Pow(P50Multiple, 1 / years) - 1) * 100;
+        }
+
+        var months = Math.Max(1, (int)Math.Round(years * 12));
+        var instalments = Enumerable.Range(0, months)
+            .Select(m => monthly * Math.Pow(1 + ((StepUpPct ?? 0) / 100), m / 12))
+            .ToList();
+        var capital = Math.Max(0, invested - instalments.Sum());
+        double Grown(double rate) =>
+            (capital * Math.Pow(1 + rate, months / 12.0))
+            + instalments.Select((paid, m) => paid * Math.Pow(1 + rate, (months - m) / 12.0)).Sum();
+        var (low, high) = (-0.99, 10.0);
+        for (var step = 0; step < 60; step++)
+        {
+            var middle = (low + high) / 2;
+            (low, high) = Grown(middle) < P50Multiple * invested ? (middle, high) : (low, middle);
+        }
+
+        return low * 100;
     }
 
     public double HorizonYears { get; init; }
@@ -245,7 +290,14 @@ public sealed record OverlapFund
     public bool NoFile { get; init; }
 }
 
-public sealed record FundHouse(string Name, string Url, string? Note);
+public sealed record FundHouse(string Name, string Url, string? Note)
+{
+    /// <summary>One of the person's own funds is from this house.</summary>
+    public bool Held { get; init; }
+
+    /// <summary>The address is the house's own page.</summary>
+    public bool Known { get; init; } = true;
+}
 
 public sealed record OpenedScheme(string Name, string? AsOf, int Securities = 0);
 
