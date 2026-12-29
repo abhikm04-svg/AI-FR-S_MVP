@@ -149,6 +149,11 @@ public class ResultsTests
         Assert.Equal("earns 0%", Assert.Single(cash.Holdings).Detail);
         Assert.Contains(blocks.OfType<Facts>().SelectMany(f => f.Items), i => i == ("Not invested", "15% (ideal 0%)"));
         Assert.Contains("- Cash, earning nothing (earns 0%): 15.0%, ₹15,000", Results.Export(session), StringComparison.Ordinal);
+
+        var moved = Results.WhatIf(new() { Mix = new() { ["cash"] = 15, ["gold"] = 10, ["equity"] = 75 } });
+        Assert.Equal(
+            [("Equity", "75%"), ("Gold", "10%"), ("Not invested", "15%")],
+            moved.OfType<Facts>().Single().Items);
     }
 
     [Theory]
