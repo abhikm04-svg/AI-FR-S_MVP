@@ -53,6 +53,7 @@ public static class Format
         "equity" => "Equity",
         "debt" => "Debt",
         "gold" => "Gold",
+        "cash" => "Not invested",
         _ => value,
     };
 

@@ -259,6 +259,8 @@ public sealed class LookTests
         };
         Assert.Equal($"{Format.Years(25)} · Moderate risk · target ₹50,00,000 · equity 75%, debt 15%, gold 10%", History.Asked(done));
         Assert.Equal("no target", History.Asked(new SessionSummary("b", "Wealth", "pending", DateTimeOffset.UnixEpoch)));
+        var held = done with { Mix = new() { ["cash"] = 15, ["gold"] = 10, ["equity"] = 75 } };
+        Assert.EndsWith("equity 75%, gold 10%, not invested 15%", History.Asked(held), StringComparison.Ordinal);
         Assert.Equal(["Completed", "Running", "Stopped", "Not started"], new[] { "completed", "running", "failed", "pending" }.Select(History.Status));
         Assert.True(History.Matches(done, " retire ") && History.Matches(done, "gold") && History.Matches(done, ""));
         Assert.False(History.Matches(done, "stopped"));

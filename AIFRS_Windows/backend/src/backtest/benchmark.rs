@@ -326,6 +326,10 @@ pub fn policy_benchmark(mix: &Mix, benchmarks: &Benchmarks, window: &[Date]) -> 
         columns.push(accrual(window, &benchmarks.safe));
         weights.push(weight);
     }
+    if let Some(weight) = share("cash") {
+        columns.push(vec![Some(1.0); window.len()]);
+        weights.push(weight);
+    }
     if weights.is_empty() {
         return None;
     }

@@ -35,9 +35,9 @@ public static class History
             { TargetReturn: { Length: > 0 } rate } => rate + "% a year",
             _ => "no target",
         });
-        var mix = string.Join(", ", new[] { "equity", "debt", "gold" }
+        var mix = string.Join(", ", Results.MixParts
             .Where(session.Mix.ContainsKey)
-            .Select(kind => $"{kind} {Format.Pct(session.Mix[kind], 0)}"));
+            .Select(kind => $"{(kind == "cash" ? "not invested" : kind)} {Format.Pct(session.Mix[kind], 0)}"));
         if (mix.Length > 0)
         {
             parts.Add(mix);

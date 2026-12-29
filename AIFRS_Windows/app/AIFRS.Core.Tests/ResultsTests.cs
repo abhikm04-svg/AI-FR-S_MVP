@@ -116,6 +116,46 @@ public class ResultsTests
         Assert.Equal(text.IndexOf(Legal.DisclaimerWithoutAi, StringComparison.Ordinal), text.LastIndexOf(Legal.DisclaimerWithoutAi, StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void Money_not_invested_is_listed_last_and_said_to_earn_nothing()
+    {
+        var session = Sample() with
+        {
+            FinalThesis = Legal.WithDisclaimer("Commentary."),
+            GoalAssessment = new()
+            {
+                GoalLabel = "Wealth creation",
+                HorizonYears = 12,
+                TargetMix = new() { ["equity"] = 75, ["gold"] = 10, ["cash"] = 15 },
+                IdealMix = new() { ["equity"] = 75, ["debt"] = 15, ["gold"] = 10 },
+            },
+        };
+        session.Portfolio[0] = session.Portfolio[0] with { WeightPct = 85, AmountInr = 85000 };
+        session.Portfolio.Add(new()
+        {
+            Ticker = "CASH",
+            Name = "Cash, earning nothing",
+            InstrumentType = "Cash",
+            AssetClass = "cash",
+            WeightPct = 15,
+            AmountInr = 15000,
+        });
+
+        var blocks = Results.Build(session, NoHistory);
+        var table = Assert.Single(blocks.OfType<SuggestedTable>());
+        var cash = table.Classes[^1];
+
+        Assert.Equal("Not invested", cash.Name);
+        Assert.Equal("earns 0%", Assert.Single(cash.Holdings).Detail);
+        Assert.Contains(blocks.OfType<Facts>().SelectMany(f => f.Items), i => i == ("Not invested", "15% (ideal 0%)"));
+        Assert.Contains("- Cash, earning nothing (earns 0%): 15.0%, ₹15,000", Results.Export(session), StringComparison.Ordinal);
+
+        var moved = Results.WhatIf(new() { Mix = new() { ["cash"] = 15, ["gold"] = 10, ["equity"] = 75 } });
+        Assert.Equal(
+            [("Equity", "75%"), ("Gold", "10%"), ("Not invested", "15%")],
+            moved.OfType<Facts>().Single().Items);
+    }
+
     [Theory]
     [InlineData(2, false, "there was no benchmark")]
     [InlineData(2, true, "anecdotal")]

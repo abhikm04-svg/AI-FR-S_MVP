@@ -88,7 +88,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .collect();
             let benchmarks =
                 bm::select_benchmarks(&downloaded, debt_peer_curve(&universe, &prices));
-            match out_of_sample(&universe, &prices, &prefs, &benchmarks) {
+            match out_of_sample(&universe, &prices, &prefs, &benchmarks, false) {
                 Ok(result) => {
                     println!(
                         "{label}: yearly {:?} {}",

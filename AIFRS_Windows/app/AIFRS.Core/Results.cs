@@ -120,7 +120,7 @@ public static class Results
     {
         blocks.Add(new Section("Goal fit", $"{goal.GoalLabel} · {Format.Years(goal.HorizonYears)} horizon"));
         blocks.Add(new Subheading("Target allocation"));
-        blocks.Add(new Facts([.. new[] { "equity", "debt", "gold" }
+        blocks.Add(new Facts([.. MixParts
             .Select(c => (Class: c, Target: goal.TargetMix.GetValueOrDefault(c), Ideal: goal.IdealMix.GetValueOrDefault(c)))
             .Where(r => r.Target > 0 || r.Ideal > 0)
             .Select(r => (
@@ -156,6 +156,9 @@ public static class Results
 
     private static readonly string[] Classes = ["equity", "debt", "gold"];
 
+    /// <summary>Everything a mix is made of: the classes, and any money not invested.</summary>
+    internal static readonly string[] MixParts = [.. Classes, "cash"];
+
     /// <summary>Equity, debt, then gold, each with its holdings from the largest.</summary>
     private static SuggestedTable Suggested(List<Position> positions)
     {
@@ -183,7 +186,7 @@ public static class Results
             Money(positions.Select(p => p.SipInr), monthly));
     }
 
-    private static string Detail(Position p) => string.Join(" · ", new[]
+    private static string Detail(Position p) => p.AssetClass == "cash" ? "earns 0%" : string.Join(" · ", new[]
     {
         p.InstrumentType,
         // A fund's code number means nothing to a person; the tables below keep it.
@@ -661,7 +664,7 @@ public static class Results
             }
         }
 
-        blocks.Add(new Facts([.. new[] { "equity", "debt", "gold" }
+        blocks.Add(new Facts([.. MixParts
             .Where(answer.Mix.ContainsKey)
             .Select(c => (Format.AssetClass(c), Format.Pct(answer.Mix[c], 0)))]));
         blocks.AddRange(answer.Notes.Select(n => new Note(n)));
