@@ -618,6 +618,21 @@ rest un invested only if it improves the chances of reaching the target"):
   cash 0%), so where the tested history beat those, cash only lowers the average. It wins mostly where the
   target is easily in reach, or gold or the whole mix did poorly over the tested years.
 
+**How often it is used**, on live prices on 29 Dec 2026: wealth goal, only Stocks and Gold ticked (so no
+debt), 1,00,000 invested, targets of 4%, 8% and 12% a year, before tax. Chances are cash mix against gold mix.
+
+| Risk level | 3 years | 5 years | 15 years |
+|---|---|---|---|
+| Ultra Conservative | nothing passed | 100% gold, outside the rule | 100% gold, outside the rule |
+| Conservative | nothing passed | 100% gold, outside the rule | 100% gold, outside the rule |
+| Moderate | nothing passed | cash once: 4% (88 v 87); gold at 8% (59.9 v 65.9), 12% (26.1 v 38.8) | gold: 94.8 v 96.1, 63.1 v 72.7, 18 v 32 |
+| Aggressive | nothing passed | gold: 96.3 v 96.5, 74.4 v 76.7, 28.9 v 34 | gold: 89.7 v 91.2, 65.7 v 69.1, 35.2 v 38.1 |
+| Very Aggressive, Speculative | nothing passed | case does not arise (90/10) | case does not arise (90/10) |
+
+So cash was used in 1 of the 12 runs where the case arose. Where no equity passes the screen (the two lowest
+levels here) gold is all there is, so equity is not at its limit and the rule does not apply: the portfolio
+is **100% gold**, as before. Whether the cap should reach that case too is the user's to decide.
+
 Its price swings are judged over its
 whole history (the history the goal already asks for) against a limit of 25% a year, not on the larger of
 the past year and the history, and not against the risk level's per-holding limit (in the live test at
