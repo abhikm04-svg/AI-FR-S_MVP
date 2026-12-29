@@ -34,7 +34,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "Conservative",
         "Moderate",
         "Aggressive",
-        "Ultra Aggressive",
+        "Very Aggressive",
+        "Speculative / High Alpha",
     ] {
         for years in [3.0, 15.0] {
             for target in ["8", "12"] {
