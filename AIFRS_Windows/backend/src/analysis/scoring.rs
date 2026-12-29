@@ -433,10 +433,21 @@ pub fn screen_for_goal(
         *target_mix.entry(class.into()).or_insert(0.0) += gold_held - gold_share;
         target_mix.retain(|_, weight| *weight > 0.0);
     }
-    // A class with nothing to hold must not push equity past its limit.
-    let spill = equity_limit.filter(|_| available.contains(DEBT));
-    if let Some(limit) = spill {
-        selection::limit_equity(&mut target_mix, limit);
+    // A class with nothing to hold must not push equity past its limit: debt takes the
+    // excess, or gold where there is no debt, though that is more gold than its share.
+    let mut gold_over = None;
+    if let Some(limit) = equity_limit {
+        let excess = target_mix.get(EQUITY).copied().unwrap_or(0.0) - limit;
+        if available.contains(DEBT) {
+            selection::limit_equity(&mut target_mix, limit);
+        } else if available.contains(GOLD) && excess > 0.0 {
+            target_mix.insert(EQUITY.into(), limit);
+            let gold = target_mix.entry(GOLD.into()).or_insert(0.0);
+            *gold += excess;
+            if *gold > gold_share + 0.01 {
+                gold_over = Some(*gold);
+            }
+        }
         target_mix.retain(|_, weight| *weight > 0.0);
     }
 
@@ -529,6 +540,13 @@ pub fn screen_for_goal(
         warnings.push(format!(
             "Nothing but equity could be held, so the {}% limit on equity for your risk level is not kept.",
             g(limit)
+        ));
+    }
+    if let Some(gold) = gold_over {
+        warnings.push(format!(
+            "With no debt to hold, gold takes {}% of the portfolio, more than its {}% share of this goal's mix, so that equity stays within the limit for your risk level.",
+            g(num::round(gold, 2)),
+            g(gold_share)
         ));
     }
     if risk.is_some()

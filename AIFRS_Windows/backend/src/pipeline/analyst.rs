@@ -363,6 +363,44 @@ mod gold_tests {
     }
 
     #[test]
+    fn equity_keeps_to_the_risk_limit_whenever_anything_else_can_be_held() {
+        let shortlist = [
+            metrics("Equity fund", "equity", 12.0),
+            metrics("Liquid fund", "debt", 2.0),
+            metrics("Plain gold", "gold", 15.0),
+        ];
+        let [equity, debt, gold] = [&shortlist[0], &shortlist[1], &shortlist[2]].map(Clone::clone);
+        let mut wanted = prefs(&["Mutual Funds/ETFs", "Gold/Commodities"]);
+        wanted.horizon_years = Some(12.0);
+        let assessed = |held: &[AssetMetrics]| screen(held, &wanted, &[]).assessment;
+        let limit = selection::equity_limit_pct(12.0, "Moderate");
+
+        // No debt to hold: gold takes what equity may not, and the result says so.
+        let without_debt = assessed(&[equity.clone(), gold.clone()]);
+        let mix = &without_debt.target_mix;
+        assert_eq!((mix["equity"], mix["gold"]), (limit, 100.0 - limit));
+        let said = without_debt.warnings.join(" ");
+        assert!(said.contains("gold takes 25% of the portfolio"), "{said}");
+        assert!(!said.contains("Nothing but equity"), "{said}");
+
+        // Equity alone: nothing else can take it.
+        let alone = assessed(std::slice::from_ref(&equity));
+        assert_eq!(alone.target_mix["equity"], 100.0);
+        let said = alone.warnings.join(" ");
+        assert!(said.contains("Nothing but equity"), "{said}");
+
+        // With debt, gold keeps to its share.
+        let both = assessed(&[equity, debt, gold]);
+        let share = both.ideal_mix["gold"];
+        let mix = &both.target_mix;
+        assert_eq!(mix["gold"], share);
+        assert_eq!(mix["equity"] + mix["debt"] + mix["gold"], 100.0);
+        assert!(mix["equity"] <= limit, "{mix:?}");
+        let said = both.warnings.join(" ");
+        assert!(!said.contains("gold takes"), "{said}");
+    }
+
+    #[test]
     fn gold_that_was_not_ticked_is_said_to_be_left_out_by_choice() {
         let shortlist = [metrics("Equity fund", "equity", 12.0)];
         let result = screen(&shortlist, &prefs(&["Mutual Funds/ETFs"]), &[]);

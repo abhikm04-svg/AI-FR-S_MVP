@@ -596,7 +596,11 @@ Nifty 100 and Sensex count as one; the Next 50 as another) are not both held unl
 - Horizon under 5 years: no sector or theme funds. Exactly 5 years allows them.
 - The results say either in one line.
 
-**Gold**: only when ticked, never above the goal mix's gold share. Its price swings are judged over its
+**Gold**: only when ticked, never above the goal mix's gold share, with one exception: where no debt can be
+held and equity would otherwise pass the risk level's limit, gold takes the excess and a warning says so.
+The equity limit is the tighter promise, being the one tied to the risk level; leaving that part
+uninvested instead would need every later step to carry a portfolio that does not add to 100%. Found after
+0.2.0 was released (a 12-year wealth goal at Moderate with no debt fund gave 90% equity against 75%). Its price swings are judged over its
 whole history (the history the goal already asks for) against a limit of 25% a year, not on the larger of
 the past year and the history, and not against the risk level's per-holding limit (in the live test at
 Moderate every gold fund failed that 20% limit). **Silver is not gold**: silver funds and ETFs are left
