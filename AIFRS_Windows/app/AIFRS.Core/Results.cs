@@ -120,7 +120,7 @@ public static class Results
     {
         blocks.Add(new Section("Goal fit", $"{goal.GoalLabel} · {Format.Years(goal.HorizonYears)} horizon"));
         blocks.Add(new Subheading("Target allocation"));
-        blocks.Add(new Facts([.. new[] { "equity", "debt", "gold" }
+        blocks.Add(new Facts([.. new[] { "equity", "debt", "gold", "cash" }
             .Select(c => (Class: c, Target: goal.TargetMix.GetValueOrDefault(c), Ideal: goal.IdealMix.GetValueOrDefault(c)))
             .Where(r => r.Target > 0 || r.Ideal > 0)
             .Select(r => (
@@ -183,7 +183,7 @@ public static class Results
             Money(positions.Select(p => p.SipInr), monthly));
     }
 
-    private static string Detail(Position p) => string.Join(" · ", new[]
+    private static string Detail(Position p) => p.AssetClass == "cash" ? "earns 0%" : string.Join(" · ", new[]
     {
         p.InstrumentType,
         // A fund's code number means nothing to a person; the tables below keep it.

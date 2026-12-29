@@ -11,15 +11,15 @@ use crate::analysis::selection;
 use crate::backtest::benchmark::{self as bm, Benchmarks};
 use crate::backtest::metrics::SafeRate;
 use crate::backtest::metrics::elapsed_years;
-use crate::backtest::oos::walk_forward_portfolio;
+use crate::backtest::oos::{Choice, walk_forward_portfolio};
 use crate::backtest::portfolio::{self as pf, Prices};
 use crate::backtest::simulation::{self, AfterInputs, GoalInputs, Holding};
 use crate::backtest::tax::{self, Kind, Rules};
 use crate::backtest::walkforward::walk_forward;
 use crate::model::Scenarios;
 use crate::model::{
-    AssetMetrics, AssetRef, BacktestSummary, GoalAssessment, OutOfSampleResult, PortfolioPosition,
-    Rebalancing, ScreenValidation, TaxChoice, UserPrefs,
+    AssetMetrics, AssetRef, BacktestSummary, GoalAssessment, GoalOutcome, Mix, OutOfSampleResult,
+    PortfolioPosition, Rebalancing, ScreenValidation, TaxChoice, UserPrefs,
 };
 use crate::num;
 use crate::pipeline::analyst::{shortlist as pick_shortlist, volatility_cap};
@@ -224,6 +224,7 @@ pub fn out_of_sample(
     universe_prices: &Prices,
     prefs: &UserPrefs,
     benchmarks: &Benchmarks,
+    uninvested: bool,
 ) -> Result<OutOfSampleResult, String> {
     let resolved = resolve_goal(prefs);
     let user_cap = volatility_cap(&prefs.risk);
@@ -248,11 +249,17 @@ pub fn out_of_sample(
                 &prefs.instruments,
                 selection::risk_level(prefs),
             );
-            (!screen.eligible.is_empty())
-                .then(|| (
-                    pick_shortlist(&screen.eligible, selection::risk_level(prefs).is_some()),
-                    screen.assessment.target_mix,
-                ))
+            (!screen.eligible.is_empty()).then(|| Choice {
+                shortlist: pick_shortlist(
+                    &screen.eligible,
+                    selection::risk_level(prefs).is_some(),
+                ),
+                gold_share_pct: screen
+                    .assessment
+                    .gold_share_exceeded_pct
+                    .filter(|_| uninvested),
+                mix: screen.assessment.target_mix,
+            })
         },
         benchmarks,
         selection::split_for(prefs, resolved.horizon_years),
@@ -380,6 +387,192 @@ fn held_series<'a>(
         .collect()
 }
 
+/// What the simulation makes of a portfolio, with the return its mix is assumed
+/// to earn over the long run.
+fn simulate(
+    inputs: &Inputs,
+    build: &pf::PortfolioBuild,
+    prices: &Prices,
+    curve: &Series,
+) -> (f64, Option<GoalOutcome>) {
+    let Inputs {
+        assessment, prefs, ..
+    } = *inputs;
+    let weight_total = num::py_sum(build.positions.iter().map(|p| p.weight_pct));
+    let ten_year = inputs.rates.map(|r| r.value(rates::Kind::TenYear));
+    let long_run_pct = num::py_sum(build.positions.iter().map(|p| {
+        p.weight_pct * rates::expected_pct(&p.asset_class, ten_year, assessment.horizon_years)
+    })) / weight_total;
+    let after_inputs = prefs.tax.map(|choice| AfterInputs {
+        choice,
+        rules: &tax::RULES,
+        holdings: holdings_of(build, prices),
+    });
+    let outcome = simulation::goal_outcome(curve, &goal_inputs(inputs, long_run_pct, after_inputs));
+    (long_run_pct, outcome)
+}
+
+fn goal_inputs<'a>(
+    inputs: &Inputs<'a>,
+    long_run_pct: f64,
+    after_tax: Option<AfterInputs<'a>>,
+) -> GoalInputs<'a> {
+    let Inputs {
+        assessment, prefs, ..
+    } = *inputs;
+    GoalInputs {
+        horizon_years: assessment.horizon_years,
+        seed_text: inputs.seed,
+        capital: prefs.capital,
+        target_amount: prefs.target_amount,
+        target_return_pct: goals::target_return_pct(&prefs.target_return),
+        return_ceiling_pct: Some(long_run_pct),
+        monthly_sip: prefs.monthly_sip,
+        step_up_pct: prefs.step_up_pct,
+        inflation_pct: prefs.inflation_pct,
+        target_in_todays_money: prefs.target_in_todays_money,
+        after_tax,
+    }
+}
+
+/// The chance of the target on the basis the report leads with.
+fn chance(outcome: Option<&GoalOutcome>) -> Option<f64> {
+    let outcome = outcome?;
+    outcome
+        .after_tax
+        .as_ref()
+        .map_or(outcome.probability_of_target, |a| a.probability_of_target)
+}
+
+/// How the screen's warning about gold taking more than its share begins.
+pub const GOLD_OVER_WARNING: &str = "With no debt to hold, ";
+
+struct Invested {
+    build: pf::PortfolioBuild,
+    backtest: pf::PortfolioBacktest,
+    mix: Mix,
+    /// The candidates' prices and, where some is not invested, cash's.
+    prices: Option<Prices>,
+}
+
+/// Where gold took more than its share so that equity keeps its limit, holds it
+/// to its share and leaves the rest not invested if that, and only that, gives a
+/// better chance of the target. Says which was done, and why.
+fn settle_gold(
+    inputs: &Inputs,
+    assessment: &mut GoalAssessment,
+    all: &mut Invested,
+    benchmarks: &Benchmarks,
+) {
+    let Some(share) = assessment.gold_share_exceeded_pct else {
+        return;
+    };
+    let capital = inputs.prefs.capital;
+    let held = all
+        .build
+        .positions
+        .iter()
+        .filter(|p| p.asset_class == goals::GOLD)
+        .map(|p| p.weight_pct)
+        .sum::<f64>();
+    let mut build = all.build.clone();
+    let mut mix = all.mix.clone();
+    if !pf::uninvest(&mut build, &mut mix, share, capital) {
+        return;
+    }
+    let mut prices: Prices = all
+        .build
+        .weights
+        .iter()
+        .map(|(t, _)| (t.clone(), inputs.prices[t].clone()))
+        .collect();
+    let cash = pf::cash_series(prices.values());
+    prices.insert(pf::CASH_TICKER.into(), cash);
+    let Some(backtest) = pf::backtest_portfolio(&build, &prices, &mix, benchmarks) else {
+        return;
+    };
+    let with_gold = chance(
+        simulate(
+            inputs,
+            &all.build,
+            inputs.prices,
+            &all.backtest.curve_series,
+        )
+        .1
+        .as_ref(),
+    );
+    let with_cash = chance(
+        simulate(inputs, &build, &prices, &backtest.curve_series)
+            .1
+            .as_ref(),
+    );
+    let out: f64 = build
+        .positions
+        .iter()
+        .filter(|p| p.asset_class == goals::CASH)
+        .map(|p| p.weight_pct)
+        .sum();
+    let said = |p: f64| g(num::round(p * 100.0, 1));
+    let uninvested = matches!((with_gold, with_cash), (Some(a), Some(b)) if b > a);
+    let mut text = match (with_gold, with_cash) {
+        (Some(a), Some(b)) if uninvested => format!(
+            "{GOLD_OVER_WARNING}{}% of the portfolio is left not invested, earning nothing, and gold keeps its {}% share of this goal's mix: the simulated chance of reaching the target was {}% this way, against {}% with gold taking that part.",
+            g(num::round(out, 2)),
+            g(share),
+            said(b),
+            said(a)
+        ),
+        _ => {
+            let why = match (with_gold, with_cash) {
+                (Some(a), Some(b)) => format!(
+                    "Leaving the extra not invested instead gave a {}% simulated chance of reaching the target, against {}%, so it stays in gold.",
+                    said(b),
+                    said(a)
+                ),
+                _ => "There was no chance of reaching a target to compare with leaving the extra not invested, so it stays in gold.".into(),
+            };
+            format!(
+                "{GOLD_OVER_WARNING}gold takes {}% of the portfolio, more than its {}% share of this goal's mix, so that equity stays within the limit for your risk level. {why}",
+                g(num::round(held, 2)),
+                g(share)
+            )
+        }
+    };
+    let largest = |class: &str| {
+        all.mix
+            .get(class)
+            .is_some_and(|w| all.mix.values().all(|other| other <= w))
+    };
+    if !uninvested && largest(goals::GOLD) {
+        text.push_str(" That is a lot in one asset and not a cautious mix.");
+    }
+    if !inputs
+        .prefs
+        .instruments
+        .iter()
+        .any(|i| i == "Mutual Funds/ETFs")
+    {
+        text.push_str(" Tick Mutual Funds/ETFs so that debt funds can be considered.");
+    }
+    match assessment
+        .warnings
+        .iter_mut()
+        .find(|w| w.starts_with(GOLD_OVER_WARNING))
+    {
+        Some(warning) => *warning = text,
+        None => assessment.warnings.push(text),
+    }
+    if uninvested {
+        assessment.target_mix = mix.clone();
+        *all = Invested {
+            build,
+            backtest,
+            mix,
+            prices: Some(prices),
+        };
+    }
+}
+
 /// CPU-bound.
 pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
     let Inputs {
@@ -414,40 +607,44 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
             BacktestError("The illustrative portfolio's holdings do not share enough overlapping price history to backtest.".into())
         })?;
 
+    let mut assessment = assessment.clone();
+    let mut invested = Invested {
+        mix: assessment.target_mix.clone(),
+        build,
+        backtest,
+        prices: None,
+    };
+    settle_gold(inputs, &mut assessment, &mut invested, &benchmarks);
+    let uninvested = invested.prices.is_some();
+    let Invested {
+        build,
+        backtest,
+        prices: with_cash,
+        ..
+    } = invested;
+    let held_prices = with_cash.as_ref().unwrap_or(prices);
+
     let target_return = goals::target_return_pct(&prefs.target_return);
-    let weight_total = num::py_sum(build.positions.iter().map(|p| p.weight_pct));
     let ten_year = inputs.rates.map(|r| r.value(rates::Kind::TenYear));
-    let long_run_pct = num::py_sum(build.positions.iter().map(|p| {
-        p.weight_pct * rates::expected_pct(&p.asset_class, ten_year, assessment.horizon_years)
-    })) / weight_total;
+    let (long_run_pct, outcome) = simulate(inputs, &build, held_prices, &backtest.curve_series);
     let rebalanced = prefs.tax.map(|choice| {
         rebalancing(
             &build,
-            prices,
+            held_prices,
             prefs.capital,
             choice,
             backtest.portfolio.cagr_pct,
         )
     });
-    let after_inputs = prefs.tax.map(|choice| AfterInputs {
-        choice,
-        rules: &tax::RULES,
-        holdings: holdings_of(&build, prices),
-    });
-    let inputs_used = GoalInputs {
-        horizon_years: assessment.horizon_years,
-        seed_text: inputs.seed,
-        capital: prefs.capital,
-        target_amount: prefs.target_amount,
-        target_return_pct: target_return,
-        return_ceiling_pct: Some(long_run_pct),
-        monthly_sip: prefs.monthly_sip,
-        step_up_pct: prefs.step_up_pct,
-        inflation_pct: prefs.inflation_pct,
-        target_in_todays_money: prefs.target_in_todays_money,
-        after_tax: after_inputs,
-    };
-    let outcome = simulation::goal_outcome(&backtest.curve_series, &inputs_used);
+    let inputs_used = goal_inputs(
+        inputs,
+        long_run_pct,
+        prefs.tax.map(|choice| AfterInputs {
+            choice,
+            rules: &tax::RULES,
+            holdings: holdings_of(&build, held_prices),
+        }),
+    );
     // Only an analysis made with rates has anything to move them from.
     let scenarios = ten_year.filter(|_| outcome.is_some()).map(|_| {
         Base {
@@ -460,16 +657,16 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
     let validation = validate_screen(
         universe,
         prices,
-        assessment,
+        &assessment,
         &benchmarks.safe,
         selection::risk_level(prefs),
     );
-    let oos = out_of_sample(universe, prices, prefs, &benchmarks);
+    let oos = out_of_sample(universe, prices, prefs, &benchmarks, uninvested);
 
     let saved = whatif::save(
         inputs.seed,
         &backtest.curve_series,
-        held_series(&build, prices),
+        held_series(&build, held_prices),
         long_run_pct,
         ten_year,
     );
@@ -481,7 +678,6 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
         ten_year_pct: r.value(rates::Kind::TenYear),
         debt_pct: r.debt_return_pct(assessment.horizon_years),
     });
-    let mut assessment = assessment.clone();
     let cagr = backtest.portfolio.cagr_pct;
     if let Some(target) = target_return {
         if target > cagr + TARGET_REALISM_MARGIN_PCT {
@@ -526,6 +722,10 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
             "Results after tax and costs rest on the assumptions listed with them: one tax year's rules, an assumed exit load and trading cost, and simplifications that are not tax advice."
                 .into(),
         );
+    }
+
+    if uninvested {
+        notes.push("The part not invested is taken to earn nothing in the backtest, the out-of-sample test and the simulation, and the benchmark holds the same share in cash.".into());
     }
 
     Ok(Outcome {

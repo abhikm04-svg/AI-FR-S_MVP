@@ -775,6 +775,7 @@ async fn price_history(
     let run = session.state.unwrap_or_default();
     // The biggest holdings; without a portfolio, the top of the shortlist.
     let mut positions = run.portfolio;
+    positions.retain(|p| p.asset_class != crate::analysis::goals::CASH);
     positions.sort_by(|a, b| b.weight_pct.total_cmp(&a.weight_pct));
     let mut tickers: Vec<String> = positions.into_iter().map(|p| p.ticker).collect();
     if tickers.is_empty() {

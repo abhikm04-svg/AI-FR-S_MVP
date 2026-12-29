@@ -11,6 +11,8 @@ use std::collections::BTreeMap;
 pub const EQUITY: &str = "equity";
 pub const DEBT: &str = "debt";
 pub const GOLD: &str = "gold";
+/// Money left not invested. It earns nothing.
+pub const CASH: &str = "cash";
 
 const INF: f64 = f64::INFINITY;
 
@@ -25,6 +27,7 @@ pub fn long_run_return_pct(asset_class: &str) -> f64 {
     match asset_class {
         DEBT => LONG_RUN_DEBT_PCT,
         GOLD => LONG_RUN_GOLD_PCT,
+        CASH => 0.0,
         _ => LONG_RUN_EQUITY_PCT,
     }
 }

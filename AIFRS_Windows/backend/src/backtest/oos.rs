@@ -21,7 +21,15 @@ const MIN_PERIODS: usize = 2;
 pub type MetricsAt<'a> = dyn Fn(&str, &Series) -> Option<AssetMetrics> + 'a;
 /// What the live rule would have chosen: the shortlist (best first) and the target
 /// mix; `None` when nothing passed.
-pub type Chooser<'a> = dyn Fn(&[AssetMetrics]) -> Option<(Vec<AssetMetrics>, Mix)> + 'a;
+pub type Chooser<'a> = dyn Fn(&[AssetMetrics]) -> Option<Choice> + 'a;
+
+pub struct Choice {
+    pub shortlist: Vec<AssetMetrics>,
+    pub mix: Mix,
+    /// Gold is held to this share of the portfolio and the rest of it left not
+    /// invested.
+    pub gold_share_pct: Option<f64>,
+}
 
 type Period = (Series, Option<Series>, Vec<(String, f64)>);
 
@@ -45,13 +53,21 @@ fn one_period(
             metrics.push(measured);
         }
     }
-    let (shortlist, mix) = choose(&metrics)?;
-    let build = pf::build_portfolio(&shortlist, &known, &mix, None, split)?;
+    let Choice {
+        shortlist,
+        mut mix,
+        gold_share_pct,
+    } = choose(&metrics)?;
+    let mut build = pf::build_portfolio(&shortlist, &known, &mix, None, split)?;
+    if let Some(share) = gold_share_pct {
+        pf::uninvest(&mut build, &mut mix, share, None);
+    }
 
     let exit = add_months(formation, 12);
     let held: Vec<Series> = build
         .weights
         .iter()
+        .filter(|(ticker, _)| ticker != pf::CASH_TICKER)
         .map(|(ticker, _)| {
             let (_, close) = assets
                 .iter()
@@ -60,6 +76,10 @@ fn one_period(
             close.between(Some(formation), Some(exit))
         })
         .collect();
+    let mut held = held;
+    if build.weights.len() > held.len() {
+        held.push(pf::cash_series(held.iter()));
+    }
     let frame = bm::align_prices(&held.iter().collect::<Vec<_>>());
     if frame.len() < bm::MIN_ALIGNED_OBSERVATIONS {
         return None;

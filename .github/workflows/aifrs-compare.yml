@@ -1,0 +1,17 @@
+# Temporary: removed before the pull request is merged.
+name: AIFRS compare
+on:
+  push:
+    branches: [claude/aifrs-windows-m1-61sxo6]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: AIFRS_Windows/backend
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo run --locked --release --example gold_cap

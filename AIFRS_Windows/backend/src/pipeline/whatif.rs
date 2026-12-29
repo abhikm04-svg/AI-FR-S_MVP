@@ -2,7 +2,7 @@
 //! returns and random paths, with other amounts, years or risk level. Nothing is
 //! downloaded and nothing about the analysis is changed.
 
-use crate::analysis::goals::{self, DEBT, EQUITY, GOLD};
+use crate::analysis::goals::{self, CASH, DEBT, EQUITY, GOLD};
 use crate::analysis::scoring::g;
 use crate::analysis::selection;
 use crate::backtest::simulation::{
@@ -253,6 +253,12 @@ impl Analysis<'_> {
                 .into(),
             );
         }
+        if !unchanged && holdings_cash(self.positions) {
+            notes.push(
+                "Part of the money was left not invested because of this analysis's own figures; a full analysis of yours may choose differently."
+                    .into(),
+            );
+        }
         if values.horizon_years != self.assessment.horizon_years {
             notes.push(format!(
                 "Same holdings and mix as for {} years. A full analysis for {} years may choose others.",
@@ -306,13 +312,18 @@ impl Analysis<'_> {
     }
 }
 
+fn holdings_cash(positions: &[PortfolioPosition]) -> bool {
+    positions.iter().any(|p| p.asset_class == CASH)
+}
+
 /// Whether there is equity and somewhere safer to move it.
 fn movable(holdings: &[SavedHolding]) -> bool {
     let holds = |class: &str| holdings.iter().any(|h| h.asset_class == class);
-    holds(EQUITY) && (holds(DEBT) || holds(GOLD))
+    holds(EQUITY) && (holds(DEBT) || holds(GOLD) || holds(CASH))
 }
 
-/// The weights at risk level `to` of an analysis made at `from`; debt (else gold) takes
+/// The weights at risk level `to` of an analysis made at `from`; debt (else what was
+/// left not invested, else gold) takes
 /// or gives the difference. A lower level only cuts equity to its limit: what the analysis
 /// holds past the goal's share, for want of another class, it would still hold. A higher
 /// one adds equity up to its limit and the goal's share.
@@ -330,11 +341,10 @@ fn weights_at(
     if before == after || !movable(holdings) {
         return weights;
     }
-    let into = if holdings.iter().any(|h| h.asset_class == DEBT) {
-        DEBT
-    } else {
-        GOLD
-    };
+    let into = [DEBT, CASH]
+        .into_iter()
+        .find(|class| holdings.iter().any(|h| h.asset_class == *class))
+        .unwrap_or(GOLD);
     let of = |class: &str| {
         holdings
             .iter()

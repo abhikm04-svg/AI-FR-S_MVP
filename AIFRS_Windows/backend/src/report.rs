@@ -286,7 +286,14 @@ pub fn plain(facts: &Facts, notice: &str) -> String {
     let mix: Vec<String> = assessment
         .target_mix
         .iter()
-        .map(|(name, pct)| format!("{}% {name}", g(*pct)))
+        .map(|(name, pct)| {
+            let name = if name == crate::analysis::goals::CASH {
+                "not invested"
+            } else {
+                name
+            };
+            format!("{}% {name}", g(*pct))
+        })
         .collect();
     let mut lines = vec![
         date_line(facts.date),

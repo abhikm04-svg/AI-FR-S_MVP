@@ -73,6 +73,8 @@ pub enum Kind {
     DebtFund,
     GoldEtf,
     GoldFund,
+    /// Money not invested: nothing to pay or to gain.
+    Cash,
 }
 
 impl Kind {
@@ -84,6 +86,7 @@ impl Kind {
             "debt" => Self::DebtFund,
             "gold" if listed => Self::GoldEtf,
             "gold" => Self::GoldFund,
+            "cash" => Self::Cash,
             _ if instrument_type == "Stocks" => Self::Share,
             _ if listed => Self::EquityEtf,
             _ => Self::EquityFund,
@@ -108,6 +111,9 @@ impl Kind {
 
     /// The share of a purchase lost to charges.
     pub fn buy_cost(self, rules: &Rules, choice: &TaxChoice) -> f64 {
+        if self == Self::Cash {
+            return 0.0;
+        }
         let stamp = if self.listed() {
             rules.exchange_stamp_pct + choice.trading_cost_pct
         } else {
@@ -138,6 +144,9 @@ impl Kind {
 
     /// The exit load on a sale within a year of buying.
     pub fn exit_load(self, choice: &TaxChoice) -> f64 {
+        if self == Self::Cash {
+            return 0.0;
+        }
         if self == Self::EquityFund {
             choice.exit_load_pct / 100.0
         } else {
@@ -540,6 +549,10 @@ mod tests {
             Kind::GoldEtf
         );
         assert_eq!(Kind::of("gold", "Gold/Commodities", "2"), Kind::GoldFund);
+        assert_eq!(Kind::of("cash", "Cash", "CASH"), Kind::Cash);
+        near(Kind::Cash.buy_cost(&RULES, &choice()), 0.0);
+        near(Kind::Cash.sell_cost(&RULES, &choice()), 0.0);
+        near(Kind::Cash.exit_load(&choice()), 0.0);
         near(Kind::Share.buy_cost(&RULES, &choice()), 0.00215);
         near(Kind::Share.sell_cost(&RULES, &choice()), 0.002);
         near(Kind::EquityFund.buy_cost(&RULES, &choice()), 0.00005);

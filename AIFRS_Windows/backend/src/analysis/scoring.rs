@@ -581,6 +581,7 @@ pub fn screen_for_goal(
     }
 
     let assessment = GoalAssessment {
+        gold_share_exceeded_pct: gold_over.map(|_| gold_share),
         goal_type: profile.key.into(),
         goal_label: profile.label.into(),
         horizon_years: years,

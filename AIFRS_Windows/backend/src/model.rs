@@ -181,6 +181,10 @@ pub struct GoalAssessment {
     pub ideal_mix: Mix,
     /// After moving the share of classes with no eligible asset.
     pub target_mix: Mix,
+    /// Gold's share of the goal's mix, where gold was given more than that so
+    /// that equity stays within its limit with no debt to hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gold_share_exceeded_pct: Option<f64>,
     pub effective_max_volatility_pct: f64,
     pub goal_volatility_cap_pct: f64,
     pub user_volatility_cap_pct: f64,

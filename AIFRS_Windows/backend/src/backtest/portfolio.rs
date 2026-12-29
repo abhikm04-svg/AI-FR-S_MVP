@@ -5,6 +5,7 @@
 //! skipped), weighted by inverse volatility and capped so no holding dominates. The
 //! backtest holds those weights with a yearly rebalance against the policy benchmark.
 
+use crate::analysis::goals::{CASH, GOLD};
 use crate::analysis::selection::Size;
 use crate::backtest::benchmark::{self as bm, Benchmarks};
 use crate::backtest::construct;
@@ -16,7 +17,7 @@ use crate::model::{
 };
 use crate::num;
 use crate::series::{Series, iso};
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 pub type Prices = HashMap<String, Series>;
 
@@ -35,6 +36,7 @@ const MIX_DRIFT_NOTE_PCT: f64 = 5.0;
 /// The order the target mix is filled in.
 const CLASS_ORDER: [&str; 3] = ["equity", "debt", "gold"];
 
+#[derive(Clone)]
 pub struct PortfolioBuild {
     pub positions: Vec<PortfolioPosition>,
     /// Ticker and fraction, in the order of selection; the fractions sum to 1.
@@ -362,6 +364,88 @@ fn finish(
     }
 }
 
+/// What stands for money not invested among the holdings.
+pub const CASH_TICKER: &str = "CASH";
+
+/// A price that never moves, on every date any of `others` has.
+pub fn cash_series<'a>(others: impl Iterator<Item = &'a Series>) -> Series {
+    let dates: BTreeSet<_> = others.flat_map(|s| s.dates.iter().copied()).collect();
+    Series::from_points(dates.into_iter().map(|date| (date, 1.0)).collect())
+}
+
+/// Holds gold to `gold_share_pct` of the portfolio and leaves what it held above
+/// that not invested; the other holdings stay as they are. False where gold
+/// held no more than that.
+pub fn uninvest(
+    build: &mut PortfolioBuild,
+    mix: &mut Mix,
+    gold_share_pct: f64,
+    capital: Option<f64>,
+) -> bool {
+    let gold: BTreeSet<&str> = build
+        .positions
+        .iter()
+        .filter(|p| p.asset_class == GOLD)
+        .map(|p| p.ticker.as_str())
+        .collect();
+    let held: f64 = build
+        .weights
+        .iter()
+        .filter(|w| gold.contains(w.0.as_str()))
+        .map(|w| w.1)
+        .sum();
+    let cash = held - gold_share_pct / 100.0;
+    if cash <= 1e-6 {
+        return false;
+    }
+    let kept = (held - cash) / held;
+    let gold: Vec<String> = gold.into_iter().map(String::from).collect();
+    for (ticker, weight) in &mut build.weights {
+        if gold.contains(ticker) {
+            *weight *= kept;
+        }
+    }
+    build.weights.retain(|w| w.1 > 0.0);
+    for position in &mut build.positions {
+        if position.asset_class == GOLD
+            && let Some((_, weight)) = build.weights.iter().find(|w| w.0 == position.ticker)
+        {
+            position.weight_pct = num::round(weight * 100.0, 2);
+            position.amount_inr = position
+                .amount_inr
+                .and(capital)
+                .map(|c| num::round(c * weight, 2));
+        }
+    }
+    build
+        .positions
+        .retain(|p| build.weights.iter().any(|w| w.0 == p.ticker));
+    build.weights.push((CASH_TICKER.into(), cash));
+    build.positions.push(PortfolioPosition {
+        ticker: CASH_TICKER.into(),
+        name: "Cash, earning nothing".into(),
+        instrument_type: "Cash".into(),
+        asset_class: CASH.into(),
+        weight_pct: num::round(cash * 100.0, 2),
+        goal_score: None,
+        amount_inr: capital
+            .filter(|c| *c != 0.0)
+            .map(|c| num::round(c * cash, 2)),
+        sip_inr: None,
+    });
+    // Gold is now at its share, so nothing is left to say about its drift.
+    build.notes.retain(|n| !n.starts_with("Gold ended at"));
+    if let Some(target) = mix.get(GOLD).copied() {
+        let excess = target - gold_share_pct;
+        if excess > 0.0 {
+            mix.insert(GOLD.into(), gold_share_pct);
+            mix.insert(CASH.into(), excess);
+            mix.retain(|_, share| *share > 0.0);
+        }
+    }
+    true
+}
+
 pub fn portfolio_stats(s: &RiskStats) -> PortfolioStats {
     PortfolioStats {
         total_return_pct: num::round(s.total_return * 100.0, 2),
@@ -442,6 +526,9 @@ pub fn benchmark_label(mix: &Mix, benchmarks: &Benchmarks) -> String {
     }
     if let Some(w) = share("debt") {
         legs.push((benchmarks.debt_name, w));
+    }
+    if let Some(w) = share(CASH) {
+        legs.push(("cash earning nothing", w));
     }
     let total = num::py_sum(legs.iter().map(|l| l.1));
     if total <= 0.0 {
