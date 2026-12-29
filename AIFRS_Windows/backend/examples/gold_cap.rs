@@ -37,8 +37,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "Very Aggressive",
         "Speculative / High Alpha",
     ] {
-        for years in [3.0, 15.0] {
-            for target in ["8", "12"] {
+        for years in [3.0, 5.0, 15.0] {
+            for target in ["4", "8", "12"] {
                 let prefs: UserPrefs = serde_json::from_value(serde_json::json!({
                     "instruments": ["Stocks", "Gold/Commodities"], "risk": risk,
                     "target_return": target, "goal": "wealth", "goal_type": "wealth_creation",
@@ -46,6 +46,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }))?;
                 let screen = analyst::screen(&metrics, &prefs, &[]);
                 let shortlist = analyst::shortlist(&screen.eligible, true);
+                if shortlist.is_empty() {
+                    println!("CASE | {risk} | {years} | {target}% | nothing passed the screen");
+                    continue;
+                }
                 let result = backtester::analyse(&backtester::Inputs {
                     rates: Some(&used),
                     shortlist: &shortlist,

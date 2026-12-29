@@ -597,10 +597,28 @@ Nifty 100 and Sensex count as one; the Next 50 as another) are not both held unl
 - The results say either in one line.
 
 **Gold**: only when ticked, never above the goal mix's gold share, with one exception: where no debt can be
-held and equity would otherwise pass the risk level's limit, gold takes the excess and a warning says so.
-The equity limit is the tighter promise, being the one tied to the risk level; leaving that part
-uninvested instead would need every later step to carry a portfolio that does not add to 100%. Found after
-0.2.0 was released (a 12-year wealth goal at Moderate with no debt fund gave 90% equity against 75%). Its price swings are judged over its
+held and equity would otherwise pass the risk level's limit. Equity stays at the limit either way. Found
+after 0.2.0 was released (a 12-year wealth goal at Moderate with no debt fund gave 90% equity against 75%).
+
+**The user's rule for that case** (29 Dec 2026, as relayed by the orchestrator: "yes, cap gold and leave the
+rest un invested only if it improves the chances of reaching the target"):
+- Two mixes are compared on the same simulated futures: gold takes the excess, or gold keeps its share and
+  the rest is **not invested**, earning 0%. The chance compared is the one the report leads with (after tax
+  and costs where worked out). The cash mix is used only when its chance is strictly higher; a tie, or no
+  target or amount to work a chance out from, keeps gold. Which funds are picked is never affected.
+- The report says which was used and both chances, suggests ticking Mutual Funds/ETFs when that is why there
+  is no debt, and says so plainly when gold is left as the largest part: a lot in one asset, not a cautious
+  mix.
+- Money not invested is a line of the portfolio ("cash"), so it is in the table, amounts, backtest,
+  benchmark, out-of-sample test, simulation, tax and costs, What if, saved plans and reports.
+- My choices where the rule did not say: the out-of-sample test applies whichever mix the live portfolio
+  uses to each past year the case arose in, without choosing again year by year; What if keeps the
+  portfolio's split and moves equity to and from the cash part, saying a full analysis may choose otherwise.
+- Why it rarely picks cash: the simulation caps the average return at the mix's long-run assumption (gold 8%,
+  cash 0%), so where the tested history beat those, cash only lowers the average. It wins mostly where the
+  target is easily in reach, or gold or the whole mix did poorly over the tested years.
+
+Its price swings are judged over its
 whole history (the history the goal already asks for) against a limit of 25% a year, not on the larger of
 the past year and the history, and not against the risk level's per-holding limit (in the live test at
 Moderate every gold fund failed that 20% limit). **Silver is not gold**: silver funds and ETFs are left
