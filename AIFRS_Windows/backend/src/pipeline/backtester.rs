@@ -4,7 +4,10 @@
 //! comes from here.
 
 use crate::analysis::goals::{self, resolve_goal};
-use crate::analysis::scoring::{g, score_rows, screen_for_goal};
+use crate::analysis::scoring::{
+    Traits, g, is_thematic_fund, never_held, score_rows, score_with_safety, screen_for_goal,
+};
+use crate::analysis::selection;
 use crate::backtest::benchmark::{self as bm, Benchmarks};
 use crate::backtest::metrics::SafeRate;
 use crate::backtest::metrics::elapsed_years;
@@ -126,23 +129,62 @@ pub struct Outcome {
 }
 
 /// The analyst's rule as it would have run at a past date: the same gates and score
-/// weights, on the trailing year only.
+/// weights, on the trailing year only. `current` is this app's rules, not the web app's.
 fn goal_scores(
     assessment: &GoalAssessment,
     rows: &[BTreeMap<&str, f64>],
     groups: &[&str],
+    current: bool,
 ) -> Vec<Option<f64>> {
-    score_rows(rows, groups, &assessment.score_weights)
+    let scores = if current {
+        score_with_safety(&mut rows.to_vec(), groups, &assessment.score_weights)
+    } else {
+        score_rows(rows, groups, &assessment.score_weights)
+    };
+    scores
         .into_iter()
-        .zip(rows)
-        .map(|(score, row)| {
-            let too_volatile = row
-                .get("vol_hist_pct")
-                .is_some_and(|v| *v > assessment.effective_max_volatility_pct);
+        .zip(rows.iter().zip(groups))
+        .map(|(score, (row, group))| {
+            let limit = if current && *group == goals::GOLD {
+                selection::GOLD_SWING_LIMIT_PCT
+            } else {
+                assessment.effective_max_volatility_pct
+            };
+            let too_volatile = row.get("vol_hist_pct").is_some_and(|v| *v > limit);
             let too_deep = row
                 .get("max_drawdown_pct")
                 .is_some_and(|v| *v < assessment.max_drawdown_limit_pct);
             score.filter(|_| !(too_volatile || too_deep))
+        })
+        .collect()
+}
+
+/// The assets the screen check ranks, each with its class.
+fn ranked(
+    universe: &[AssetRef],
+    universe_prices: &Prices,
+    assessment: &GoalAssessment,
+    risk: Option<&str>,
+) -> Vec<(String, String)> {
+    universe
+        .iter()
+        .filter(|a| universe_prices.contains_key(&a.ticker))
+        .filter_map(|a| {
+            let class = asset_class_of(a);
+            // What these rules never hold is not ranked either.
+            let never = risk.is_some_and(|risk| {
+                let traits = Traits {
+                    class,
+                    ticker: &a.ticker,
+                    name: &a.name,
+                    category: a.category.as_deref(),
+                    thematic: a.instrument_type == MF_INSTRUMENT
+                        && is_thematic_fund(&a.ticker, a.category.as_deref()),
+                };
+                never_held(&traits, assessment.horizon_years, risk).is_some()
+            });
+            (!never && assessment.target_mix.contains_key(class))
+                .then(|| (a.ticker.clone(), class.to_string()))
         })
         .collect()
 }
@@ -152,22 +194,13 @@ fn validate_screen(
     universe_prices: &Prices,
     assessment: &GoalAssessment,
     safe: &SafeRate,
+    risk: Option<&str>,
 ) -> Result<ScreenValidation, &'static str> {
-    let groups: Vec<(String, String)> = universe
-        .iter()
-        .filter(|a| universe_prices.contains_key(&a.ticker))
-        .filter_map(|a| {
-            let class = asset_class_of(a);
-            assessment
-                .target_mix
-                .contains_key(class)
-                .then(|| (a.ticker.clone(), class.to_string()))
-        })
-        .collect();
+    let groups = ranked(universe, universe_prices, assessment, risk);
     walk_forward(
         universe_prices,
         &groups,
-        &|rows, labels| goal_scores(assessment, rows, labels),
+        &|rows, labels| goal_scores(assessment, rows, labels, risk.is_some()),
         safe,
     )
     .ok_or("Screen validation was skipped: too few assets had enough history to test the screen.")
@@ -185,7 +218,8 @@ pub fn debt_peer_curve(universe: &[AssetRef], universe_prices: &Prices) -> Optio
 
 /// Runs the whole rule (gates, goal score, shortlist, portfolio) on the history known
 /// at each past year-end and holds the result for a year.
-fn out_of_sample(
+/// The whole rule as it would have run at each past year-end.
+pub fn out_of_sample(
     universe: &[AssetRef],
     universe_prices: &Prices,
     prefs: &UserPrefs,
@@ -207,11 +241,21 @@ fn out_of_sample(
             asset_metrics(assets[ticker], window, &benchmarks.safe)
         },
         &|metrics| {
-            let screen = screen_for_goal(metrics, resolved, user_cap, &prefs.instruments);
+            let screen = screen_for_goal(
+                metrics,
+                resolved,
+                user_cap,
+                &prefs.instruments,
+                selection::risk_level(prefs),
+            );
             (!screen.eligible.is_empty())
-                .then(|| (pick_shortlist(&screen.eligible), screen.assessment.target_mix))
+                .then(|| (
+                    pick_shortlist(&screen.eligible, selection::risk_level(prefs).is_some()),
+                    screen.assessment.target_mix,
+                ))
         },
         benchmarks,
+        selection::split_for(prefs, resolved.horizon_years),
     )
     .ok_or_else(|| {
         format!(
@@ -352,10 +396,19 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
     }
     let shortlist = pf::attach_benchmark_stats(inputs.shortlist, prices, &benchmarks);
 
-    let build = pf::build_portfolio(&shortlist, prices, &assessment.target_mix, prefs.capital)
-        .ok_or_else(|| {
-            BacktestError("None of the shortlisted assets have enough price history to build a portfolio from.".into())
-        })?;
+    let build = pf::build_portfolio(
+        &shortlist,
+        prices,
+        &assessment.target_mix,
+        prefs.capital,
+        selection::split_for(prefs, assessment.horizon_years),
+    )
+    .ok_or_else(|| {
+        BacktestError(
+            "None of the shortlisted assets have enough price history to build a portfolio from."
+                .into(),
+        )
+    })?;
     let backtest = pf::backtest_portfolio(&build, prices, &assessment.target_mix, &benchmarks)
         .ok_or_else(|| {
             BacktestError("The illustrative portfolio's holdings do not share enough overlapping price history to backtest.".into())
@@ -404,7 +457,13 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
         }
         .scenarios()
     });
-    let validation = validate_screen(universe, prices, assessment, &benchmarks.safe);
+    let validation = validate_screen(
+        universe,
+        prices,
+        assessment,
+        &benchmarks.safe,
+        selection::risk_level(prefs),
+    );
     let oos = out_of_sample(universe, prices, prefs, &benchmarks);
 
     let saved = whatif::save(
@@ -494,4 +553,43 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
             limitations: limitations(&benchmarks, notes, prefs.tax.is_some(), used_rates),
         },
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_screen_check_ranks_no_theme_under_five_years() {
+        let universe: Vec<AssetRef> = [
+            ("1", "Equity Scheme - Sectoral/ Thematic"),
+            ("2", "Equity Scheme - Large Cap Fund"),
+        ]
+        .iter()
+        .map(|(ticker, category)| AssetRef {
+            ticker: (*ticker).into(),
+            name: format!("Fund {ticker}"),
+            instrument_type: MF_INSTRUMENT.into(),
+            category: Some((*category).into()),
+        })
+        .collect();
+        let prices: Prices = universe
+            .iter()
+            .map(|a| (a.ticker.clone(), Series::default()))
+            .collect();
+        let at = |years: f64| {
+            let assessment: GoalAssessment = serde_json::from_value(serde_json::json!({
+                "goal_type": "wealth_creation", "goal_label": "Wealth creation",
+                "horizon_years": years, "ideal_mix": {"equity": 100.0},
+                "target_mix": {"equity": 100.0}, "effective_max_volatility_pct": 20.0,
+                "goal_volatility_cap_pct": 20.0, "user_volatility_cap_pct": 20.0,
+                "max_drawdown_limit_pct": -30.0, "min_history_years": 3.0, "score_weights": {},
+                "candidates_considered": 2, "candidates_eligible": 2,
+                "constraints": [], "warnings": []
+            }))
+            .expect("an assessment");
+            ranked(&universe, &prices, &assessment, Some("Moderate")).len()
+        };
+        assert_eq!((at(4.0), at(5.0)), (1, 2));
+    }
 }

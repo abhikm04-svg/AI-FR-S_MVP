@@ -1,7 +1,12 @@
 using AIFRS.Core;
 using AIFRS.Pages;
+using Microsoft.UI.Composition.SystemBackdrops;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
+using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace AIFRS;
 
@@ -22,21 +27,50 @@ public sealed partial class MainWindow : Window, IShell
     private BackendSupervisor? _engine;
     private bool _reminded;
     private ApiClient? _api;
+    private NavigationView? _menu;
 
     public MainWindow()
     {
         Title = "AIFRS";
+        Fit();
+        _page.ContentTransitions = [new EntranceThemeTransition()];
+        Theme.Use(Application.Current.RequestedTheme == ApplicationTheme.Dark);
+        _root.ActualThemeChanged += (root, _) => Theme.Use(root.ActualTheme == ElementTheme.Dark);
+        // Mica behind the title bar and the menu, where this Windows has it.
+        if (MicaController.IsSupported())
+        {
+            SystemBackdrop = new MicaBackdrop();
+        }
+        else
+        {
+            _root.Background = Theme.Page;
+        }
+
+        var icon = Path.Combine(AppContext.BaseDirectory, "aifrs.ico");
+        AppWindow.SetIcon(icon);
+        var name = Ui.Muted("AIFRS");
+        name.VerticalAlignment = VerticalAlignment.Center;
+        var titleBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Height = 32, Padding = new Thickness(16, 0, 0, 0) };
+        titleBar.Children.Add(new Image { Width = 16, Height = 16, Source = new BitmapImage(new Uri(icon)) });
+        titleBar.Children.Add(name);
+        ExtendsContentIntoTitleBar = true;
+        AppWindow.TitleBar.PreferredTheme = TitleBarTheme.UseDefaultAppMode;
+        SetTitleBar(titleBar);
+
+        _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _root.RowDefinitions.Add(new RowDefinition());
         _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _root.Children.Add(titleBar);
+        Grid.SetRow(_message, 1);
         _root.Children.Add(_message);
-        Grid.SetRow(_body, 1);
+        Grid.SetRow(_body, 2);
         _root.Children.Add(_body);
 
         // Under every screen, whatever it shows.
         var footer = Ui.Column(2, Ui.Text(Legal.ShortNotice).Id("ShortNotice"), _status);
         footer.Padding = new Thickness(16, 8, 16, 10);
-        Grid.SetRow(footer, 2);
+        Grid.SetRow(footer, 3);
         _root.Children.Add(footer);
         Content = _root;
 
@@ -53,6 +87,27 @@ public sealed partial class MainWindow : Window, IShell
         _ = StartBackendAsync();
     }
 
+    /// <summary>A first size that shows the results without scrolling where the screen allows, and a
+    /// least size below which the screens are not laid out.</summary>
+    private void Fit()
+    {
+        var scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0;
+        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+        var width = Math.Min((int)(1280 * scale), area.Width);
+        var height = Math.Min((int)(880 * scale), area.Height);
+        AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(
+            area.X + ((area.Width - width) / 2), area.Y + ((area.Height - height) / 2), width, height));
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.PreferredMinimumWidth = Math.Min((int)(800 * scale), area.Width);
+            presenter.PreferredMinimumHeight = Math.Min((int)(560 * scale), area.Height);
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    [System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.System32)]
+    private static extern uint GetDpiForWindow(IntPtr window);
+
     public ApiClient Api => _api ?? throw new ApiException($"The analysis engine is not ready. {_status.Text}");
 
     public string? EngineGone { get; private set; }
@@ -65,6 +120,11 @@ public sealed partial class MainWindow : Window, IShell
     {
         _message.IsOpen = false;
         _page.Content = page;
+        // A plan can be opened from a report; the menu then says where the person is.
+        if (page is PlanPage && _menu is { } menu)
+        {
+            menu.SelectedItem = menu.MenuItems.OfType<NavigationViewItem>().First(i => (string)i.Tag == "plans");
+        }
     }
 
     public void Say(string message, InfoBarSeverity severity)
@@ -92,7 +152,9 @@ public sealed partial class MainWindow : Window, IShell
         _body.Children.Add(Ui.Page(Ui.Column(
             16,
             Ui.Heading("Before you use AIFRS", 28),
-            Ui.Card(Ui.Text(Legal.Disclaimer).Id("FirstRunDisclaimer")),
+            Ui.Text("AIFRS looks at Indian shares, funds and ETFs for a goal you describe, and shows an illustrative portfolio and how it would have done. It works it all out on this PC.").Prose(),
+            // The same words, one sentence to a paragraph so that each is read.
+            Ui.Card(Ui.Text(Legal.Disclaimer.Replace(". ", ".\n\n", StringComparison.Ordinal)).Id("FirstRunDisclaimer").Prose()),
             accept)));
     }
 
@@ -102,7 +164,10 @@ public sealed partial class MainWindow : Window, IShell
         {
             IsSettingsVisible = false,
             IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed,
-            PaneDisplayMode = NavigationViewPaneDisplayMode.Left,
+            // Full beside a wide page, icons beside a narrow one, and never hidden altogether.
+            PaneDisplayMode = NavigationViewPaneDisplayMode.Auto,
+            CompactModeThresholdWidth = 0,
+            ExpandedModeThresholdWidth = 900,
             OpenPaneLength = 200,
         };
         foreach (var (tag, label, icon) in new[]
@@ -128,6 +193,7 @@ public sealed partial class MainWindow : Window, IShell
             }
         };
         navigation.SelectedItem = navigation.MenuItems[0];
+        _menu = navigation;
 
         _body.Children.Clear();
         _body.Children.Add(navigation);
@@ -155,6 +221,8 @@ public sealed partial class MainWindow : Window, IShell
             {
                 _api = backend is null ? null : new ApiClient(backend.Client, AppData.UserId(folder));
                 _status.Text = status;
+                // The bottom line speaks of the engine only while it starts or when something is wrong.
+                _status.Visibility = backend is null ? Visibility.Visible : Visibility.Collapsed;
                 EngineGone = backend is null && status != BackendSupervisor.Restarting ? status : null;
                 log.Write(status);
                 if (backend is not null && !_reminded && _acknowledgement.IsGiven)

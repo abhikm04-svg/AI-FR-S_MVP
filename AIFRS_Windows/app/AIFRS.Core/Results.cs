@@ -7,7 +7,7 @@ public static class Results
 {
     private const int MinPeriodsForVerdict = 3;
     private const int TopPerGroup = 3;
-    private const string HistoryNote = "CAGR, drawdown and Sortino use the full price history available.";
+    private const string HistoryNote = "Figures marked (history) use the full price history available; those marked (1Y) the last year.";
     private const string GoalFitHelp = "0-100 fit with your goal, within the asset class";
     public const string LoadingPrices = "Loading price history…";
     public const string NoPrices = "No price history available for the top picks yet.";
@@ -33,14 +33,17 @@ public static class Results
             new Note(session.ReportSource.Length > 0
                 ? $"Commentary written by {session.ReportSource}. Figures computed on this PC."
                 : "Written without AI. Figures computed on this PC."),
-            new Report(Markdown.Parse(Legal.WithDisclaimer(session.FinalThesis))),
         };
+        AtAGlance(blocks, session);
+        // First after the summary: it is what most people come for.
+        Portfolio(blocks, session.Portfolio, session.GoalAssessment);
+        var report = Markdown.Parse(Legal.WithDisclaimer(session.FinalThesis, Legal.For(session.ReportSource)));
+        blocks.Add(new Report(session.Backtest?.Rebalancing is null ? report : WithoutAssumptions(report)));
         if (session.GoalAssessment is { } goal)
         {
             GoalFit(blocks, goal);
         }
 
-        Portfolio(blocks, session.Portfolio);
         if (session.Overlap is { } overlap)
         {
             OverlapBlocks(blocks, overlap);
@@ -74,8 +77,24 @@ public static class Results
         Screened(blocks, session, history);
         // Again at the foot, so the end of the screen carries it too.
         blocks.Add(new Section("Disclaimer"));
-        blocks.Add(new Note(Legal.Disclaimer));
+        blocks.Add(new Note(Legal.For(session.ReportSource)));
         return blocks;
+    }
+
+    /// <summary>On screen the assumptions are folded under the backtest, so the report does not list
+    /// them a second time; copies and saved files keep them.</summary>
+    private static IReadOnlyList<MarkdownLine> WithoutAssumptions(IReadOnlyList<MarkdownLine> lines)
+    {
+        var inside = false;
+        return [.. lines.Where(line =>
+        {
+            if (line.Kind is LineKind.Heading or LineKind.Rule)
+            {
+                inside = line.Text == "Tax Assumptions and Sources";
+            }
+
+            return !inside;
+        })];
     }
 
     /// <summary>The report and illustrative portfolio as text, for copying or saving.</summary>
@@ -85,16 +104,6 @@ public static class Results
         // The tables go before the disclaimer, which stays last.
         var at = text.LastIndexOf("\n---\n\n# **Disclaimer**", StringComparison.Ordinal);
         var body = at < 0 ? text : text[..at].TrimEnd();
-        if (session.Portfolio.Count > 0)
-        {
-            body += "\n\n# **Illustrative portfolio (table)**\n" + string.Join(
-                "\n",
-                session.Portfolio.OrderByDescending(p => p.WeightPct).Select(p =>
-                    $"- {p.Name} ({p.Ticker}), {Format.AssetClass(p.AssetClass)}: {Format.Pct(p.WeightPct)}"
-                    + (p.AmountInr is null ? "" : $", {Format.Inr(p.AmountInr)}")
-                    + (p.SipInr is null ? "" : $", {Format.Inr(p.SipInr)} a month")));
-        }
-
         if (session.Overlap is { } overlap)
         {
             body += OverlapText(overlap);
@@ -104,7 +113,7 @@ public static class Results
 
         body += InflationText(session.Backtest?.GoalOutcome) + MonthlyText(session.Backtest?.GoalOutcome)
             + TaxText(session.Backtest, today ?? DateOnly.FromDateTime(DateTime.Today));
-        return Legal.WithDisclaimer(body);
+        return Legal.WithDisclaimer(PortfolioText(session) + body, Legal.For(session.ReportSource));
     }
 
     private static void GoalFit(List<Block> blocks, GoalAssessment goal)
@@ -140,56 +149,113 @@ public static class Results
         blocks.AddRange(goal.Warnings.Select(w => new Warning(w)));
     }
 
-    private static void Portfolio(List<Block> blocks, List<Position> positions)
+    public const string PortfolioTitle = "Suggested portfolio";
+
+    public const string PortfolioMeans =
+        "An illustrative mix for this goal, worked out by fixed rules. It is not financial advice.";
+
+    private static readonly string[] Classes = ["equity", "debt", "gold"];
+
+    /// <summary>Equity, debt, then gold, each with its holdings from the largest.</summary>
+    private static SuggestedTable Suggested(List<Position> positions)
+    {
+        var amounts = positions.Any(p => p.AmountInr is not null);
+        var monthly = positions.Any(p => p.SipInr is not null);
+        string? Money(IEnumerable<double?> parts, bool shown) => shown ? Format.Inr(parts.Sum(v => v ?? 0)) : null;
+        var classes = positions
+            .GroupBy(p => p.AssetClass)
+            .OrderBy(g => Array.IndexOf(Classes, g.Key) is var at && at < 0 ? Classes.Length : at)
+            .Select(g => new SuggestedClass(
+                Format.AssetClass(g.Key),
+                g.Sum(p => p.WeightPct),
+                Money(g.Select(p => p.AmountInr), amounts),
+                Money(g.Select(p => p.SipInr), monthly),
+                [.. g.OrderByDescending(p => p.WeightPct).Select(p => new SuggestedHolding(
+                    p.Name,
+                    Detail(p),
+                    p.WeightPct,
+                    p.AmountInr is null ? null : Format.Inr(p.AmountInr),
+                    p.SipInr is null ? null : Format.Inr(p.SipInr)))]))
+            .ToList();
+        return new SuggestedTable(
+            classes,
+            Money(positions.Select(p => p.AmountInr), amounts),
+            Money(positions.Select(p => p.SipInr), monthly));
+    }
+
+    private static string Detail(Position p) => string.Join(" · ", new[]
+    {
+        p.InstrumentType,
+        // A fund's code number means nothing to a person; the tables below keep it.
+        p.Ticker.All(char.IsAsciiDigit) ? "" : p.Ticker,
+        p.GoalScore is null ? "" : $"goal fit {Format.Num(p.GoalScore, 0)}",
+    }.Where(part => part.Length > 0));
+
+    /// <summary>Which of the three classes the portfolio does without, so a gap is never silent.</summary>
+    private static IEnumerable<string> LeftOut(List<Position> positions, GoalAssessment? goal) =>
+        Classes
+            .Where(c => positions.All(p => p.AssetClass != c))
+            .Select(c =>
+            {
+                var none = $"No {Format.AssetClass(c).ToLowerInvariant()} here";
+                if (!(goal?.IdealMix.GetValueOrDefault(c) > 0))
+                {
+                    return none + ": this goal's mix holds none.";
+                }
+
+                // Only where a warning does name the class: a small share is left out without one.
+                return none + ", though this goal's mix would hold some."
+                    + (goal.Warnings.Any(w => w.Contains(c, StringComparison.OrdinalIgnoreCase)) ? " Goal fit, further down, says why." : "");
+            });
+
+    private static void Portfolio(List<Block> blocks, List<Position> positions, GoalAssessment? goal)
     {
         if (positions.Count == 0)
         {
             return;
         }
 
-        blocks.Add(new Section(
-            "Illustrative portfolio",
-            "Weights follow the goal's allocation target, capped per holding and sized by volatility."));
-        blocks.Add(new Allocation([.. positions
-            .GroupBy(p => p.AssetClass)
-            .Select(g => (Format.AssetClass(g.Key), g.Sum(p => p.WeightPct)))
-            .OrderByDescending(g => g.Item2)]));
-        // Money columns only for the money that was given.
-        var columns = new List<(string Heading, Func<Position, string> Cell, string Total)>
+        blocks.Add(new Section(PortfolioTitle, PortfolioMeans));
+        var table = Suggested(positions);
+        blocks.Add(new Allocation([.. table.Classes.Select(c => (c.Name, c.Percent))]));
+        blocks.Add(table);
+        blocks.AddRange(LeftOut(positions, goal).Select(line => new Note(line)));
+    }
+
+    /// <summary>The same table as text, at the head of a copied or saved report.</summary>
+    private static string PortfolioText(SessionDetail session)
+    {
+        if (session.Portfolio.Count == 0)
         {
-            ("Holding", p => $"{p.Name} ({p.Ticker})", "Total"),
-            ("Class", p => Format.AssetClass(p.AssetClass), ""),
-            ("Weight", p => Format.Pct(p.WeightPct), ""),
-        };
-        var amounts = positions.Any(p => p.AmountInr is not null);
-        if (amounts)
-        {
-            columns.Add(("Amount", p => Format.Inr(p.AmountInr), Format.Inr(positions.Sum(p => p.AmountInr ?? 0))));
+            return "";
         }
 
-        var monthly = positions.Any(p => p.SipInr is not null);
-        if (monthly)
+        var table = Suggested(session.Portfolio);
+        static string Money(string? amount, string? monthly) =>
+            (amount is null ? "" : $", {amount}") + (monthly is null ? "" : $", {monthly} a month");
+        var lines = new List<string> { $"# **{PortfolioTitle}**" };
+        if (session.GoalAssessment is { } goal)
         {
-            columns.Add(("Monthly", p => Format.Inr(p.SipInr), Format.Inr(positions.Sum(p => p.SipInr ?? 0))));
+            lines.Add($"{goal.GoalLabel} · {Format.Years(goal.HorizonYears)}");
         }
 
-        columns.Add(("Goal fit", p => Format.Num(p.GoalScore, 0), ""));
-        var rows = positions
-            .OrderByDescending(p => p.WeightPct)
-            .Select(p => (IReadOnlyList<string>)[.. columns.Select(c => c.Cell(p))])
-            .ToList();
-        if (amounts || monthly)
+        lines.Add(PortfolioMeans);
+        foreach (var group in table.Classes)
         {
-            rows.Add([.. columns.Select(c => c.Total)]);
+            lines.Add("");
+            lines.Add($"**{group.Name}: {Format.Pct(group.Percent)}{Money(group.Amount, group.Monthly)}**");
+            lines.AddRange(group.Holdings.Select(h =>
+                $"- {h.Name} ({h.Detail}): {Format.Pct(h.Percent)}{Money(h.Amount, h.Monthly)}"));
         }
 
-        var help = new Dictionary<string, string> { ["Goal fit"] = GoalFitHelp };
-        if (monthly)
+        if (table.Amount is not null || table.Monthly is not null)
         {
-            help["Monthly"] = "Each holding's share of the first year's monthly amount";
+            lines.Add("");
+            lines.Add($"**Total{Money(table.Amount, table.Monthly)}**");
         }
 
-        blocks.Add(new Table([.. columns.Select(c => c.Heading)], rows, help));
+        lines.AddRange(LeftOut(session.Portfolio, session.GoalAssessment));
+        return string.Join("\n", lines) + "\n\n";
     }
 
     private const string OverlapMethod =
@@ -295,8 +361,17 @@ public static class Results
         $"{(s.About == "rates" ? "Interest rates" : "Inflation")} {Math.Abs(s.ChangePoints):0.##} "
         + $"{(Math.Abs(s.ChangePoints) == 1 ? "point" : "points")} {(s.ChangePoints > 0 ? "higher" : "lower")}";
 
-    private static string Chance(Scenario s) =>
-        s.ProbabilityOfTarget is { } chance ? Format.Pct(chance, 0) : "-";
+    private static string Chance(Scenario s, GoalOutcome? outcome)
+    {
+        if (s.ProbabilityOfTarget is not { } chance)
+        {
+            return "-";
+        }
+
+        // A change in inflation can move the target past the money put in, so only certainty is renamed.
+        var written = Format.FractionPct(chance);
+        return written == "100%" && outcome?.NeedsNoGrowth == true ? GoalOutcome.NoGrowthNeeded : written;
+    }
 
     private static string Money(double? value) => value is { } amount ? Format.Inr(amount) : "-";
 
@@ -322,7 +397,7 @@ public static class Results
             blocks.Add(new Table(
                 ["Change", "Chance of the target", "Typical value at the end", "In today's rupees"],
                 [.. scenarios.List.Select(s => (IReadOnlyList<string>)
-                    [Change(s), Chance(s), Money(s.P50Inr), Money(s.P50TodayInr)])]));
+                    [Change(s), Chance(s, session.Backtest?.GoalOutcome), Money(s.P50Inr), Money(s.P50TodayInr)])]));
             blocks.AddRange(scenarios.Notes.Select(n => new Note(n)));
         }
     }
@@ -345,7 +420,7 @@ public static class Results
         {
             lines.Add("If rates or inflation change:");
             lines.AddRange(scenarios.List.Select(s =>
-                $"- {Change(s)}: chance of the target {Chance(s)}, typical value {Money(s.P50Inr)}, in today's rupees {Money(s.P50TodayInr)}"));
+                $"- {Change(s)}: chance of the target {Chance(s, session.Backtest?.GoalOutcome)}, typical value {Money(s.P50Inr)}, in today's rupees {Money(s.P50TodayInr)}"));
             lines.AddRange(scenarios.Notes);
         }
 
@@ -357,14 +432,17 @@ public static class Results
         ("Total return", s => Format.SignedPct(s.TotalReturnPct)),
         ("CAGR", s => Format.Pct(s.CagrPct)),
         ("Volatility", s => Format.Pct(s.VolatilityPct)),
-        ("Sharpe ratio", s => Format.Num(s.SharpeRatio)),
-        ("Sortino ratio", s => Format.Num(s.SortinoRatio)),
+        ("Sharpe ratio", s => Ratio(s, s.SharpeRatio)),
+        ("Sortino ratio", s => Ratio(s, s.SortinoRatio)),
         ("Calmar ratio", s => Format.Num(s.CalmarRatio)),
         ("Max drawdown", s => Format.Pct(s.MaxDrawdownPct)),
         ("Longest time under water", s => $"{s.MaxDrawdownDays} days"),
         ("Daily VaR (95%)", s => Format.Pct(s.Var95Pct, 2)),
         ("Daily CVaR (95%)", s => Format.Pct(s.Cvar95Pct, 2)),
     ];
+
+    private static string Ratio(PortfolioStats stats, double ratio) =>
+        stats.VolatilityPct < AssetMetrics.RatioFloorPct ? "n/a" : Format.Num(ratio);
 
     private static Table Compare(
         string header, IEnumerable<(string Label, Func<PortfolioStats, string> Value)> rows,
@@ -379,7 +457,7 @@ public static class Results
     {
         blocks.Add(new Section(
             "Backtest: portfolio and benchmark",
-            $"Growth of ₹100 from {backtest.Start} to {backtest.End}, rebalanced {(backtest.Rebalance == "Annual" ? "once a year" : backtest.Rebalance.ToLowerInvariant())}, against {backtest.BenchmarkLabel}. Hypothetical: past performance does not guarantee future results."));
+            $"Growth of ₹100 from {Format.Day(backtest.Start)} to {Format.Day(backtest.End)}, rebalanced {(backtest.Rebalance == "Annual" ? "once a year" : backtest.Rebalance.ToLowerInvariant())}, against {backtest.BenchmarkLabel}. Hypothetical: past performance does not guarantee future results."));
         var series = new List<(string, IReadOnlyList<PricePoint>)>
         {
             ("Illustrative portfolio", [.. backtest.Curve.Select(p => new PricePoint(p.Date, p.Portfolio))]),
@@ -393,8 +471,12 @@ public static class Results
         blocks.Add(new LineChart("Backtest: illustrative portfolio against its benchmark", series));
         blocks.Add(new Section(
             "Backtest results",
-            $"{Format.Num(backtest.Years, 1)} years of history, {backtest.Start} to {backtest.End}"));
+            $"{Format.Num(backtest.Years, 1)} years of history, {Format.Day(backtest.Start)} to {Format.Day(backtest.End)}"));
         blocks.Add(Compare("Portfolio", StatRows, backtest.Portfolio, backtest.Benchmark));
+        if (new[] { backtest.Portfolio, backtest.Benchmark }.Any(s => s?.VolatilityPct < AssetMetrics.RatioFloorPct))
+        {
+            blocks.Add(new Note(AssetMetrics.FloorNote));
+        }
         if (backtest.Relative is { } relative)
         {
             blocks.Add(new Subheading("Against the benchmark"));
@@ -484,31 +566,50 @@ public static class Results
         blocks.Add(new Note("Simulated outcomes are not forecasts: they reuse past returns, which may not repeat."));
     }
 
-    private static Cards OutcomeCards(GoalOutcome outcome)
+    /// <summary>
+    /// The report's section shows the figures before tax and costs beside its table of those
+    /// after. The sliders have no such table, so <paramref name="afterFirst"/> puts the
+    /// after-tax figure on the card, as at the top of the report.
+    /// </summary>
+    private static Cards OutcomeCards(GoalOutcome outcome, bool afterFirst = false)
     {
+        var after = afterFirst ? outcome.AfterTax : null;
         var cards = new List<(string, string, string)>();
         if (outcome.ProbabilityOfTarget is { } chance)
         {
-            cards.Add(("Chance of reaching", Format.FractionPct(chance), outcome.TargetDescription));
+            cards.Add(after?.ProbabilityOfTarget is { } left
+                ? ("Chance of reaching", outcome.Chance(left), $"{outcome.TargetDescription} · {After} · {outcome.Chance(chance)} before them")
+                : ("Chance of reaching", outcome.Chance(chance), $"{outcome.TargetDescription} · {Before}"));
         }
 
-        cards.Add(("Chance of a loss", Format.FractionPct(outcome.ProbabilityOfLoss), "ending below what you put in"));
+        var loss = Format.FractionPct(outcome.ProbabilityOfLoss);
+        cards.Add(after is null
+            ? ("Chance of a loss", loss, $"ending below what you put in · {Before}")
+            : ("Chance of a loss", Format.FractionPct(after.ProbabilityOfLoss), $"ending below what you put in · {After} · {loss} before them"));
         if (outcome.InvestedInr is { } invested)
         {
             cards.Add(("Money put in", Format.Inr(invested), $"over {Format.Years(outcome.HorizonYears)}"));
         }
 
-        foreach (var (title, note, multiple, amount, today) in new[]
+        foreach (var (title, note, multiple, amount, today, taxed) in new[]
         {
-            ("Poor case", "10th percentile", outcome.P10Multiple, outcome.P10Inr, outcome.P10TodayInr),
-            ("Typical case", "median", outcome.P50Multiple, outcome.P50Inr, outcome.P50TodayInr),
-            ("Good case", "90th percentile", outcome.P90Multiple, outcome.P90Inr, outcome.P90TodayInr),
+            ("Poor case", "10th percentile", outcome.P10Multiple, outcome.P10Inr, outcome.P10TodayInr, after?.Poor),
+            ("Typical case", "median", outcome.P50Multiple, outcome.P50Inr, outcome.P50TodayInr, after?.Typical),
+            ("Good case", "90th percentile", outcome.P90Multiple, outcome.P90Inr, outcome.P90TodayInr, after?.Good),
         })
         {
+            var times = Format.Num(multiple) + "×";
+            if (amount is not null && taxed is not null)
+            {
+                var real = taxed.AfterTodayInr is null ? "" : $"{Format.Inr(taxed.AfterTodayInr)} in today's rupees · ";
+                cards.Add((title, Format.Inr(taxed.AfterInr), $"{note} · {After} · {real}{Format.Inr(amount)}, {times}, before them"));
+                continue;
+            }
+
             var money = amount is null ? note
                 : today is null ? $"{Format.Inr(amount)} · {note}"
                 : $"{Format.Inr(amount)} then · {Format.Inr(today)} in today's rupees · {note}";
-            cards.Add((title, Format.Num(multiple) + "×", money));
+            cards.Add((title, times, $"{money} · {Before}"));
         }
 
         return new Cards(cards);
@@ -522,9 +623,24 @@ public static class Results
             return "No simulation is possible for these values.";
         }
 
-        var chance = outcome.ProbabilityOfTarget is { } p ? $"Chance of reaching the target: {Format.FractionPct(p)}. " : "";
-        var typical = outcome.P50Inr is { } amount ? Format.Inr(amount) : Format.Num(outcome.P50Multiple) + "×";
+        var chance = outcome.ProbabilityOfTarget is null ? "" : ChanceLine(outcome) + ". ";
+        // The figure after tax and costs comes first wherever there is one, as in the report.
+        var typical = outcome is { P50Inr: not null, AfterTax: { } after }
+            ? $"{Format.Inr(after.Typical.AfterInr)} after tax and costs"
+            : $"{(outcome.P50Inr is { } amount ? Format.Inr(amount) : Format.Num(outcome.P50Multiple) + "×")} {Before}";
         return $"{chance}Typical case: {typical}.";
+    }
+
+    private const string Before = "before tax and costs";
+    private const string After = "after tax and costs";
+
+    /// <summary>A chance of reaching the target, always with its basis.</summary>
+    public static string ChanceLine(GoalOutcome outcome)
+    {
+        var before = outcome.Chance(outcome.ProbabilityOfTarget);
+        return "Chance of reaching the target: " + (outcome.AfterTax?.ProbabilityOfTarget is { } after
+            ? $"{outcome.Chance(after)} after tax and costs, {before} before them"
+            : $"{before} {Before}");
     }
 
     /// <summary>What the sliders show: the report's own figures until one is moved.</summary>
@@ -533,7 +649,7 @@ public static class Results
         var blocks = new List<Block>();
         if (answer.GoalOutcome is { } outcome)
         {
-            blocks.Add(OutcomeCards(outcome));
+            blocks.Add(OutcomeCards(outcome, afterFirst: true));
             if (outcome.AfterTax is { } after)
             {
                 List<(string, string)> facts =
@@ -581,9 +697,10 @@ public static class Results
     private static List<(string, string)> Chances(GoalOutcome outcome, AfterTax after)
     {
         var chances = new List<(string, string)>();
-        if (after.ProbabilityOfTarget is { } chance)
+        if (after.ProbabilityOfTarget is { } chance
+            && (outcome.Chance(chance) != GoalOutcome.NoGrowthNeeded || outcome.Chance(outcome.ProbabilityOfTarget) != GoalOutcome.NoGrowthNeeded))
         {
-            chances.Add(("Chance of reaching, before → after", $"{Format.FractionPct(outcome.ProbabilityOfTarget)} → {Format.FractionPct(chance)}"));
+            chances.Add(("Chance of reaching, before → after", $"{outcome.Chance(outcome.ProbabilityOfTarget)} → {outcome.Chance(chance)}"));
         }
 
         chances.Add(("Chance of a loss, before → after", $"{Format.FractionPct(outcome.ProbabilityOfLoss)} → {Format.FractionPct(after.ProbabilityOfLoss)}"));
@@ -599,9 +716,14 @@ public static class Results
     private static (string, string)[] Rates(Rebalancing rebalancing) =>
     [
         ("Before tax and costs", $"{Format.Pct(rebalancing.BeforeCagrPct)} a year"),
-        ("After costs of rebalancing", $"{Format.Pct(rebalancing.AfterCostsCagrPct)} a year"),
-        ("After its costs and tax", $"{Format.Pct(rebalancing.AfterTaxCagrPct)} a year"),
+        ("After the costs of rebalancing", $"{Format.Pct(rebalancing.AfterCostsCagrPct)} a year"),
+        ("After rebalancing costs and the tax on rebalancing", $"{Format.Pct(rebalancing.AfterTaxCagrPct)} a year"),
     ];
+
+    /// <summary>So that the last figure is not read as the return after all tax.</summary>
+    private static string RebalancingMeans(Rebalancing rebalancing) =>
+        (rebalancing.BeforeCagrPct == rebalancing.AfterTaxCagrPct ? "The difference is less than 0.01 points a year. " : "")
+        + "Only the trades that rebalance each year are counted here. This is not the return after tax: tax on selling at the end is not in it.";
 
     private static void RebalancingCost(List<Block> blocks, Rebalancing rebalancing, DateOnly today)
     {
@@ -612,8 +734,8 @@ public static class Results
         }
 
         blocks.Add(new Facts(Rates(rebalancing)));
-        blocks.Add(new Subheading("Tax and cost assumptions"));
-        blocks.Add(new Bullets(rebalancing.Assumptions));
+        blocks.Add(new Note(RebalancingMeans(rebalancing)));
+        blocks.Add(new Fold("Tax and cost assumptions, with their sources", rebalancing.Assumptions));
     }
 
     /// <summary>The same for an export: an AI report need not repeat any of it.</summary>
@@ -638,6 +760,7 @@ public static class Results
         }
 
         lines.AddRange(Rates(rebalancing).Select(r => $"- {r.Item1}: {r.Item2}"));
+        lines.Add("- " + RebalancingMeans(rebalancing));
         lines.AddRange(rebalancing.Assumptions.Select(a => "- " + a));
         return "\n\n# **Tax and costs (assumed)**\n" + string.Join("\n", lines);
     }
@@ -724,12 +847,13 @@ public static class Results
         if (outcome.MonthlySipInr is { } sip)
         {
             lines.Add($"- Simulated: {Format.Inr(sip)} a month, invested at the start of each month{stepped}");
+            lines.Add($"- The amounts and chances here are {Before}");
             lines.Add($"- Money put in over {Format.Years(outcome.HorizonYears)}: {Format.Inr(outcome.InvestedInr)}");
             lines.Add($"- Poor / middle / good outcome: {Format.Inr(outcome.P10Inr)} / {Format.Inr(outcome.P50Inr)} / {Format.Inr(outcome.P90Inr)}");
             lines.Add($"- Chance of ending below what was put in: {Format.FractionPct(outcome.ProbabilityOfLoss)}");
             if (outcome.ProbabilityOfTarget is { } chance)
             {
-                lines.Add($"- Chance of reaching the target: {Format.FractionPct(chance)}");
+                lines.Add($"- Chance of reaching the target: {outcome.Chance(chance)}");
             }
         }
 
@@ -760,7 +884,7 @@ public static class Results
     {
         blocks.Add(new Section(
             "Would this rule have worked? (out of sample)",
-            $"Each year from {result.Start} to {result.End} the whole rule (screen, goal score, shortlist and weights) was run on only the history known that day, and the portfolio it chose was held for 12 months. Benchmark: {benchmarkLabel}."));
+            $"Each year from {Format.Day(result.Start)} to {Format.Day(result.End)} the whole rule (screen, goal score, shortlist and weights) was run on only the history known that day, and the portfolio it chose was held for 12 months. Benchmark: {benchmarkLabel}."));
         var rows = new (string, Func<PortfolioStats, string>)[]
         {
             ("CAGR", s => Format.Pct(s.CagrPct)),
@@ -831,21 +955,21 @@ public static class Results
     {
         if (m.GoalScore is null)
         {
-            return $"Sharpe {Format.Num(m.SharpeRatio)} · {m.Trend} trend · {Format.Pct(m.Return1yPct)} 1Y return";
+            return $"Sharpe {m.Sharpe1Y} (1Y) · {m.Trend} trend · {Format.Pct(m.Return1yPct)} 1Y return";
         }
 
         var parts = new List<string> { $"Goal fit {Format.Num(m.GoalScore, 0)}/100" };
         if (m.CagrPct is not null)
         {
-            parts.Add($"{Format.Pct(m.CagrPct)} CAGR");
+            parts.Add($"{Format.Pct(m.CagrPct)} CAGR (history)");
         }
 
         if (m.MaxDrawdownPct is not null)
         {
-            parts.Add($"{Format.Pct(m.MaxDrawdownPct)} max drawdown");
+            parts.Add($"{Format.Pct(m.MaxDrawdownPct)} max drawdown (history)");
         }
 
-        parts.Add($"Sharpe {Format.Num(m.SharpeHist ?? m.SharpeRatio)}");
+        parts.Add($"Sharpe {m.Sharpe} (history)");
         return string.Join(" · ", parts);
     }
 
@@ -884,7 +1008,7 @@ public static class Results
         {
             blocks.Add(new Section(label, $"Top selected {items.Count}. {HistoryNote}"));
             blocks.Add(new Table(
-                ["Name", "Price", "1Y Return", "CAGR", "Volatility", "Max DD", "Sharpe", "Sortino", "Alpha", "Goal Fit", "Trend", "P/E", "ROE"],
+                ["Name", "Price", "Return (1Y)", "CAGR (history)", "Volatility (1Y)", "Max DD (history)", "Sharpe (history)", "Sortino (history)", "Alpha", "Goal Fit", "Trend", "P/E", "ROE"],
                 [.. items.Select(m => (IReadOnlyList<string>)
                 [
                     m.Name,
@@ -893,8 +1017,8 @@ public static class Results
                     Format.Pct(m.CagrPct),
                     Format.Pct(m.VolatilityPct, 2),
                     Format.Pct(m.MaxDrawdownPct),
-                    Format.Num(m.SharpeRatio),
-                    Format.Num(m.SortinoRatio),
+                    m.Sharpe,
+                    m.Sortino,
                     Format.SignedPct(m.AlphaPct),
                     Format.Num(m.GoalScore, 0),
                     m.Trend,
@@ -903,12 +1027,55 @@ public static class Results
                 ])],
                 new Dictionary<string, string>
                 {
-                    ["CAGR"] = HistoryNote,
-                    ["Max DD"] = HistoryNote,
-                    ["Sortino"] = HistoryNote,
+                    ["CAGR (history)"] = HistoryNote,
+                    ["Max DD (history)"] = HistoryNote,
+                    ["Sharpe (history)"] = AssetMetrics.FloorNote,
+                    ["Sortino (history)"] = HistoryNote,
                     ["Alpha"] = "Annualised excess return over the benchmark",
                     ["Goal Fit"] = GoalFitHelp,
                 }));
+            if (items.Any(m => m.Sharpe == "n/a"))
+            {
+                blocks.Add(new Note(AssetMetrics.FloorNote));
+            }
+        }
+    }
+
+    /// <summary>What a person looks for first, before the long report.</summary>
+    private static void AtAGlance(List<Block> blocks, SessionDetail session)
+    {
+        var cards = new List<(string, string, string)>();
+        if (session.Backtest?.GoalOutcome is { } outcome)
+        {
+            // Where tax and costs were worked out, the first figures met are the ones after them.
+            var after = outcome.AfterTax;
+            var basis = after is null ? "before tax and costs" : "after tax and costs";
+            if ((after is null ? outcome.ProbabilityOfTarget : after.ProbabilityOfTarget) is { } chance)
+            {
+                var written = outcome.Chance(chance);
+                cards.Add((
+                    "Chance of reaching the goal",
+                    written,
+                    // A number always says what it is of.
+                    written == GoalOutcome.NoGrowthNeeded ? "the target is no more than the money put in"
+                        : written == "0%" ? "no simulation reached it, " + basis + (outcome.TargetDescription.StartsWith("Earn ", StringComparison.Ordinal)
+                            // A rate of return: paying in more does not raise it, nor need waiting longer.
+                            ? ". The target return is above what the simulations reached"
+                                + (outcome.TypicalYearlyPct() is { } typically ? $": typically {Format.Pct(typically)} a year before tax and costs" : "")
+                            : ". Try a longer horizon or more each month under What if, below")
+                        : "in the simulations, " + basis));
+            }
+
+            var typical = after?.Typical.AfterInr ?? outcome.P50Inr;
+            cards.Add((
+                "Typical outcome",
+                typical is { } rupees ? Format.Inr(rupees) : Format.Num(outcome.P50Multiple) + "×",
+                $"the median after {Format.Years(outcome.HorizonYears)}, {basis}"));
+        }
+
+        if (cards.Count > 0)
+        {
+            blocks.Add(new Cards(cards));
         }
     }
 

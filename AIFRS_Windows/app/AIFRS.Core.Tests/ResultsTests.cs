@@ -31,10 +31,10 @@ public class ResultsTests
         var bare = Results.Build(new SessionDetail(), NoHistory);
         var report = Assert.IsType<Report>(bare[2]);
 
-        Assert.Contains(report.Lines, l => l.Text == Legal.Disclaimer);
-        Assert.Equal(Legal.Disclaimer, Assert.IsType<Note>(bare[^1]).Text);
+        Assert.Contains(report.Lines, l => l.Text == Legal.DisclaimerWithoutAi);
+        Assert.Equal(Legal.DisclaimerWithoutAi, Assert.IsType<Note>(bare[^1]).Text);
         Assert.DoesNotContain(bare, b => b is Table or LineChart or ScatterChart or Allocation);
-        Assert.EndsWith(Legal.Disclaimer, Results.Export(new SessionDetail()).TrimEnd());
+        Assert.EndsWith(Legal.DisclaimerWithoutAi, Results.Export(new SessionDetail()).TrimEnd());
     }
 
     [Fact]
@@ -43,9 +43,11 @@ public class ResultsTests
         var blocks = Results.Build(Sample(), NoHistory);
         var tables = blocks.OfType<Table>().ToList();
 
-        Assert.Equal(["Holding", "Class", "Weight", "Goal fit"], tables[0].Headers);
-        Assert.Equal(["Measure", "Portfolio"], tables[1].Headers);
-        Assert.Equal("2025*", tables[2].Rows[0][0]);
+        var held = Assert.Single(blocks.OfType<SuggestedTable>());
+        Assert.Null(held.Amount);
+        Assert.Null(held.Monthly);
+        Assert.Equal(["Measure", "Portfolio"], tables[0].Headers);
+        Assert.Equal("2025*", tables[1].Rows[0][0]);
         Assert.Single(blocks.OfType<LineChart>().Single().Series);
         Assert.Contains(blocks, b => b is Note { Text: var t } && t.Contains("Without AI", StringComparison.OrdinalIgnoreCase));
     }
@@ -94,7 +96,7 @@ public class ResultsTests
         Assert.Contains("- Infosys: 11.25% of the portfolio", text, StringComparison.Ordinal);
         Assert.Contains(unknown, text, StringComparison.Ordinal);
         Assert.Contains("Largest companies across funds and direct shares:", text, StringComparison.Ordinal);
-        Assert.EndsWith(Legal.Disclaimer, text.TrimEnd());
+        Assert.EndsWith(Legal.DisclaimerWithoutAi, text.TrimEnd());
 
         var bare = Results.Build(session with { Overlap = new() }, NoHistory);
         Assert.Contains(bare, b => b is Section { Text: "Fund overlap" });
@@ -109,9 +111,9 @@ public class ResultsTests
 
         var text = Results.Export(session);
 
-        Assert.EndsWith(Legal.Disclaimer, text.TrimEnd());
-        Assert.Contains("Alpha Ltd (A), Equity: 100.0%, ₹9,00,000", text, StringComparison.Ordinal);
-        Assert.Equal(text.IndexOf(Legal.Disclaimer, StringComparison.Ordinal), text.LastIndexOf(Legal.Disclaimer, StringComparison.Ordinal));
+        Assert.EndsWith(Legal.DisclaimerWithoutAi, text.TrimEnd());
+        Assert.Contains("- Alpha Ltd (A): 100.0%, ₹9,00,000", text, StringComparison.Ordinal);
+        Assert.Equal(text.IndexOf(Legal.DisclaimerWithoutAi, StringComparison.Ordinal), text.LastIndexOf(Legal.DisclaimerWithoutAi, StringComparison.Ordinal));
     }
 
     [Theory]

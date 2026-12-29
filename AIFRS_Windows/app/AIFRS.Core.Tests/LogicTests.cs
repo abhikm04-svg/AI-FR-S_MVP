@@ -28,10 +28,13 @@ public class LogicTests
         Assert.NotEmpty(form.GoalHint);
         var request = form.Request();
         Assert.Equal("Moderate", request.Risk);
+        // Gold is chosen unless it is unticked.
+        Assert.Contains("Gold/Commodities", request.Instruments);
         Assert.Null(request.Capital);
 
         form.Toggle("Stocks", false);
         form.Toggle("Mutual Funds/ETFs", false);
+        form.Toggle("Gold/Commodities", false);
         form.RiskIsRange = true;
         form.RiskFrom = "Aggressive";
         form.Horizon = "51";
@@ -43,10 +46,11 @@ public class LogicTests
                 "Select at least one investment type.",
                 "The range must run from the lower risk level to the higher one.",
                 "Enter a horizon between 0.5 and 50 years.",
-                "Enter an amount greater than zero, or leave it blank.",
-                "Amount is too large (maximum ₹10,00,00,00,00,000).",
+                "Capital: enter an amount greater than zero, or leave it blank.",
+                "Target amount: that amount is too large (maximum ₹10,00,00,00,00,000).",
             ],
             form.Errors());
+        Assert.Equal(["Instrument-Stocks", "RiskTo", "Horizon", "Capital", "TargetAmount"], form.Problems().Select(p => p.Field));
         Assert.Equal("30+", ProfileForm.ReturnOptions[^1]);
     }
 
@@ -85,7 +89,7 @@ public class LogicTests
         Assert.Equal("one", Assert.Single(chart.Lines).Name);
         Assert.All(chart.Lines[0].Points, q => Assert.True(q.X is >= 0 and <= 100 && q.Y is >= 0 and <= 50));
         Assert.Equal(5, chart.Y.Count);
-        Assert.Equal(["2026-01-01", "2026-01-02", "2026-01-03"], chart.X.Select(t => t.Label));
+        Assert.Equal(["1 Jan 2026", "2 Jan 2026", "3 Jan 2026"], chart.X.Select(t => t.Label));
         Assert.Empty(Charts.Lines([], 100, 50).Lines);
         Assert.Equal(50, Charts.Lines([("flat", [new("2026-01-01", 7)])], 100, 50).Lines[0].Points[0].X);
 

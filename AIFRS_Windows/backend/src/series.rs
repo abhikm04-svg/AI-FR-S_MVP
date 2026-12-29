@@ -84,14 +84,19 @@ impl Series {
         out
     }
 
-    /// The last value of each week ending on Sunday, dated that Sunday.
+    /// The last value of each week ending on Sunday, dated that Sunday; the newest is dated by
+    /// its own price, as its week may not be over.
     pub fn weekly(&self) -> Self {
         let mut points = Vec::new();
         for (date, value) in self.dates.iter().zip(&self.values) {
             let to_sunday = 6 - i64::from(date.weekday().to_monday_zero_offset());
             points.push((add_days(*date, to_sunday), *value));
         }
-        Self::from_points(points)
+        let mut weeks = Self::from_points(points);
+        if let (Some(shown), Some(priced)) = (weeks.dates.last_mut(), self.dates.last()) {
+            *shown = *priced;
+        }
+        weeks
     }
 }
 
@@ -241,7 +246,8 @@ mod tests {
             (d(2024, 1, 8), 3.0),
         ]);
         let w = s.weekly();
-        assert_eq!(w.dates, [d(2024, 1, 7), d(2024, 1, 14)]);
+        // The newest price is a Monday's, and is not said to be of the Sunday still to come.
+        assert_eq!(w.dates, [d(2024, 1, 7), d(2024, 1, 8)]);
         assert_eq!(w.values, [2.0, 3.0]);
     }
 

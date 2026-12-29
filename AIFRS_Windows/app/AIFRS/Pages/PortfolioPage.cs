@@ -32,10 +32,15 @@ internal sealed partial class PortfolioPage : UserControl
     private void Show(Held held)
     {
         var column = Ui.Column(12, Ui.Heading("Your portfolio", 28), Ui.Muted(Portfolios.Privacy));
+        if (held.Holdings.Count == 0)
+        {
+            column.Children.Add(Ui.Empty(
+                "\uE8F1", Ui.Text("No statement has been imported. Choose your statement file below to start.").Id("NoPortfolio")));
+        }
+
         column.Children.Add(Import(held.Holdings.Count > 0));
         if (held.Holdings.Count == 0)
         {
-            column.Children.Add(Ui.Text("No statement has been imported.").Id("NoPortfolio"));
             Content = Ui.Page(column);
             return;
         }
@@ -96,7 +101,7 @@ internal sealed partial class PortfolioPage : UserControl
         }
 
         plan.SelectedIndex = 0;
-        var date = Box("Date (year-month-day)", "CheckInDate", today, 160);
+        var date = Box("Date (like 31 Mar 2027)", "CheckInDate", Format.Day(today), 160);
         var value = Box("Worth (₹)", "CheckInValue", worth, 140);
         var invested = Box("Put in up to then (₹)", "CheckInInvested", put, 160);
         var record = Ui.Button("Record check-in", "RecordCheckIn", () => _shell.Do(async () =>
@@ -112,10 +117,11 @@ internal sealed partial class PortfolioPage : UserControl
             await _shell.Api.PutEntry(chosen.Id, null, entry);
             _shell.Go(new PlanPage(_shell, chosen.Id));
         }));
-        record.VerticalAlignment = VerticalAlignment.Bottom;
+        record.VerticalAlignment = VerticalAlignment.Top;
+        record.Margin = new Thickness(0, 28, 0, 0);
         into.Children.Add(Ui.Heading("Record this value in a plan", 18));
         into.Children.Add(Ui.Muted("If these holdings are for a saved plan. Leave out what does not belong to it."));
-        into.Children.Add(Ui.Row(8, plan, date, value, invested, record));
+        into.Children.Add(Ui.Row(8, plan, date, Ui.Written(value), Ui.Written(invested), record));
     }
 
     private StackPanel Import(bool another)
@@ -324,8 +330,8 @@ internal sealed partial class PortfolioPage : UserControl
             {
                 var made = await _shell.Api.HoldingsGoal(holdings, form.Request());
                 Draw(result, Portfolios.Build(made));
-                summary.Text = made.GoalOutcome?.ProbabilityOfTarget is { } chance
-                    ? $"Chance of reaching the target: {Format.FractionPct(chance)}"
+                summary.Text = made.GoalOutcome is { ProbabilityOfTarget: not null } outcome
+                    ? Results.ChanceLine(outcome)
                     : "Outcomes of the chosen holdings";
             }
             catch (ApiException)
@@ -341,8 +347,8 @@ internal sealed partial class PortfolioPage : UserControl
             column.Children.Add(box);
         }
 
-        column.Children.Add(Ui.Row(8, goal, horizon, target));
-        column.Children.Add(Ui.Row(8, sip, stepUp, inflation));
+        column.Children.Add(Ui.Row(8, goal, horizon, Ui.Written(target)));
+        column.Children.Add(Ui.Row(8, Ui.Written(sip), stepUp, inflation));
         column.Children.Add(basis);
         column.Children.Add(todays);
         async void Suggest()

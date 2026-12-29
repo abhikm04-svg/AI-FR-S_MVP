@@ -66,7 +66,7 @@ pub fn months_of(years: f64) -> usize {
 }
 
 /// The instalment in a month (from 0), as a multiple of the first year's.
-fn instalment(month: usize, step_up_pct: f64) -> f64 {
+pub(crate) fn instalment(month: usize, step_up_pct: f64) -> f64 {
     let years = i32::try_from(month / 12).expect("horizons are short");
     (1.0 + step_up_pct / 100.0).powi(years)
 }

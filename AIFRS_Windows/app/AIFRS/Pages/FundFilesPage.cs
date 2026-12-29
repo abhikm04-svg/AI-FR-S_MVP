@@ -1,5 +1,6 @@
 using AIFRS.Core;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Storage.Pickers;
 
@@ -36,28 +37,50 @@ internal sealed partial class FundFilesPage : UserControl
                     _shell.Say($"Removed {scheme.Name}. Analyses that used it show the fund as unknown again.", InfoBarSeverity.Success);
                     _shell.Go(new FundFilesPage(_shell));
                 }));
-                column.Children.Add(Ui.Row(8, Ui.Text($"{scheme.Name}, as on {scheme.AsOf}"), remove));
+                column.Children.Add(Ui.Row(8, Ui.Text($"{scheme.Name}, as on {Format.Day(scheme.AsOf ?? "")}"), remove));
             }
         }
 
-        column.Children.Add(Ui.Heading("Fund houses' pages", 18));
-        column.Children.Add(Ui.Muted(FundFiles.LinkRule));
-        for (var i = 0; i < list.Houses.Count; i++)
+        var search = new TextBox { Header = "Find a fund house", Width = 320, HorizontalAlignment = HorizontalAlignment.Left }.Id("HouseSearch");
+        var houses = Ui.Column(10);
+        void Fill()
         {
-            var house = list.Houses[i];
-            column.Children.Add(House(house.Name, house, FundFiles.Link(house.Url), $"HouseLink_{i}"));
+            houses.Children.Clear();
+            foreach (var (heading, group) in FundFiles.Grouped(list.Houses, search.Text))
+            {
+                houses.Children.Add(Ui.Heading(heading, 18));
+                foreach (var house in group)
+                {
+                    // Numbered by place in the whole list, so a house keeps its name in a search.
+                    houses.Children.Add(House(house.Name, house, FundFiles.Link(house.Url), $"HouseLink_{list.Houses.IndexOf(house)}"));
+                }
+            }
+
+            if (houses.Children.Count == 0)
+            {
+                houses.Children.Add(Ui.Muted("No fund house has that in its name."));
+            }
         }
+
+        search.TextChanged += (_, _) => Fill();
+        column.Children.Add(search);
+        column.Children.Add(Ui.Muted(FundFiles.LinkRule));
+        column.Children.Add(houses);
+        Fill();
 
         Content = Ui.Page(column);
     }
 
-    /// <summary>A heading, the page's full address to click, and what to do there.</summary>
+    /// <summary>A heading, a link to the page with its address on hover, and what to do there.</summary>
     internal static StackPanel House(string heading, FundHouse house, Uri? link, string id)
     {
         var column = Ui.Column(2, Ui.Text(heading));
         if (link is not null)
         {
-            column.Children.Add(new HyperlinkButton { Content = link.AbsoluteUri, NavigateUri = link, Padding = new Thickness(0) }.Id(id));
+            var open = new HyperlinkButton { Content = "Open the page on " + link.Host, NavigateUri = link, Padding = new Thickness(0) }.Id(id);
+            AutomationProperties.SetName(open, $"{heading}: open {link.AbsoluteUri}");
+            ToolTipService.SetToolTip(open, link.AbsoluteUri);
+            column.Children.Add(open);
         }
 
         if (house.Note is { } note)

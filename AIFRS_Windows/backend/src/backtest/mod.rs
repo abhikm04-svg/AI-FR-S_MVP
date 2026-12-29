@@ -1,4 +1,5 @@
 pub mod benchmark;
+pub mod construct;
 pub mod metrics;
 pub mod oos;
 pub mod portfolio;

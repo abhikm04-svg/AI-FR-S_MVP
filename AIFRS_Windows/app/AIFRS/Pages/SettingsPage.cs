@@ -25,7 +25,8 @@ internal sealed partial class SettingsPage : UserControl
     {
         if (_shown.Length == 0)
         {
-            _shown = settings.Provider ?? "openrouter";
+            // OpenRouter has its own button above; the box starts on a provider that does not.
+            _shown = settings.Provider ?? "gemini";
         }
 
         _column.Children.Clear();
@@ -41,7 +42,11 @@ internal sealed partial class SettingsPage : UserControl
             _column.Children.Add(Ui.Button("Stop using AI", "NoAi", () => _shell.Do(async () => Show(await _shell.Api.ChangeSettings("")))));
         }
 
-        _column.Children.Add(Ui.Button("Sign in with OpenRouter", "OpenRouterSignIn", () => _shell.Do(SignIn), accent: true));
+        // Offered until OpenRouter is what writes the reports: chosen but with no key is not enough.
+        if (!(settings.Provider == "openrouter" && settings.Providers.Any(p => p.Id == "openrouter" && p.Ready)))
+        {
+            _column.Children.Add(Ui.Button("Sign in with OpenRouter", "OpenRouterSignIn", () => _shell.Do(SignIn), accent: true));
+        }
 
         var picker = new ComboBox { Header = "Or set up a provider with your own key", MinWidth = 320 }.Id("Provider");
         foreach (var choice in ProviderChoice.All)
@@ -206,7 +211,7 @@ internal sealed partial class SettingsPage : UserControl
         {
             var info = await _shell.Api.Ingestion();
             status.Text = info.Run is { } run
-                ? $"{info.Schemes} funds. Last download: {run.Status}, {run.Succeeded} of {run.Total} fetched, started {run.StartedAt.ToLocalTime():g}."
+                ? $"{info.Schemes} funds. Last download: {run.Status}, {run.Succeeded} of {run.Total} fetched, started {Format.Moment(run.StartedAt.ToLocalTime().DateTime)}."
                 : $"{info.Schemes} funds. Nothing has been downloaded yet.";
         }
 

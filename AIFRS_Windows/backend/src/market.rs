@@ -3,6 +3,7 @@
 
 use crate::analysis::goals::DEBT;
 use crate::analysis::scoring::classify_asset;
+use crate::analysis::{goals, scoring};
 use crate::backtest::benchmark::{EQUITY_BENCHMARK, EQUITY_TR_PROXY, GOLD_BENCHMARK};
 use crate::backtest::metrics::adjust_unit_changes;
 use crate::db::Db;
@@ -47,6 +48,16 @@ fn asset(ticker: String, name: String, instrument_type: &str) -> AssetRef {
     }
 }
 
+/// Gold and silver funds come with the other funds, but are held only when gold is chosen.
+fn is_gold(asset: &AssetRef) -> bool {
+    scoring::classify_asset(
+        &asset.ticker,
+        &asset.name,
+        &asset.instrument_type,
+        asset.category.as_deref(),
+    ) == goals::GOLD
+}
+
 impl Market {
     pub fn new(db: Arc<Db>, endpoints: Endpoints) -> Self {
         Self {
@@ -71,10 +82,12 @@ impl Market {
             let names = equities.clone()?;
             match self.nse.nifty500().await {
                 Ok(symbols) => {
-                    for symbol in symbols {
+                    for (symbol, size) in symbols {
                         let name = names.get(&symbol).unwrap_or(&symbol).clone();
                         let ticker = format!("{symbol}.NS");
-                        assets.insert(ticker.clone(), asset(ticker, name, STOCKS));
+                        let mut share = asset(ticker.clone(), name, STOCKS);
+                        share.category = Some(size.into());
+                        assets.insert(ticker, share);
                     }
                 }
                 // Guessing would put unscreened penny stocks into a portfolio.
@@ -108,6 +121,9 @@ impl Market {
         if wants(FUNDS) {
             for symbol in &etfs {
                 let fund = etf(symbol, FUNDS);
+                if !wants(GOLD) && is_gold(&fund) {
+                    continue;
+                }
                 assets.insert(fund.ticker.clone(), fund);
             }
             let database = |e: crate::db::DbError| SourceError(e.to_string());
@@ -115,6 +131,9 @@ impl Market {
             for (code, name) in self.db.active_schemes().map_err(database)? {
                 let mut fund = asset(code.clone(), name, FUNDS);
                 fund.category = categories.get(&code).cloned();
+                if !wants(GOLD) && is_gold(&fund) {
+                    continue;
+                }
                 assets.insert(code, fund);
             }
         }

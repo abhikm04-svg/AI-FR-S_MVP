@@ -5,7 +5,8 @@ use crate::analysis::scoring::g;
 use crate::backtest::simulation::rupees;
 use crate::model::AfterInflation;
 use crate::model::{
-    AssetMetrics, BacktestSummary, GoalAssessment, PortfolioPosition, Rebalancing, Risk, UserPrefs,
+    AssetMetrics, BacktestSummary, GoalAssessment, GoalOutcome, PortfolioPosition, Rebalancing,
+    Risk, UserPrefs,
 };
 use crate::rates::Rates;
 use jiff::civil::Date;
@@ -16,6 +17,8 @@ use std::sync::LazyLock;
 
 /// The same file the installer, the app and the README show.
 pub const DISCLAIMER: &str = include_str!("../../legal/DISCLAIMER.txt");
+/// The same statements, for a report that no AI wrote.
+pub const DISCLAIMER_NO_AI: &str = include_str!("../../legal/DISCLAIMER_NO_AI.txt");
 pub const SHORT_NOTICE: &str = include_str!("../../legal/SHORT_NOTICE.txt");
 
 const TOP_SCREENED_IN_PROMPT: usize = 5;
@@ -48,7 +51,7 @@ fn profile_line(facts: &Facts) -> String {
 }
 
 fn date_line(date: Date) -> String {
-    format!("**Date:** {}", date.strftime("%B %d, %Y"))
+    format!("**Date:** {}", date.strftime("%-d %b %Y"))
 }
 
 /// Drops absent values, so the model is not told about them.
@@ -134,7 +137,100 @@ pub fn fact_sheet(facts: &Facts) -> Value {
     if let Some(real) = facts.after_inflation {
         sheet["backtest_after_inflation"] = json!(real);
     }
+    drop_meaningless_ratios(&mut sheet);
+    format_figures(&mut sheet);
+    if facts
+        .backtest
+        .goal_outcome
+        .as_ref()
+        .is_some_and(GoalOutcome::needs_no_growth)
+    {
+        let outcome = &mut sheet["backtest"]["goal_outcome"];
+        note_no_growth(outcome);
+        if let Some(after) = outcome.get_mut("after_tax") {
+            note_no_growth(after);
+        }
+    }
     sheet
+}
+
+const NEEDS_NO_GROWTH: &str = "needs no growth: the target is no more than the money put in";
+
+/// Below this many per cent of swings a year, a ratio of return to swings means nothing.
+const RATIO_FLOOR_PCT: f64 = 1.0;
+
+/// The model is not given a ratio that the screen itself shows as "n/a".
+fn drop_meaningless_ratios(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            let below = |v: &Value| v.as_f64().is_some_and(|v| v < RATIO_FLOOR_PCT);
+            let lately = map.get("volatility_pct").is_some_and(below);
+            let history = map.get("vol_hist_pct").map_or(lately, below);
+            for (name, still) in [
+                ("sharpe_ratio", lately),
+                ("sharpe_hist", history),
+                ("sortino_ratio", history),
+            ] {
+                if still {
+                    map.remove(name);
+                }
+            }
+            map.values_mut().for_each(drop_meaningless_ratios);
+        }
+        Value::Array(items) => items.iter_mut().for_each(drop_meaningless_ratios),
+        _ => {}
+    }
+}
+
+/// A chance as a whole percentage, never "0%" for something that can happen.
+fn percent_of(share: f64) -> String {
+    let written = format!("{:.0}%", share * 100.0);
+    if written == "0%" && share > 0.0 {
+        "less than 1%".into()
+    } else {
+        written
+    }
+}
+
+/// A target no larger than the money put in: certain ones need no growth, the
+/// others keep their chance, as money can be lost.
+fn chance_words(chance: &str) -> String {
+    if chance == "100%" {
+        NEEDS_NO_GROWTH.to_string()
+    } else {
+        format!("{chance}, although the target {NEEDS_NO_GROWTH}")
+    }
+}
+
+fn note_no_growth(outcome: &mut Value) {
+    if let Some(chance) = outcome.get_mut("probability_of_target")
+        && let Some(written) = chance.as_str().map(chance_words)
+    {
+        *chance = json!(written);
+    }
+}
+
+/// Rupee amounts and chances are written out as they are to be quoted, so that the model
+/// does not write them its own way.
+fn format_figures(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            for (name, item) in map.iter_mut() {
+                match item.as_f64() {
+                    // Smaller amounts are prices, where the paise matter.
+                    Some(amount) if name.ends_with("_inr") && amount.abs() >= 1000.0 => {
+                        *item = json!(rupees(amount));
+                    }
+                    Some(share) if name.starts_with("probability_") => {
+                        *item = json!(percent_of(share));
+                    }
+                    _ => format_figures(item),
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(format_figures),
+        _ => {}
+    }
 }
 
 pub fn prompt(facts: &Facts) -> String {
@@ -174,7 +270,7 @@ Write a structured report following the EXACT format below. The app separately s
 - **Do not write a disclaimer.** The app adds its own.
 - **Tone:** formal, factual and honest about limits.
 - **Currency:** use the ₹ symbol.
-- **Data:** use only numbers that appear in the fact sheet, quoted as given. Never invent, estimate or recompute figures. Describe the backtest as historical and the goal probability as a simulation, not a promise. If the fact sheet has warnings, reflect them.
+- **Data:** use only numbers that appear in the fact sheet, quoted as given: copy each rupee amount and percentage exactly as written, with its ₹ sign and commas. Never invent, estimate or recompute figures. Describe the backtest as historical and the goal probability as a simulation, not a promise. If the fact sheet has warnings, reflect them.
 "#,
         sheet = fact_sheet(facts),
         date = date_line(facts.date),
@@ -209,16 +305,9 @@ pub fn plain(facts: &Facts, notice: &str) -> String {
             g(assessment.effective_max_volatility_pct),
             g(assessment.max_drawdown_limit_pct.abs()),
         ),
+        // The holdings themselves are in the table shown and saved above this report.
         String::new(),
-        "# **Illustrative Portfolio**".into(),
     ];
-    lines.extend(
-        facts
-            .portfolio
-            .iter()
-            .map(|p| format!("- {}: {}% ({})", p.name, g(p.weight_pct), p.asset_class)),
-    );
-    lines.push(String::new());
     lines.push("# **What the Backtest Shows**".into());
     let benchmark = backtest.benchmark.as_ref().map_or(".".into(), |b| {
         format!(", which returned {}% a year.", g(b.cagr_pct))
@@ -236,10 +325,13 @@ pub fn plain(facts: &Facts, notice: &str) -> String {
     if let Some(outcome) = &backtest.goal_outcome
         && let Some(probability) = outcome.probability_of_target
     {
+        let mut chance = percent_of(probability);
+        if outcome.needs_no_growth() {
+            chance = chance_words(&chance);
+        }
         lines.push(format!(
-            "Simulated chance of reaching the goal ({}): {:.0}%.",
+            "Simulated chance of reaching the goal ({}): {chance}.",
             outcome.target_description,
-            probability * 100.0
         ));
     }
     if let Some(outcome) = &backtest.goal_outcome {
@@ -292,9 +384,12 @@ pub fn plain(facts: &Facts, notice: &str) -> String {
                 rupees(after.good.after_inr),
             ));
             if let Some(chance) = after.probability_of_target {
+                let mut chance = percent_of(chance);
+                if outcome.needs_no_growth() {
+                    chance = chance_words(&chance);
+                }
                 lines.push(format!(
-                    "Simulated chance of reaching the target after tax and costs: {:.0}%.",
-                    chance * 100.0
+                    "Simulated chance of reaching the target after tax and costs: {chance}."
                 ));
             }
         }
@@ -319,8 +414,10 @@ pub fn plain(facts: &Facts, notice: &str) -> String {
             ));
         }
     }
+    let mut assumed = Vec::new();
     if let Some(rebalancing) = &backtest.rebalancing {
         lines.extend(tax_lines(rebalancing, jiff::Zoned::now().date()));
+        assumed.extend(rebalancing.assumptions.iter().map(|a| format!("- {a}")));
     }
     if let Some(oos) = &backtest.out_of_sample {
         let against = oos.benchmark.as_ref().map_or(".".into(), |b| {
@@ -345,7 +442,13 @@ pub fn plain(facts: &Facts, notice: &str) -> String {
             .chain(&backtest.limitations)
             .map(|w| format!("- {w}")),
     );
-    with_disclaimer(&lines.join("\n"))
+    // Last, so that the sources do not stand between the figures.
+    if !assumed.is_empty() {
+        lines.push(String::new());
+        lines.push("# **Tax Assumptions and Sources**".into());
+        lines.extend(assumed);
+    }
+    signed(&lines.join("\n"), DISCLAIMER_NO_AI)
 }
 
 static ADVICE: LazyLock<Regex> = LazyLock::new(|| {
@@ -442,19 +545,28 @@ pub fn without_disclaimer(text: &str) -> String {
 
 /// Removes any disclaimer the text carries and appends ours.
 pub fn with_disclaimer(text: &str) -> String {
+    signed(text, DISCLAIMER)
+}
+
+fn signed(text: &str, disclaimer: &str) -> String {
     let body = without_disclaimer(text);
     let body = body.trim_end().trim_end_matches("---").trim_end();
     format!(
         "{body}\n\n---\n\n{DISCLAIMER_HEADING}\n{}\n",
-        DISCLAIMER.trim()
+        disclaimer.trim()
     )
 }
 
 /// What rebalancing cost, the assumptions behind every after-tax figure, and a
 /// notice once `today` is past the tax year they are from.
 fn tax_lines(rebalancing: &Rebalancing, today: jiff::civil::Date) -> Vec<String> {
+    let small = if rebalancing.before_cagr_pct == rebalancing.after_tax_cagr_pct {
+        " The difference is less than 0.01 points a year."
+    } else {
+        ""
+    };
     let mut lines = vec![format!(
-        "Yearly rebalancing: {}% a year before tax and costs, {}% after its costs, {}% after its costs and tax.",
+        "Yearly rebalancing: {}% a year before tax and costs, {}% after the costs of rebalancing, {}% after those and the tax on rebalancing.{small} This is not the return after tax: tax on selling at the end is not in it.",
         g(rebalancing.before_cagr_pct),
         g(rebalancing.after_costs_cagr_pct),
         g(rebalancing.after_tax_cagr_pct),
@@ -469,7 +581,6 @@ fn tax_lines(rebalancing: &Rebalancing, today: jiff::civil::Date) -> Vec<String>
             rebalancing.rules_year
         ));
     }
-    lines.extend(rebalancing.assumptions.iter().map(|a| format!("- {a}")));
     lines
 }
 
@@ -490,13 +601,67 @@ mod tax_line_tests {
         let said = |day| tax_lines(&rebalancing, day).join("\n");
         assert!(!said(jiff::civil::date(2027, 3, 31)).contains("out of date"));
         assert!(said(jiff::civil::date(2027, 4, 1)).contains("out of date"));
-        assert!(said(jiff::civil::date(2027, 4, 1)).ends_with("- One."));
+        assert!(said(jiff::civil::date(2027, 4, 1)).ends_with("may be out of date."));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn figures_reach_the_model_already_written_out() {
+        let mut sheet = json!({
+            "goal": {"capital_inr": 1000000.0, "horizon_years": 25.0},
+            "backtest": {"goal_outcome": {"probability_of_target": 1.0, "p50_inr": 5967165.51}},
+            "illustrative_portfolio": [{"last_price_inr": 98.75}],
+        });
+        format_figures(&mut sheet);
+        assert_eq!(sheet["goal"]["capital_inr"], "₹10,00,000");
+        assert_eq!(sheet["goal"]["horizon_years"], 25.0);
+        assert_eq!(sheet["backtest"]["goal_outcome"]["p50_inr"], "₹59,67,166");
+        assert_eq!(
+            sheet["backtest"]["goal_outcome"]["probability_of_target"],
+            "100%"
+        );
+        assert_eq!(sheet["illustrative_portfolio"][0]["last_price_inr"], 98.75);
+    }
+
+    #[test]
+    fn a_still_funds_ratios_are_not_sent() {
+        let mut rows = json!([{"volatility_pct": 0.0, "vol_hist_pct": 0.2, "sharpe_ratio": 3487.2, "sharpe_hist": 900.0, "sortino_ratio": 5000.0}]);
+        drop_meaningless_ratios(&mut rows);
+        assert_eq!(rows, json!([{"volatility_pct": 0.0, "vol_hist_pct": 0.2}]));
+        // The whole portfolio's figures too.
+        let mut whole = json!({"portfolio": {"volatility_pct": 0.2, "sharpe_ratio": 30.0, "sortino_ratio": 40.0}, "benchmark": {"volatility_pct": 12.0, "sharpe_ratio": 0.5}});
+        drop_meaningless_ratios(&mut whole);
+        assert_eq!(
+            whole,
+            json!({"portfolio": {"volatility_pct": 0.2}, "benchmark": {"volatility_pct": 12.0, "sharpe_ratio": 0.5}})
+        );
+    }
+
+    #[test]
+    fn a_small_chance_is_not_shown_as_none() {
+        assert_eq!(percent_of(0.004), "less than 1%");
+        assert_eq!(percent_of(0.0), "0%");
+        assert_eq!(percent_of(0.62), "62%");
+    }
+
+    #[test]
+    fn a_chance_below_certain_keeps_its_number() {
+        assert_eq!(chance_words("100%"), NEEDS_NO_GROWTH);
+        assert!(chance_words("75%").starts_with("75%, "));
+    }
+
+    #[test]
+    fn both_disclaimers_make_the_same_statements() {
+        let rest =
+            |text: &str| text[text.find("It is not investment advice").unwrap()..].to_string();
+        assert_eq!(rest(DISCLAIMER), rest(DISCLAIMER_NO_AI));
+        assert!(DISCLAIMER.starts_with("This is an AI-generated overview"));
+        assert!(!DISCLAIMER_NO_AI.contains("AI-generated"));
+    }
 
     #[test]
     fn a_disclaimer_is_appended_and_a_models_own_one_replaced() {

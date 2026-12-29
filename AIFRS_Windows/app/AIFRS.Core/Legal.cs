@@ -9,15 +9,21 @@ public static class Legal
 {
     public static string Disclaimer { get; } = Read("DISCLAIMER.txt");
 
+    /// <summary>The same statements, for a report that no AI wrote.</summary>
+    public static string DisclaimerWithoutAi { get; } = Read("DISCLAIMER_NO_AI.txt");
+
+    /// <summary>The wording for a report, by what wrote its commentary.</summary>
+    public static string For(string reportSource) => reportSource.Length > 0 ? Disclaimer : DisclaimerWithoutAi;
+
     public static string ShortNotice { get; } = Read("SHORT_NOTICE.txt");
 
     /// <summary>A copied or saved report: the disclaimer is added if the text does not end with it.</summary>
-    public static string WithDisclaimer(string report)
+    public static string WithDisclaimer(string report, string? disclaimer = null)
     {
         var body = report.TrimEnd();
-        return body.EndsWith(Disclaimer, StringComparison.Ordinal)
+        return body.EndsWith(Disclaimer, StringComparison.Ordinal) || body.EndsWith(DisclaimerWithoutAi, StringComparison.Ordinal)
             ? body + "\n"
-            : $"{body}\n\n---\n\n# **Disclaimer**\n{Disclaimer}\n";
+            : $"{body}\n\n---\n\n# **Disclaimer**\n{disclaimer ?? Disclaimer}\n";
     }
 
     private static string Read(string name)

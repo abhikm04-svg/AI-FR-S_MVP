@@ -84,18 +84,19 @@ public sealed class RatesTests(Engine engine) : IClassFixture<Engine>
             Rates = new([Figure("repo", 6) with { Old = true, NotUpdated = true }]),
             AfterInflation = new(5, 6.5, 4.25),
             Scenarios = new(
-                [new("rates", 1, 62, 150000, 120000), new("inflation", -2, null, null, null)], ["A note."]),
+                [new("rates", 1, 0.9, 150000, 120000), new("inflation", -2, null, null, null)], ["A note."]),
         };
 
         var blocks = Results.Build(session, new Dictionary<string, List<PricePoint>>());
         var cells = blocks.OfType<Table>().SelectMany(t => t.Rows).SelectMany(r => r).ToList();
         Assert.Contains("Interest rates 1 point higher", cells);
         Assert.Contains("Inflation 2 points lower", cells);
-        Assert.Contains("62%", cells);
+        // The engine sends a chance as a fraction of one.
+        Assert.Contains("90%", cells);
         Assert.Contains("₹1,20,000", cells);
         Assert.Contains(cells, c => c.Contains("(old: enter", StringComparison.Ordinal) && c.Contains("could not be downloaded", StringComparison.Ordinal));
         var text = Results.Export(session);
-        Assert.Contains("- Interest rates 1 point higher: chance of the target 62%", text, StringComparison.Ordinal);
+        Assert.Contains("- Interest rates 1 point higher: chance of the target 90%", text, StringComparison.Ordinal);
         Assert.Contains("portfolio's yearly return was 6.50% and the benchmark's 4.25%.", text, StringComparison.Ordinal);
         var alone = Results.Export(session with { AfterInflation = new(5, 6.5, null), Scenarios = null });
         Assert.Contains("return was 6.50%.", alone, StringComparison.Ordinal);

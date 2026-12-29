@@ -121,7 +121,8 @@ pub const SCHEMES: [(&str, &str, &str, &str); 6] = [
         "200004",
         "Tata Flexi Cap Fund",
         "Direct Plan",
-        "Equity Scheme - Flexi Cap Fund",
+        // Not a second flexi-cap: two of one category are never both held.
+        "Equity Scheme - Large Cap Fund",
     ),
 ];
 
@@ -289,8 +290,14 @@ async fn answer(State(fake): State<Arc<Fake>>, request: Request) -> Response {
     if last == "EQUITY_L.csv" {
         let mut csv = "SYMBOL,NAME OF COMPANY, SERIES, ISIN NUMBER\n".to_string();
         for symbol in EQUITIES {
-            // The invented statements' share is Infosys.
-            let isin = if symbol == "INFY" { "INE000TEST01" } else { "" };
+            // The ISINs of the invented holdings files; Infosys's is the statements' too.
+            let isin = match symbol {
+                "INFY" => "INE000TEST01",
+                "TCS" => "INE467B01029",
+                "M&M" => "INE101A01026",
+                "RELIANCE" => "INE002A01018",
+                _ => "",
+            };
             csv += &format!("{symbol},{symbol} LIMITED,EQ,{isin}\n");
         }
         return text(csv);
@@ -365,6 +372,12 @@ async fn answer(State(fake): State<Arc<Fake>>, request: Request) -> Response {
     if last == "NAVAll.txt" {
         let mut body =
             "Scheme Code;ISIN;ISIN;Scheme Name;Net Asset Value;Date;Plan;Option\n".to_string();
+        // The app's picture of long names asks for names as long as real ones get.
+        let long = if std::env::var_os("AIFRS_FAKES_LONG_NAMES").is_some() {
+            " Large and Midcap Opportunities Advantage Fund of Funds"
+        } else {
+            ""
+        };
         for (code, name, plan, _) in SCHEMES {
             // The ISINs of the invented statements' funds.
             let isin = match code {
@@ -372,7 +385,7 @@ async fn answer(State(fake): State<Arc<Fake>>, request: Request) -> Response {
                 "200001" => "INF000TEST02",
                 _ => "-",
             };
-            body += &format!("{code};{isin};-;{name};10;30-Jun-2026;{plan};Growth Option\n");
+            body += &format!("{code};{isin};-;{name}{long};10;30-Jun-2026;{plan};Growth Option\n");
         }
         return text(body);
     }

@@ -1,5 +1,6 @@
 using AIFRS.Core;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 
 namespace AIFRS.Pages;
@@ -20,21 +21,52 @@ internal sealed partial class HistoryPage : UserControl
         var column = Ui.Column(8, Ui.Heading("Past runs", 28));
         if (sessions.Count == 0)
         {
-            column.Children.Add(Ui.Text("No past analysis runs yet. Start one under New analysis.").Id("NoHistory"));
+            column.Children.Add(Ui.Empty(
+                "\uE81C",
+                Ui.Text("No past analysis runs yet.").Id("NoHistory"),
+                Ui.Button("Start an analysis", "StartAnalysis", () => _shell.Go(new ProfilePage(_shell)), accent: true)));
         }
 
-        foreach (var session in sessions)
+        var rows = sessions.Select(Row).ToList();
+        if (sessions.Count > History.FilterFrom)
         {
-            var id = session.Id;
-            UIElement page() => session.Status == "completed" ? new ResultsPage(_shell, id) : new RunPage(_shell, id);
-            column.Children.Add(Ui.Card(Ui.Row(
-                24,
-                new TextBlock { Text = session.Goal, Width = 240, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center },
-                new TextBlock { Text = session.Status, Width = 90, VerticalAlignment = VerticalAlignment.Center },
-                new TextBlock { Text = session.CreatedAt.ToLocalTime().ToString("g"), Width = 180, VerticalAlignment = VerticalAlignment.Center },
-                Ui.Button("View", "View-" + id, () => _shell.Go(page())))));
+            var filter = new TextBox { Header = "Find by goal, status or what was asked", MaxWidth = 420, HorizontalAlignment = HorizontalAlignment.Left }.Id("HistoryFilter");
+            filter.TextChanged += (_, _) =>
+            {
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    rows[i].Visibility = History.Matches(sessions[i], filter.Text) ? Visibility.Visible : Visibility.Collapsed;
+                }
+            };
+            column.Children.Add(filter);
+        }
+
+        foreach (var row in rows)
+        {
+            column.Children.Add(row);
         }
 
         Content = Ui.Page(column);
+    }
+
+    /// <summary>One analysis; pressing anywhere on it opens it.</summary>
+    private Button Row(SessionSummary session)
+    {
+        var id = session.Id;
+        var when = Format.Moment(session.CreatedAt.ToLocalTime().DateTime);
+        var asked = History.Asked(session);
+        var row = new Button
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Padding = new Thickness(16, 12, 16, 12),
+            Content = Ui.Column(
+                4,
+                Ui.Text($"{session.Goal} · {History.Status(session.Status)} · {when}"),
+                Ui.Muted(asked)),
+        }.Id("View-" + id);
+        AutomationProperties.SetName(row, $"View {session.Goal}, {History.Status(session.Status)}, {when}, {asked}");
+        row.Click += (_, _) => _shell.Go(session.Status == "completed" ? new ResultsPage(_shell, id) : new RunPage(_shell, id));
+        return row;
     }
 }

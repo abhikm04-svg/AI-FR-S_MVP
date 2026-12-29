@@ -81,6 +81,26 @@ fn series(entry: &Value) -> Series {
     adjust_unit_changes(&Series::from_points(points.collect()))
 }
 
+/// Said differently here on purpose: the Python code blames the instruments where the
+/// person simply did not tick gold. The new words must be exactly these.
+fn said_here(expected: &Value) -> Value {
+    let mut expected = expected.clone();
+    let warnings = expected.get_mut("warnings").and_then(Value::as_array_mut);
+    for warning in warnings.into_iter().flatten() {
+        let text = warning.as_str().expect("a warning");
+        if let Some(rest) =
+            text.strip_prefix("Your selected instruments cannot hold gold, which is ")
+        {
+            let share = rest.split(' ').next().expect("a share");
+            *warning = json!(format!(
+                "Gold/Commodities was not ticked, so no gold was considered and its {share} share \
+                 was moved to the other asset classes."
+            ));
+        }
+    }
+    expected
+}
+
 #[test]
 fn the_pipeline_matches_python() {
     let fixture = fixture("pipeline");
@@ -99,10 +119,14 @@ fn the_pipeline_matches_python() {
         .collect();
 
     for (name, scenario) in fixture["scenarios"].as_object().unwrap() {
-        let prefs: UserPrefs = serde_json::from_value(scenario["prefs"].clone()).unwrap();
+        let mut prefs: UserPrefs = serde_json::from_value(scenario["prefs"].clone()).unwrap();
+        // The web app's selection rules: this app's own differ on purpose (PLAN.md).
+        prefs.web_rules = true;
         let universe: Vec<AssetRef> = serde_json::from_value(scenario["universe"].clone()).unwrap();
 
-        let metrics = researcher::universe_metrics(&universe, &prices, &Default::default());
+        let mut metrics = researcher::universe_metrics(&universe, &prices, &Default::default());
+        // The category is kept for this app's own rules; the web app's metrics lack it.
+        metrics.iter_mut().for_each(|m| m.category = None);
         assert_matches(
             &format!("{name} metrics"),
             &scenario["metrics"],
@@ -112,7 +136,7 @@ fn the_pipeline_matches_python() {
         let screen = analyst::screen(&metrics, &prefs, &[]);
         assert_matches(
             &format!("{name} screen"),
-            &scenario["screen"],
+            &said_here(&scenario["screen"]),
             &json!(screen.assessment),
         );
         let eligible: Vec<Value> = screen
@@ -130,7 +154,7 @@ fn the_pipeline_matches_python() {
             json!(scoring::no_match_message(&screen.assessment))
         );
 
-        let shortlist = analyst::shortlist(&screen.eligible);
+        let shortlist = analyst::shortlist(&screen.eligible, false);
         let outcome = backtester::analyse(&backtester::Inputs {
             rates: None,
             shortlist: &shortlist,
@@ -165,6 +189,7 @@ fn the_pipeline_matches_python() {
         }
         // Rupees are grouped the Indian way here and in thousands there: the digits must be the same.
         let mut expected = scenario["result"].clone();
+        expected["assessment"] = said_here(&expected["assessment"]);
         for side in [&mut expected, &mut actual] {
             if let Some(text) = side.pointer_mut("/summary/goal_outcome/target_description") {
                 let plain = text.as_str().expect("a description").replace(',', "");

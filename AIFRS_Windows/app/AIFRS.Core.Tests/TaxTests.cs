@@ -43,6 +43,7 @@ public sealed class TaxTests
         {
             Warning w => "WARNING " + w.Text,
             Bullets l => string.Join("\n", l.Items),
+            Fold f => string.Join("\n", f.Items),
             Facts f => string.Join("\n", f.Items.Select(i => $"{i.Label}: {i.Value}")),
             Table t => string.Join("\n", t.Rows.Prepend(t.Headers).Select(row => string.Join(" | ", row))),
             _ => "",
@@ -57,7 +58,7 @@ public sealed class TaxTests
         Assert.Contains("Chance of reaching, before → after: 80% → 60%", screen, StringComparison.Ordinal);
         Assert.Contains("Chance of a loss, before → after: 10% → 20%", screen, StringComparison.Ordinal);
         Assert.Contains("Before tax and costs: 12.0% a year", screen, StringComparison.Ordinal);
-        Assert.Contains("After its costs and tax: 11.5% a year", screen, StringComparison.Ordinal);
+        Assert.Contains("After rebalancing costs and the tax on rebalancing: 11.5% a year", screen, StringComparison.Ordinal);
         Assert.Contains("because you did not choose one", screen, StringComparison.Ordinal);
         Assert.DoesNotContain("WARNING", screen, StringComparison.Ordinal);
 
@@ -82,14 +83,14 @@ public sealed class TaxTests
         var text = Results.Export(Session(), InYear);
         Assert.Contains("Typical case if sold at the end: ₹2,00,000 before, costs ₹2,000, tax ₹3,000, ₹1,95,000 after", text, StringComparison.Ordinal);
         Assert.Contains("80% → 60%", text, StringComparison.Ordinal);
-        Assert.Contains("After costs of rebalancing: 11.9% a year", text, StringComparison.Ordinal);
+        Assert.Contains("After the costs of rebalancing: 11.9% a year", text, StringComparison.Ordinal);
         Assert.Contains("because you did not choose one", text, StringComparison.Ordinal);
-        Assert.EndsWith(Legal.Disclaimer, text.TrimEnd(), StringComparison.Ordinal);
+        Assert.EndsWith(Legal.DisclaimerWithoutAi, text.TrimEnd(), StringComparison.Ordinal);
 
         var moneyless = Session() with { Backtest = new() { Rebalancing = Rules() } };
         var short_ = Results.Export(moneyless, InYear);
         Assert.DoesNotContain("if sold at the end", short_, StringComparison.Ordinal);
-        Assert.Contains("After its costs and tax", short_, StringComparison.Ordinal);
+        Assert.Contains("After rebalancing costs and the tax on rebalancing", short_, StringComparison.Ordinal);
     }
 
     [Fact]

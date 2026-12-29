@@ -4,7 +4,7 @@ mod common;
 #[path = "support/statement.rs"]
 mod invented;
 
-use aifrs_backend::report::DISCLAIMER;
+use aifrs_backend::report::{DISCLAIMER, DISCLAIMER_NO_AI};
 use aifrs_backend::secrets::Vault;
 use aifrs_backend::server::{AppState, router};
 use common::fakes::{Fake, GOOD_KEY};
@@ -181,14 +181,28 @@ fn request() -> Value {
     })
 }
 
+/// A request whose portfolio keeps both flexi- and large-cap funds: at Aggressive the
+/// large-company share is small enough for them.
+fn both_funds_request() -> Value {
+    let mut wanted = request();
+    wanted["risk"] = json!("Aggressive");
+    wanted
+}
+
 fn report(detail: &Value) -> &str {
     detail["final_thesis"].as_str().unwrap()
 }
 
-/// Every report ends with the disclaimer, whoever wrote it.
+/// Every report ends with the disclaimer for whoever wrote it.
 fn assert_disclaimed(detail: &Value) {
+    let wrote_by_ai = !detail["report_source"].as_str().unwrap_or("").is_empty();
+    let wording = if wrote_by_ai {
+        DISCLAIMER
+    } else {
+        DISCLAIMER_NO_AI
+    };
     assert!(
-        report(detail).trim_end().ends_with(DISCLAIMER.trim()),
+        report(detail).trim_end().ends_with(wording.trim()),
         "{}",
         report(detail)
     );
@@ -331,11 +345,27 @@ async fn a_failing_or_advising_model_gives_the_plain_report() {
 }
 
 #[tokio::test]
+async fn a_target_below_the_money_put_in_is_not_called_a_chance() {
+    let w = world().await;
+    let mut modest = request();
+    modest["target_amount"] = json!(100_000);
+    modest["tax"] = json!({"slab_pct": 30, "exit_load_pct": 1, "trading_cost_pct": 0.1});
+    let detail = w.analyse(modest).await;
+    let said = report(&detail);
+    assert!(
+        said.contains("after tax and costs: needs no growth"),
+        "{said}"
+    );
+    assert!(!said.contains(": 100%."), "{said}");
+}
+
+#[tokio::test]
 async fn a_run_that_cannot_work_fails_with_the_reason_and_the_step() {
     let w = world().await;
     let mut impossible = request();
-    impossible["instruments"] = json!(["Gold/Commodities"]);
-    impossible["risk"] = json!("Ultra Conservative");
+    // Shares are not held for money needed within a year, so nothing is left.
+    impossible["instruments"] = json!(["Stocks"]);
+    impossible["horizon_years"] = json!(1);
     let detail = w.analyse(impossible).await;
     assert_eq!(detail["status"], "failed");
     let events = w.events(detail["id"].as_str().unwrap()).await;
@@ -474,6 +504,31 @@ async fn runs_and_streams_are_limited() {
         StatusCode::TOO_MANY_REQUESTS
     );
     drop(streams);
+
+    // The list says what each analysis was asked for.
+    let listed = w.get("/api/sessions").await;
+    assert_eq!(listed[0]["risk"], "Moderate");
+    assert!(listed[0]["horizon_years"].is_number() && listed[0]["mix"].is_object());
+
+    // Stopping a run ends it, says so, and frees its place.
+    let cancel = format!("/api/sessions/{}/cancel", ids[1]);
+    w.post(&cancel, json!({})).await;
+    let events = w.events(&ids[1]).await;
+    assert_eq!(events.last().unwrap()["session_status"], "failed");
+    let stopped = w.get(&format!("/api/sessions/{}", ids[1])).await;
+    assert_eq!(stopped["error_message"], "You stopped this analysis.");
+    for _ in 0..200 {
+        if w.call(Method::POST, &cancel, None).await.0 == StatusCode::CONFLICT {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(
+        w.call(Method::POST, &cancel, None).await.0,
+        StatusCode::CONFLICT
+    );
+    let third = format!("/api/sessions/{}/run", ids[2]);
+    assert_eq!(w.call(Method::POST, &third, None).await.0.as_u16(), 202);
 
     // A restart marks what was running as interrupted.
     let restarted = serve(&w.folder, &w.stand_in).await;
@@ -951,6 +1006,10 @@ async fn results_after_tax_and_costs_sit_beside_those_before() {
     assert!(written.contains("Typical outcome after tax and costs"));
     assert!(written.contains("Rules for tax year 2026-27"));
     assert!(written.contains("Yearly rebalancing:"));
+    // The sources come last, after what they are sources for.
+    let sources = written.find("# **Tax Assumptions and Sources**").unwrap();
+    assert!(sources > written.find("# **Risk Factors**").unwrap());
+    assert!(written.find("Rules for tax year").unwrap() > sources);
     assert!(written.contains("The amounts are before tax and costs."));
     assert!(!report(&before).contains("The amounts are before tax and costs."));
     assert_disclaimed(&detail);
@@ -1052,10 +1111,11 @@ async fn what_if_answers_from_the_finished_analysis() {
     assert!(
         safer["notes"]
             .to_string()
-            .contains("keeps three quarters of the equity for each level down")
+            .contains("holds no more equity than its limit")
     );
     let equity = |answer: &Value| answer["mix"]["equity"].as_f64().unwrap();
-    assert!((equity(&safer) - equity(&same) * 0.5625).abs() < 1e-6);
+    // The level's limit: a fifth.
+    assert!((equity(&safer) - 20.0).abs() < 1e-6, "{}", safer["mix"]);
     let total: f64 = safer["mix"]
         .as_object()
         .unwrap()
@@ -1072,11 +1132,7 @@ async fn what_if_answers_from_the_finished_analysis() {
         .post(&path, moved(&start, &json!({"risk": "Very Aggressive"})))
         .await;
     assert_eq!(bolder["goal_outcome"], same["goal_outcome"]);
-    assert!(
-        bolder["notes"]
-            .to_string()
-            .contains("the most your goal allows")
-    );
+    assert!(bolder["notes"].to_string().contains("keeps the same mix"));
 
     // Each slider has limits, and a question needs every value.
     for bad in [
@@ -1141,10 +1197,14 @@ async fn a_saved_plan_is_checked_against_later_values() {
     let mut wanted = request();
     wanted["target_amount"] = json!(1_165_000);
     wanted["monthly_sip"] = json!(5_000);
+    wanted["tax"] = json!({"slab_pct": 30, "exit_load_pct": 1, "trading_cost_pct": 0.1});
     let detail = w.analyse(wanted).await;
     let session = detail["id"].as_str().unwrap();
     let outcome = &detail["backtest"]["goal_outcome"];
     let chance = outcome["probability_of_target"].as_f64().unwrap();
+    let taxed = outcome["after_tax"]["probability_of_target"]
+        .as_f64()
+        .unwrap();
     // Neither end of the scale, so that both sides of the rule can be reached.
     assert!((0.06..0.94).contains(&chance), "{chance}");
     let today = jiff::Zoned::now().date().to_string();
@@ -1159,6 +1219,8 @@ async fn a_saved_plan_is_checked_against_later_values() {
     assert_eq!(plan["name"], "A home");
     assert_eq!(plan["start"], json!(today));
     assert_eq!(plan["start_chance"], json!(chance));
+    // The report's figure after tax and costs is carried too, so the two agree.
+    assert_eq!(plan["start_chance_after_tax"], json!(taxed));
     assert_eq!(plan["target_inr"], outcome["target_inr"]);
     assert_eq!(plan["standing"], Value::Null);
     assert!(plan["rule"].as_str().unwrap().contains("5 percentage"));
@@ -1332,6 +1394,14 @@ async fn a_statement_is_checked_kept_analysed_and_deleted() {
     let read = w.post("/api/portfolio/read", file.clone()).await;
     assert_eq!(read["source"], "detailed");
     assert_eq!(read["holdings"].as_array().unwrap().len(), 2);
+    let houses = w.get("/api/holdings").await["houses"].clone();
+    assert!(
+        houses
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|h| h["known"].is_boolean() && h["held"].is_boolean())
+    );
     // Reading stores nothing.
     assert_eq!(w.get("/api/portfolio").await["holdings"], json!([]));
 
@@ -1545,7 +1615,7 @@ async fn the_ai_sees_only_allowed_figures_and_only_after_agreement() {
 async fn a_finished_analysis_shows_what_its_funds_hold_in_common() {
     let w = world().await;
     w.ingest().await;
-    let detail = w.analyse(request()).await;
+    let detail = w.analyse(both_funds_request()).await;
     let overlap = &detail["overlap"];
     // Tata's file is read; the other fund's house is not asked, so its
     // overlap is unknown and never 0.
@@ -1553,11 +1623,11 @@ async fn a_finished_analysis_shows_what_its_funds_hold_in_common() {
     assert!(overlap["funds"][0]["unknown_because"].is_string());
     assert_eq!(overlap["funds"][1]["unknown_because"], Value::Null);
     assert_eq!(overlap["pairs"][0]["overlap_pct"], Value::Null);
-    assert_eq!(overlap["unknown_pct"], json!(25.0));
-    // 25% of the portfolio in a fund with 5% in Infosys, and 10% held directly.
+    assert_eq!(overlap["unknown_pct"], json!(20.0));
+    // 20% of the portfolio in a fund with 7% in M&M, and 10% held directly.
     let first = &overlap["largest_stocks"][0];
-    assert_eq!(first["portfolio_pct"], json!(11.25));
-    assert_eq!(first["through_funds_pct"], json!(1.25));
+    assert_eq!(first["portfolio_pct"], json!(11.4));
+    assert_eq!(first["through_funds_pct"], json!(1.4));
     assert_eq!(first["held_directly_pct"], json!(10.0));
     assert_eq!(w.fake.hits("/ppfas"), 0, "no fund of this house is held");
 }
@@ -1653,7 +1723,7 @@ fn day_text() -> String {
 async fn a_file_the_person_opens_fills_in_an_unknown_fund() {
     let w = world().await;
     w.ingest().await;
-    let detail = w.analyse(request()).await;
+    let detail = w.analyse(both_funds_request()).await;
     let unknown = detail["overlap"]["funds"][0].clone();
     let name = unknown["name"].as_str().unwrap().to_string();
     let id = detail["id"].as_str().unwrap().to_string();
