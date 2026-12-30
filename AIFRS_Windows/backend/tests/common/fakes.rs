@@ -146,6 +146,19 @@ pub fn price(seed: u64, i: usize) -> f64 {
     base * (1.0 + 0.0003 * (1 + seed % 3) as f64).powi(i as i32) * wobble
 }
 
+/// `yearly` growth with a swing of `swing` up or down each day, at random from `seed`.
+fn uneven(mut seed: u64, yearly: f64, swing: f64, count: usize) -> Vec<f64> {
+    let mut value = 100.0;
+    (0..count)
+        .map(|_| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            let noise = if seed >> 63 == 0 { swing } else { -swing };
+            value *= 1.0 + yearly / 261.0 + noise;
+            value
+        })
+        .collect()
+}
+
 pub fn seed_of(symbol: &str) -> u64 {
     symbol
         .bytes()
@@ -348,7 +361,17 @@ async fn answer(State(fake): State<Arc<Fake>>, request: Request) -> Response {
             .map(|d| day_number(*d) * 86_400 + 3 * 3600 + 45 * 60)
             .collect();
         assert_eq!(date_at(times[0] + 19800).unwrap(), days[0]);
-        let closes: Vec<f64> = (0..days.len()).map(|i| price(seed_of(last), i)).collect();
+        // The app's picture of money left not invested asks for modest shares and
+        // for gold that has done badly.
+        let closes: Vec<f64> = if std::env::var_os("AIFRS_FAKES_POOR_GOLD").is_some() {
+            if last.starts_with("GOLDBEES") {
+                uneven(99, -0.05, 0.005, days.len())
+            } else {
+                uneven(seed_of(last), 0.06, 0.006, days.len())
+            }
+        } else {
+            (0..days.len()).map(|i| price(seed_of(last), i)).collect()
+        };
         return json_body(json!({"chart": {"result": [{
             "meta": {"gmtoffset": 19800},
             "timestamp": times,

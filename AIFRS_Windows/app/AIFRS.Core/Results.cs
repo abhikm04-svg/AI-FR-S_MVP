@@ -41,7 +41,7 @@ public static class Results
         blocks.Add(new Report(session.Backtest?.Rebalancing is null ? report : WithoutAssumptions(report)));
         if (session.GoalAssessment is { } goal)
         {
-            GoalFit(blocks, goal);
+            GoalFit(blocks, goal, session.Portfolio.Count > 0);
         }
 
         if (session.Overlap is { } overlap)
@@ -116,7 +116,7 @@ public static class Results
         return Legal.WithDisclaimer(PortfolioText(session) + body, Legal.For(session.ReportSource));
     }
 
-    private static void GoalFit(List<Block> blocks, GoalAssessment goal)
+    private static void GoalFit(List<Block> blocks, GoalAssessment goal, bool besidePortfolio)
     {
         blocks.Add(new Section("Goal fit", $"{goal.GoalLabel} · {Format.Years(goal.HorizonYears)} horizon"));
         blocks.Add(new Subheading("Target allocation"));
@@ -146,8 +146,13 @@ public static class Results
             blocks.Add(new Bullets(goal.Constraints));
         }
 
-        blocks.AddRange(goal.Warnings.Select(w => new Warning(w)));
+        // The one about gold alone is beside the portfolio, where there is one.
+        blocks.AddRange(goal.Warnings.Where(w => !(besidePortfolio && IsGoldOnly(w))).Select(w => new Warning(w)));
     }
+
+    /// <summary>The engine's warning that the whole portfolio is gold, by how it begins.</summary>
+    private static bool IsGoldOnly(string warning) =>
+        warning.StartsWith("Everything in this portfolio is in one asset: gold.", StringComparison.Ordinal);
 
     public const string PortfolioTitle = "Suggested portfolio";
 
@@ -208,7 +213,7 @@ public static class Results
 
                 // Only where a warning does name the class: a small share is left out without one.
                 return none + ", though this goal's mix would hold some."
-                    + (goal.Warnings.Any(w => w.Contains(c, StringComparison.OrdinalIgnoreCase)) ? " Goal fit, further down, says why." : "");
+                    + (goal.Warnings.Any(w => !IsGoldOnly(w) && w.Contains(c, StringComparison.OrdinalIgnoreCase)) ? " Goal fit, further down, says why." : "");
             });
 
     private static void Portfolio(List<Block> blocks, List<Position> positions, GoalAssessment? goal)
@@ -219,6 +224,7 @@ public static class Results
         }
 
         blocks.Add(new Section(PortfolioTitle, PortfolioMeans));
+        blocks.AddRange((goal?.Warnings ?? []).Where(IsGoldOnly).Select(w => new Warning(w)));
         var table = Suggested(positions);
         blocks.Add(new Allocation([.. table.Classes.Select(c => (c.Name, c.Percent))]));
         blocks.Add(table);
@@ -243,6 +249,7 @@ public static class Results
         }
 
         lines.Add(PortfolioMeans);
+        lines.AddRange((session.GoalAssessment?.Warnings ?? []).Where(IsGoldOnly).Select(w => $"\n**{w}**"));
         foreach (var group in table.Classes)
         {
             lines.Add("");

@@ -6,6 +6,12 @@ illustrative portfolio, backtests it and writes a report. It runs on your own PC
 >
 > This is an AI-generated overview for information and education only. AIFRS computes its figures by fixed rules on your PC, and any commentary is written by the AI model you connect. It is not investment advice, a research report or a recommendation to buy, sell or hold any security under the regulations of the Securities and Exchange Board of India (SEBI). AIFRS and its contributors are not registered with SEBI as investment advisers or research analysts. AIFRS does not know your full financial situation. AI output and market data can be wrong, incomplete or out of date. Scores, illustrative portfolios, backtests and simulations are hypothetical, and past performance does not guarantee future results. Investments in securities are subject to market risks, including loss of capital. Consult a SEBI-registered investment adviser before investing.
 
+## Since 0.2.0
+
+- Where only gold passes the screen, the portfolio is still all gold, now with a plain warning beside it: gold prices can fall a lot, and debt or liquid mutual funds would be the safer choice, though they can lose money too.
+- Where there is no debt to hold, gold may keep its share and the rest be left not invested, only when that gives a better simulated chance of reaching your target. The report says which was done.
+- Fixed: equity stays within your risk level's limit when gold can be held and debt cannot.
+
 ## New in 0.2.0
 
 - How holdings are chosen has changed. Each risk level now has a limit on equity; equity is split between large, mid and small companies; no one kind of equity fund takes more than a fifth; debt is spread across kinds of fund, with credit risk funds only at Aggressive or above; no shares are held for money needed within a year, and no sector or theme funds under five years. Gold is judged on its whole history. A risk range counts as its higher level. Saved analyses keep their figures.

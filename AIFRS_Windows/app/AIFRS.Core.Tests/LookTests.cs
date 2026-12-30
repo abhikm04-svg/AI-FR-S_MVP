@@ -383,6 +383,30 @@ public sealed class LookTests
     }
 
     [Fact]
+    public void An_all_gold_portfolio_is_warned_about_once_beside_it_and_in_a_copy()
+    {
+        const string warning = "Everything in this portfolio is in one asset: gold. Debt mutual funds would be safer.";
+        var session = new SessionDetail
+        {
+            Status = "completed",
+            FinalThesis = Legal.WithDisclaimer("Commentary."),
+            GoalAssessment = new() { IdealMix = new() { ["debt"] = 50, ["gold"] = 50 }, Warnings = [warning] },
+            Portfolio = [new() { Name = "Gold ETF", AssetClass = "gold", WeightPct = 100 }],
+        };
+        var blocks = Results.Build(session, null).ToList();
+        var said = blocks.FindIndex(b => b is Warning { Text: warning });
+        Assert.Equal(said, blocks.FindLastIndex(b => b is Warning { Text: warning }));
+        Assert.True(said > blocks.FindIndex(b => b is Section { Text: Results.PortfolioTitle }));
+        Assert.True(said < blocks.FindIndex(b => b is SuggestedTable));
+        // The warning naming debt is not mistaken for the reason debt is missing.
+        Assert.Contains(blocks, b => b is Note { Text: "No debt here, though this goal's mix would hold some." });
+        var text = Results.Export(session);
+        Assert.True(text.IndexOf(warning, StringComparison.Ordinal) < text.IndexOf("Gold ETF", StringComparison.Ordinal), text);
+        // With no portfolio to stand beside, it stays with the goal's other warnings.
+        Assert.Contains(Results.Build(session with { Portfolio = [] }, null), b => b is Warning { Text: warning });
+    }
+
+    [Fact]
     public void The_suggested_portfolio_comes_first_grouped_with_subtotals_and_says_what_it_lacks()
     {
         var session = new SessionDetail

@@ -447,6 +447,56 @@ fn chance(outcome: Option<&GoalOutcome>) -> Option<f64> {
 /// How the screen's warning about gold taking more than its share begins.
 pub const GOLD_OVER_WARNING: &str = "With no debt to hold, ";
 
+/// How the warning about a portfolio that is all gold begins. The app shows the
+/// warning that starts so beside the portfolio.
+pub const GOLD_ONLY_WARNING: &str = "Everything in this portfolio is in one asset: gold.";
+/// How the screen's note on gold swinging more than it has done begins.
+const GOLD_SWING_NOTE: &str = "Gold swung about ";
+
+/// Puts an explicit warning on a portfolio that is all gold, at any risk level.
+/// `screened` are the candidates that passed, so it can say why no debt fund is held.
+pub fn warn_gold_only(
+    assessment: &mut GoalAssessment,
+    positions: &[PortfolioPosition],
+    screened: &[AssetMetrics],
+    instruments: &[String],
+) {
+    let all_gold = !positions.is_empty() && positions.iter().all(|p| p.asset_class == goals::GOLD);
+    let warnings = &mut assessment.warnings;
+    if !all_gold || warnings.iter().any(|w| w.starts_with(GOLD_ONLY_WARNING)) {
+        return;
+    }
+    let mut text = format!("{GOLD_ONLY_WARNING} Gold prices can fall a lot");
+    // The deepest fall of any gold holding over its own tested history.
+    let worst = screened
+        .iter()
+        .filter(|m| positions.iter().any(|p| p.ticker == m.ticker))
+        .filter_map(|m| m.max_drawdown_pct)
+        .min_by(f64::total_cmp)
+        .filter(|fall| *fall < 0.0);
+    if let Some(fall) = worst {
+        text.push_str(&format!(
+            "; over its tested history, the gold held here once fell {}% from a high",
+            g(num::round(-fall, 1))
+        ));
+    }
+    text.push_str(
+        ". Debt mutual funds or liquid mutual funds would be the safer choice, though they can lose money too. ",
+    );
+    text.push_str(if !instruments.iter().any(|i| i == "Mutual Funds/ETFs") {
+        "Tick Mutual Funds/ETFs so that they can be considered."
+    } else if screened.iter().any(|m| m.asset_class == goals::DEBT) {
+        "Some passed the screen, but this goal's mix and limits left none in the portfolio."
+    } else {
+        "None passed this goal's limits in this screen."
+    });
+    // One warning about gold, not two.
+    if let Some(at) = warnings.iter().position(|w| w.starts_with(GOLD_SWING_NOTE)) {
+        text = format!("{text} {}", warnings.remove(at));
+    }
+    warnings.insert(0, text);
+}
+
 struct Invested {
     build: pf::PortfolioBuild,
     backtest: pf::PortfolioBacktest,
@@ -623,6 +673,12 @@ pub fn analyse(inputs: &Inputs) -> Result<Outcome, BacktestError> {
         ..
     } = invested;
     let held_prices = with_cash.as_ref().unwrap_or(prices);
+    warn_gold_only(
+        &mut assessment,
+        &build.positions,
+        &shortlist,
+        &prefs.instruments,
+    );
 
     let target_return = goals::target_return_pct(&prefs.target_return);
     let ten_year = inputs.rates.map(|r| r.value(rates::Kind::TenYear));

@@ -1,5 +1,6 @@
 //! Where no debt can be held, gold is held to its share and the rest left not
-//! invested only when that gives a better chance of reaching the target.
+//! invested only when that gives a better chance of reaching the target. Also the
+//! warning on a portfolio that is all gold.
 
 use aifrs_backend::model::{AssetRef, UserPrefs};
 use aifrs_backend::pipeline::{analyst, backtester, researcher, whatif};
@@ -285,4 +286,86 @@ fn a_tie_or_no_chance_to_compare_keeps_gold() {
 fn debt_funds_are_suggested_only_when_not_ticked() {
     assert!(!said(&run(0.13, 0.16, MODEST, true)).contains("Tick Mutual Funds/ETFs"));
     assert!(said(&run(0.13, 0.16, MODEST, false)).contains("Tick Mutual Funds/ETFs"));
+}
+
+/// No equity passes at Conservative over these histories, so only gold is left.
+fn all_gold(funds_ticked: bool) -> Run {
+    let calm = serde_json::json!({"risk": "Conservative"});
+    run_with(-0.2, 0.05, MODEST, funds_ticked, calm)
+}
+
+fn gold_only_warnings(run: &Run) -> Vec<&String> {
+    let warnings = run.outcome.assessment.warnings.iter();
+    warnings
+        .filter(|w| w.starts_with(backtester::GOLD_ONLY_WARNING))
+        .collect()
+}
+
+#[test]
+fn all_gold_is_said_plainly_with_what_would_be_safer() {
+    for (ticked, next) in [
+        (
+            false,
+            "Tick Mutual Funds/ETFs so that they can be considered.",
+        ),
+        (true, "None passed this goal's limits in this screen."),
+    ] {
+        let run = all_gold(ticked);
+        assert!(
+            (weight(&run, "gold") - 100.0).abs() < 0.05,
+            "{}",
+            said(&run)
+        );
+        let found = gold_only_warnings(&run);
+        assert_eq!(found.len(), 1, "{}", said(&run));
+        for part in [
+            "Gold prices can fall a lot",
+            "once fell ",
+            "Debt mutual funds or liquid mutual funds would be the safer choice, though they can lose money too.",
+            next,
+        ] {
+            assert!(found[0].contains(part), "{part}: {}", found[0]);
+        }
+        assert_eq!(found[0].contains("Tick "), !ticked, "{}", found[0]);
+        // Nothing else warns about gold.
+        assert!(!said(&run).contains("Gold swung"), "{}", said(&run));
+        assert!(!said(&run).contains("gold takes"), "{}", said(&run));
+    }
+}
+
+#[test]
+fn gold_beside_something_else_gets_no_such_warning() {
+    for run in [
+        run(0.06, -0.05, MODEST, true),
+        run(0.13, 0.16, MODEST, false),
+    ] {
+        assert!(weight(&run, "gold") < 99.0);
+        assert!(gold_only_warnings(&run).is_empty(), "{}", said(&run));
+    }
+}
+
+/// A debt fund passed and the mix still has none: that is said, not "none passed".
+/// The swing note is part of the one warning.
+#[test]
+fn a_passing_debt_fund_left_out_is_said_and_gold_is_warned_about_once() {
+    let run = all_gold(true);
+    let mut assessment = run.outcome.assessment.clone();
+    assessment.warnings = vec!["Gold swung about 30% over the past year.".into()];
+    let mut screened = run.outcome.shortlist.clone();
+    let mut debt = screened[0].clone();
+    debt.asset_class = "debt".into();
+    screened.push(debt);
+    backtester::warn_gold_only(
+        &mut assessment,
+        &run.outcome.positions,
+        &screened,
+        &run.prefs.instruments,
+    );
+    assert_eq!(assessment.warnings.len(), 1);
+    let text = &assessment.warnings[0];
+    assert!(text.contains("Some passed the screen"), "{text}");
+    assert!(
+        text.ends_with("Gold swung about 30% over the past year."),
+        "{text}"
+    );
 }
