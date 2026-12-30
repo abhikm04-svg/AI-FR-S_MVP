@@ -1845,3 +1845,43 @@ async fn a_file_the_person_opens_fills_in_an_unknown_fund() {
     let after = w.get(&format!("/api/sessions/{id}")).await;
     assert_eq!(after["overlap"]["funds"][0], unknown);
 }
+
+#[tokio::test]
+async fn a_portfolio_that_is_all_gold_says_so_even_when_saved_without_the_warning() {
+    let w = world().await;
+    let mut wanted = request();
+    wanted["instruments"] = json!(["Gold/Commodities"]);
+    let detail = w.analyse(wanted).await;
+    assert_eq!(detail["status"], "completed", "{detail}");
+    let warned = |detail: &Value| -> Vec<String> {
+        detail["goal_assessment"]["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|w| w.as_str())
+            .filter(|w| w.starts_with("Everything in this portfolio is in one asset: gold."))
+            .map(String::from)
+            .collect()
+    };
+    let said = warned(&detail);
+    assert_eq!(said.len(), 1, "{detail}");
+    assert!(said[0].contains("Tick Mutual Funds/ETFs"), "{}", said[0]);
+    assert!(report(&detail).contains(&said[0]), "{}", report(&detail));
+
+    // As an analysis saved before the warning existed.
+    let stored = rusqlite::Connection::open(w.folder.join("aifrs.sqlite")).unwrap();
+    let state: String = stored
+        .query_row("SELECT state FROM analysis_sessions", [], |row| row.get(0))
+        .unwrap();
+    let mut state: Value = serde_json::from_str(&state).unwrap();
+    state["goal_assessment"]["warnings"] = json!([]);
+    stored
+        .execute(
+            "UPDATE analysis_sessions SET state = ?1",
+            [state.to_string()],
+        )
+        .unwrap();
+    let id = detail["id"].as_str().unwrap();
+    let detail = w.get(&format!("/api/sessions/{id}")).await;
+    assert_eq!(warned(&detail), said);
+}

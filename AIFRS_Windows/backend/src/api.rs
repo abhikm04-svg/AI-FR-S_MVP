@@ -12,7 +12,7 @@ use crate::ingest::Ingestion;
 use crate::llm::{Llm, Provider};
 use crate::model::{Risk, TaxChoice, UserPrefs};
 use crate::pipeline::analyst::RISK_SLABS;
-use crate::pipeline::whatif;
+use crate::pipeline::{backtester, whatif};
 use crate::plans;
 use crate::rates;
 use crate::series;
@@ -462,7 +462,20 @@ async fn detail(
     if let (true, Some(run)) = (session.status != "pending", session.state) {
         result["analyzed_metrics"] = json!(run.analyzed_metrics);
         result["final_thesis"] = json!(run.final_thesis);
-        result["goal_assessment"] = json!(run.goal_assessment);
+        // Analyses saved before this warning existed show it too.
+        let mut assessment = run.goal_assessment.clone();
+        if let (Some(assessment), Ok(prefs)) = (
+            assessment.as_mut(),
+            serde_json::from_str::<UserPrefs>(&session.prefs),
+        ) {
+            backtester::warn_gold_only(
+                assessment,
+                &run.portfolio,
+                &run.analyzed_metrics,
+                &prefs.instruments,
+            );
+        }
+        result["goal_assessment"] = json!(assessment);
         result["portfolio"] = json!(run.portfolio);
         result["backtest"] = json!(run.backtest);
         result["overlap"] = json!(run.overlap);

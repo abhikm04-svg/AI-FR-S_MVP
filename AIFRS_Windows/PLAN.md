@@ -631,7 +631,22 @@ debt), 1,00,000 invested, targets of 4%, 8% and 12% a year, before tax. Chances 
 
 So cash was used in 1 of the 12 runs where the case arose. Where no equity passes the screen (the two lowest
 levels here) gold is all there is, so equity is not at its limit and the rule does not apply: the portfolio
-is **100% gold**, as before. Whether the cap should reach that case too is the user's to decide.
+is **100% gold**, as before.
+
+**The user's decision on that case** (30 Dec 2026, as relayed by the orchestrator: "The app should suggest
+100% gold, but with an explicit warning that gold prices can fall a lot, and the safer choice would be debt
+mutual funds or liquid mutual funds."):
+- The mix stays 100% gold. Wherever gold is the whole portfolio, at any risk level, one warning says so: one
+  asset; prices can fall a lot, with the worst fall of the gold held over its tested history where there is
+  one; debt or liquid mutual funds would be the safer choice, though they can lose money too.
+- The user added "or a mix of debt plus gold" (30 Dec 2026, as relayed): the safer choices named are debt or
+  liquid mutual funds, or a mix of debt funds and gold. Wording only; the mix stays all gold.
+- It then says one of: tick Mutual Funds/ETFs; none passed this goal's limits; or some passed but the mix
+  and limits left none in (my addition, so that "none passed" is never said falsely).
+- It is one of the goal's warnings, so reports, saved analyses and the AI prompt carry it. The app shows it
+  under the Suggested portfolio heading (not again under Goal fit), and a copied or saved report has it at
+  the head. Analyses saved before this show it when opened; their stored report text is unchanged.
+- The note that gold swung more than usual is made part of this warning, so there is only one about gold.
 
 Its price swings are judged over its
 whole history (the history the goal already asks for) against a limit of 25% a year, not on the larger of

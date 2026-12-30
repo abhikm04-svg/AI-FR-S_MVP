@@ -1,4 +1,6 @@
+using AIFRS.Core;
 using AIFRS.TestSupport;
+using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Capturing;
 using Microsoft.Win32;
 
@@ -29,10 +31,7 @@ public partial class JourneyTests
     [InlineData("dark", 0)]
     public void TheScreensFollowWindowsIntoLightAndDark(string theme, int light)
     {
-        using var key = Registry.CurrentUser.CreateSubKey(Personalise);
-        var was = key.GetValue("AppsUseLightTheme");
-        key.SetValue("AppsUseLightTheme", light, RegistryValueKind.DWord);
-        try
+        InTheme(light, () =>
         {
             using var fakes = new FakeServices(Fakes);
             IsolatedData.Fresh(fakes.Address);
@@ -68,6 +67,66 @@ public partial class JourneyTests
                     InstalledApp.Shot(app, $"{theme}-{screen}-{size}");
                 }
             }
+        });
+    }
+
+    /// <summary>Pictures of the two warnings a person must not miss: a portfolio that is all gold,
+    /// and one with a part left not invested.</summary>
+    [Theory]
+    [InlineData("light", 1)]
+    [InlineData("dark", 0)]
+    public void GoldAloneAndMoneyNotInvestedAreShownWithThePortfolio(string theme, int light) =>
+        InTheme(light, () =>
+        {
+            Environment.SetEnvironmentVariable("AIFRS_FAKES_POOR_GOLD", "1");
+            try
+            {
+                using var fakes = new FakeServices(Fakes);
+                IsolatedData.Fresh(fakes.Address);
+                using var app = InstalledApp.Launch();
+                Maximise(app);
+                app.Press("Acknowledge");
+                app.WaitUntilReady();
+
+                app.Find("Instrument-Stocks").AsCheckBox().IsChecked = false;
+                app.Find("Instrument-Mutual Funds/ETFs").AsCheckBox().IsChecked = false;
+                app.Find("Capital").AsTextBox().Text = "500000";
+                Submit(app);
+                Shows(app, "Everything in this portfolio is in one asset: gold.");
+                Shows(app, "Tick Mutual Funds/ETFs");
+                ShowPortfolio(app);
+                InstalledApp.Shot(app, $"{theme}-all-gold");
+
+                app.Press("Nav-profile");
+                app.Find("Instrument-Stocks").AsCheckBox().IsChecked = true;
+                app.Find("Horizon").AsTextBox().Text = "8";
+                app.Find("TargetAmount").AsTextBox().Text = "600000";
+                Submit(app);
+                Shows(app, "Not invested");
+                ShowPortfolio(app);
+                InstalledApp.Shot(app, $"{theme}-not-invested");
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("AIFRS_FAKES_POOR_GOLD", null);
+            }
+        });
+
+    private static void ShowPortfolio(InstalledApp app)
+    {
+        Click(app.Named("Go to " + Results.PortfolioTitle));
+        Thread.Sleep(800);
+    }
+
+    /// <summary>Runs with Windows set to light or dark, and puts its setting back.</summary>
+    private static void InTheme(int light, Action journey)
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(Personalise);
+        var was = key.GetValue("AppsUseLightTheme");
+        key.SetValue("AppsUseLightTheme", light, RegistryValueKind.DWord);
+        try
+        {
+            journey();
         }
         finally
         {
