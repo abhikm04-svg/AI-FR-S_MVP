@@ -8,7 +8,7 @@ illustrative portfolio, backtests it and writes a report. It runs on your own PC
 
 ## Since 0.2.0
 
-- Where only gold passes the screen, the portfolio is still all gold, now with a plain warning beside it: gold prices can fall a lot, and debt or liquid mutual funds would be the safer choice, though they can lose money too.
+- Where only gold passes the screen, the portfolio is still all gold, now with a plain warning beside it: gold prices can fall a lot, and debt or liquid mutual funds, or a mix of debt funds and gold, would be the safer choice, though they can lose money too.
 - Where there is no debt to hold, gold may keep its share and the rest be left not invested, only when that gives a better simulated chance of reaching your target. The report says which was done.
 - Fixed: equity stays within your risk level's limit when gold can be held and debt cannot.
 

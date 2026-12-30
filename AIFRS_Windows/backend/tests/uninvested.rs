@@ -321,7 +321,7 @@ fn all_gold_is_said_plainly_with_what_would_be_safer() {
         for part in [
             "Gold prices can fall a lot",
             "once fell ",
-            "Debt mutual funds or liquid mutual funds would be the safer choice, though they can lose money too.",
+            "Debt mutual funds or liquid mutual funds, or a mix of debt funds and gold, would be the safer choice, though they can lose money too.",
             next,
         ] {
             assert!(found[0].contains(part), "{part}: {}", found[0]);

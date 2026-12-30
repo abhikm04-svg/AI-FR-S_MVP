@@ -639,6 +639,8 @@ mutual funds or liquid mutual funds."):
 - The mix stays 100% gold. Wherever gold is the whole portfolio, at any risk level, one warning says so: one
   asset; prices can fall a lot, with the worst fall of the gold held over its tested history where there is
   one; debt or liquid mutual funds would be the safer choice, though they can lose money too.
+- The user added "or a mix of debt plus gold" (30 Dec 2026, as relayed): the safer choices named are debt or
+  liquid mutual funds, or a mix of debt funds and gold. Wording only; the mix stays all gold.
 - It then says one of: tick Mutual Funds/ETFs; none passed this goal's limits; or some passed but the mix
   and limits left none in (my addition, so that "none passed" is never said falsely).
 - It is one of the goal's warnings, so reports, saved analyses and the AI prompt carry it. The app shows it

@@ -481,7 +481,7 @@ pub fn warn_gold_only(
         ));
     }
     text.push_str(
-        ". Debt mutual funds or liquid mutual funds would be the safer choice, though they can lose money too. ",
+        ". Debt mutual funds or liquid mutual funds, or a mix of debt funds and gold, would be the safer choice, though they can lose money too. ",
     );
     text.push_str(if !instruments.iter().any(|i| i == "Mutual Funds/ETFs") {
         "Tick Mutual Funds/ETFs so that they can be considered."
